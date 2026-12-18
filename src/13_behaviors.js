@@ -258,10 +258,10 @@ BEH({ name: 'shelter', score: m => W.rain > 0.35 && W.night < 0.6 ? { s: W.rain 
 BEH({ name: 'investigate', score: m => {
   let best = null, bs = 0; const b = m.b;
   for (const o of OBJS) { if (o.held === b || o.cached || o.def.alive || o.bush || o.removed) continue; const nov = m.novelty(o); if (nov < 0.25) continue; const d = dist(o.x, o.y, b.x, b.y); if (d > 900) continue;
-    const s = nov * m.P.curious * (0.45 + m.d.explore * 0.6) * (1 - m.e.fear) / (1 + d / 900) * (o.held === Hand ? 0.5 : 1); if (s > bs) { bs = s; best = o; } }
+    const s = nov * m.P.curious * (0.35 + m.d.explore * 0.45) * (1 - m.e.fear) / (1 + d / 900) * (o.held === Hand ? 0.5 : 1); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs, arg: best } : null;
 }, run: function* (m, o, alt) {
-  const b = m.b; const nov = m.novelty(o), neo = (1 - m.P.bold) * nov; m.inst(o).fam = Math.min(1, m.inst(o).fam + 0.12);
+  const b = m.b; const nov = m.novelty(o), neo = (1 - m.P.bold) * nov; m.inst(o).fam = Math.min(1, m.inst(o).fam + 0.12); m.d.explore = clamp(m.d.explore - 0.1);
   yield* m.orient(o, alt && alt.arg, 1.4);
   if (chance(0.6)) m.say('query', { val: 0.1, aro: 0.5 }, { vol: 0.6 });
   // approach to a cautious distance, then closer in steps
@@ -280,7 +280,7 @@ BEH({ name: 'investigate', score: m => {
   // tentative peck
   yield* m.peck(o.x, o.y, o.def.mat === 'soft' ? 'soil' : o.def.mat === 'nut' ? 'nut' : o.def.mat, 0.6);
   if (neo > 0.25 && chance(0.4 + neo)) { const nx = b.x - b.F * rnd(14, 24); if (standable(nx, b.surf)) { b.action = new Hop(nx, b.surf, { small: true }); yield* m.waitFor(() => !b.action, 1); } m.lockGaze(o, 1.5, 2); yield* m.wait(rnd(0.6, 1.4)); }
-  m.inst(o).fam = Math.min(1, m.inst(o).fam + 0.45); const k = m.know(o.type); k.fam = Math.min(1, k.fam + 0.25);
+  m.inst(o).fam = Math.min(1, m.inst(o).fam + 0.45); const k = m.know(o.type); k.fam = Math.min(1, k.fam + 0.45);
   if (o.removed || o.held) return;
   // manipulate
   if (!(yield* m.fetch(o))) return;
@@ -382,7 +382,8 @@ BEH({ name: 'crackNut', lock: 6, score: m => {
     // drop it from height: onto the anvil if known, else from a perch
     let tx, H;
     if (knowsAnvil || sk.nut > 0.25) { tx = (m.mem.anvil ? m.mem.anvil.x : SCN.anvil.x) + rnd(-12, 12); H = (m.mem.anvil ? m.mem.anvil.h : 130) + rnd(0, 40) + attempt * 25; }
-    else { tx = b.x + rnd(-80, 80); H = rnd(60, 220); }
+    else if (chance(0.5)) { tx = b.x + rnd(-80, 80); H = rnd(60, 220); }
+    else { const hard = pick([SURFMAP.anvil, SURFMAP.fall, SURFMAP.wall, SURFMAP.step]); tx = lerp(hard.x0, hard.x1, rnd(0.3, 0.7)); H = rnd(70, 200); }
     const sup = supportBelow(tx, 600); const ty = sup.y - H;
     const fly = new Fly(b, tx - b.F * 0, null, { ty: ty + 24, hoverT: 0.55, air: !b.grounded }); yield* m.freeAction(); b.action = fly;
     while (!fly.done && fly.ph !== 'hover') yield;

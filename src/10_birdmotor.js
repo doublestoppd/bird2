@@ -8,11 +8,11 @@ class Bird {
     this.turnT = 1; this.turnFrom = 1; this.squash = 1; this.t = 0; this.wet = 0; this.inWater = false;
     this.voice = new Voice(sig);
     this.sp = {
-      crouch: new SOD(2.6, 0.55, 0.2, 0.35), ba: new SOD(2.2, 0.6, 0.3, -0.55), lean: new SOD(1.5, 0.7, 0, 0),
-      tailA: new SOD(2.6, 0.22, 0.6, 0.2), tailSp: new SOD(4, 0.6, 0, 0.05), crest: new SOD(2.4, 0.35, 0.6, 0.3), crestWob: new SOD(5, 0.15, 0, 0),
+      crouch: new SOD(2.6, 0.55, 0.1, 0.35), ba: new SOD(2.2, 0.6, 0.05, -0.55), lean: new SOD(1.5, 0.7, 0, 0),
+      tailA: new SOD(2.6, 0.25, 0.25, 0.2), tailSp: new SOD(4, 0.6, 0, 0.05), crest: new SOD(2.4, 0.4, 0.2, 0.3), crestWob: new SOD(5, 0.15, 0, 0),
       fluff: new SOD(1.1, 0.9, 0, 0.2), beak: new SOD(14, 0.75, 0, 0), yaw: new SOD(3.5, 0.8, 0, 0), lid: new SOD(16, 1, 0, 0), pupil: new SOD(2, 1, 0, 0.4),
       foldN: new SOD(4.5, 0.75, 0, 1), foldF: new SOD(4.5, 0.75, 0, 1), sweep: new SOD(4, 0.7, 0, 0), droop: new SOD(3, 0.6, 0, 0), out: new SOD(4, 0.5, 0, 0),
-      ha: new SOD(5.5, 0.85, 0.3, 0), hx: new SOD(5, 0.8, 0.4, 0), hy: new SOD(5, 0.8, 0.4, 0), bob: new SOD(4, 0.3, 0, 0),
+      ha: new SOD(6, 0.9, 0, 0), hx: new SOD(5, 0.8, 0.4, 0), hy: new SOD(5, 0.8, 0.4, 0), bob: new SOD(4, 0.3, 0, 0),
     };
     this.hx = 0; this.hy = 0; this.hold = [0, 0]; this.hf = 1; this.hfT = 1; this.hfSwitch = 0;
     this.feet = [{ x: 0, y: 0, lift: 0 }, { x: 0, y: 0, lift: 0 }];
@@ -98,9 +98,10 @@ class Bird {
   headTargets(dt, T) {
     // looking down at something in front: lean the body and push the head forward rather than bending the neck
     const gx = (this.gaze.x - this.hx) * this.F, gy = this.gaze.y - this.hy;
-    if (this.grounded && !T.headWorld && !T.headReach && gx > -4) {
-      const down = Math.atan2(gy, Math.max(4, gx)); const k = smoothstep(0.55, 1.3, down);
+    if (this.mode !== 'fly' && !T.headWorld && !T.headReach && gx > -4) {
+      const pitch = Math.atan2(gy, Math.max(4, gx)); const k = smoothstep(0.45, 1.2, pitch), u = smoothstep(-0.5, -1.2, pitch);
       if (k > 0) { T.ba = lerp(T.ba, -0.12, k * 0.75); T.headFwd += k * 0.7; T.neck = lerp(T.neck, 0.3, k * 0.6); }
+      if (u > 0) { T.ba = lerp(T.ba, -0.85, u * 0.6); T.neck = lerp(T.neck, 0.75, u * 0.5); }
     }
     // saccadic cocks
     this.cockT -= dt;
@@ -161,16 +162,20 @@ class Bird {
     // keep within neck reach
     const dd = dist(nb[0], nb[1], this.hx, this.hy), mx = 34 * BS;
     if (dd > mx) { this.hx = nb[0] + (this.hx - nb[0]) / dd * mx; this.hy = nb[1] + (this.hy - nb[1]) / dd * mx; }
-    // head angle from gaze
-    let gx = this.gaze.x - this.hx, gy = this.gaze.y - this.hy; const gxf = gx * this.F;
+    // head angle from gaze (in flight: look where we're going)
+    const GZ = this.mode === 'fly' && this.flyGaze ? { x: this.flyGaze[0], y: this.flyGaze[1] } : this.gaze;
+    let gx = GZ.x - this.hx, gy = GZ.y - this.hy; const gxf = gx * this.F;
     let hfT = this.hfT;
-    if (T.hfOver) hfT = T.hfOver; else if (gxf < -14 && this.mode !== 'fly') hfT = -1; else if (gxf > 4) hfT = 1;
+    if (T.hfOver) hfT = T.hfOver; else if (this.mode === 'fly' || this.mode === 'hop' || this.mode === 'walk') hfT = 1; else if (gxf < -14) hfT = -1; else if (gxf > 4) hfT = 1;
     if (hfT !== this.hf) { this.hfSwitch += dt; if (this.hfSwitch > 0.08) { this.hf = hfT; this.hfSwitch = 0; s.ha.reset(this.hf > 0 ? Math.atan2(gy, Math.abs(gxf)) : Math.atan2(-gy, Math.abs(gxf))); } } else this.hfSwitch = 0;
     this.hfT = hfT;
-    let ha = this.hf > 0 ? Math.atan2(gy, Math.max(2, gxf)) : Math.atan2(-gy, Math.max(2, -gxf));
+    let ha = this.hf > 0 ? (gxf < 6 ? clamp(gy / 200, -0.25, 0.3) : Math.atan2(gy, gxf)) : (-gxf < 6 ? clamp(-gy / 200, -0.25, 0.3) : Math.atan2(-gy, -gxf));
     ha = clamp(ha, -1.0, T.haOver !== null && T.haOver !== undefined ? 1.3 : 0.95);
     if (T.haOver !== null && T.haOver !== undefined) ha = T.haOver;
-    ha += this.cock * (this.hf > 0 ? 1 : -1);
+    ha += this.cock * (this.hf > 0 ? 1 : -1) * (this.mode === 'walk' ? 0.3 : 1);
+    if (T.haOver === null || T.haOver === undefined) ha = this.hf > 0 ? clamp(ha, -0.8, 0.82) : clamp(ha, -0.4, 0.5);
+    // looking back for a while: turn the whole body around
+    if (this.hf < 0 && this.grounded && !this.action && !this.gest.length && !T.hfOver && this.surf && !this.surf.dynamic) { this.lookBackT = (this.lookBackT || 0) + dt; if (this.lookBackT > rnd(0.9, 2.5)) { this.lookBackT = 0; this.turn(-this.F); } } else this.lookBackT = 0;
     if (this.mode === 'fly') ha = clamp(ha, -0.5, 0.6);
     s.ha.update(dt, ha);
     // pupil offset toward target in head frame
@@ -217,7 +222,9 @@ class Bird {
       const L = p.legs[i], f = this.feet[i];
       L.hip = rot(HIP_B[i][0], HIP_B[i][1], p.ba);
       const fl = this.W2L(f.x, f.y); L.foot = [fl[0] + (i ? 0.5 : -0.5), fl[1]];
-      L.curl = this.mode === 'fly' ? 0.6 : (this.surf && this.surf.kind === 'branch') || (this.surf && this.surf.kind === 'hand') ? T.curl : 0.12 + f.lift * 0.5;
+      const tk = this.mode === 'fly' ? (this.legTuck ?? 1) : 0;
+      if (tk > 0) { const hp = rot(HIP_B[i][0] - 13, HIP_B[i][1] + 5, p.ba); L.foot = [lerp(L.foot[0], hp[0], tk), lerp(L.foot[1], hp[1], tk)]; }
+      L.curl = this.mode === 'fly' ? lerp(0.5, 1.1, this.legTuck ?? 1) : (this.surf && this.surf.kind === 'branch') || (this.surf && this.surf.kind === 'hand') ? T.curl : 0.12 + f.lift * 0.5;
       L.perchR = this.surf ? this.surf.r || 4 : 4; L.lift = f.lift;
     }
   }
@@ -332,7 +339,7 @@ class Fly {
     }
     if (this.ph === 'fly') {
       // replan target end if the surface moves
-      const ty = this.targetY() - 22 * BS; this.P[3] = [this.tx, ty]; this.P[2][0] = this.tx - this.dir * 50; this.P[2][1] = Math.min(this.P[2][1], ty - 15);
+      const ty = this.targetY() - 22 * BS; this.P[3] = [this.tx, ty]; b.flyGaze = this.hover ? null : [this.tx + this.dir * 30, ty + 10]; this.P[2][0] = this.tx - this.dir * 50; this.P[2][1] = Math.min(this.P[2][1], ty - 15);
       const prev = this.u; const k = this.t / this.dur; this.u = clamp(k < 0.15 ? k * k / 0.3 * 2.0 : k, 0, 1);
       if (this.u < prev) this.u = prev;
       const u = this.u, P = this.P, iu = 1 - u;
@@ -356,7 +363,7 @@ class Fly {
       T.flapF = T.flapN; T.foldF = T.foldN; T.sweep = land * 0.55; T.tailSp = 0.25 + land * 0.6; T.tailA = 0.05 + land * 0.3; T.spreadN = 1;
       T.neck = 0.35; T.crest = Math.min(T.crest, 0.35); T.curl = 0.4;
       // legs tucked then extended for landing
-      const tuck = 1 - land; for (const [i, f] of b.feet.entries()) { const hipW = b.bodyToW(HIP_B[i][0], HIP_B[i][1]); f.x = lerp(hipW[0] + b.F * 8 * land, hipW[0] - b.F * 14, tuck * 0.8); f.y = lerp(hipW[1] + 24 * BS, hipW[1] + 10, tuck); f.lift = 0.6; }
+      const tuck = 1 - land; b.legTuck = tuck; T.fluff = Math.min(T.fluff, 0.05); for (const [i, f] of b.feet.entries()) { const hipW = b.bodyToW(HIP_B[i][0], HIP_B[i][1]); f.x = lerp(hipW[0] + b.F * 8 * land, hipW[0] - b.F * 14, tuck * 0.8); f.y = lerp(hipW[1] + 24 * BS, hipW[1] + 10, tuck); f.lift = 0.6; }
       pushers.push({ x: b.cx, y: b.cy + 30, r: 26, s: 1.5 * (1 - Math.min(1, (b.y - groundAt(b.x)) / -80)) });
       if (u >= 1) {
         if (this.hover) { this.ph = 'hover'; this.t = 0; return false; }
@@ -371,7 +378,9 @@ class Fly {
       }
       return false;
     }
+    b.flyGaze = this.ph === 'fly' ? b.flyGaze : null;
     if (this.ph === 'hover') { // used for mid-air catches
+      b.legTuck = 0.35;
       T.flapN = 0.3 + Math.cos(this.t * 12 * TAU) * 0.9; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.ba = -0.5; b.cy += Math.sin(this.t * 6) * 0.3;
       if (Math.floor(this.t * 12) !== Math.floor((this.t - dt) * 12)) Snd.flap(b.cx, b.cy, 0.5);
       return this.t > (this.o.hoverT || 0.6);
@@ -389,7 +398,7 @@ class Hover { // keeps a bird aloft between planned actions
   constructor() { this.t = 0; }
   update(b, dt, T) {
     this.t += dt; b.mode = 'fly';
-    T.flapN = 0.3 + Math.cos(this.t * 11 * TAU) * 0.9; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.ba = -0.45; T.tailSp = 0.6; T.neck = 0.4;
+    T.flapN = 0.3 + Math.cos(this.t * 11 * TAU) * 0.9; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.ba = -0.45; T.tailSp = 0.6; T.neck = 0.4; b.legTuck = 0.3;
     b.cy += Math.sin(this.t * 5) * 0.25; b.x = b.cx; b.y = b.cy + 22 * BS;
     if (Math.floor(this.t * 11) !== Math.floor((this.t - dt) * 11)) Snd.flap(b.cx, b.cy, 0.45);
     if (this.t > 2.5) b.action = new Flutter(b);

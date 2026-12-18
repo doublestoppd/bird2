@@ -93,7 +93,7 @@ let World_onSound = null; // set by main: bird hears things
 function crackNut(o) {
   Snd.crack(o.x, o.y, 1); World_onSound && World_onSound('crack', o.x, o.y, 1, o);
   removeObj(o);
-  const k = spawn('kernel', o.x, o.y - 3, { vx: rnd(-40, 40), vy: -120 });
+  const k = spawn('kernel', o.x, o.y - 3, { vx: rnd(-40, 40), vy: -120 }); o.kernel = k;
   spawn('shell', o.x - 3, o.y - 2, { vx: rnd(-90, -30), vy: rnd(-180, -90) });
   spawn('shell', o.x + 3, o.y - 2, { vx: rnd(30, 90), vy: rnd(-180, -90) });
   for (let i = 0; i < 6; i++) Parts.add({ kind: 'crumb', x: o.x, y: o.y, vx: rnd(-80, 80), vy: rnd(-200, -60), life: 3, c: '#8a6a3e' });
@@ -104,6 +104,7 @@ function physics(dt) {
   for (const o of OBJS) {
     o.age += dt; o.wet = Math.max(0, o.wet - dt * 0.05);
     if (o.held) { o.rest = false; continue; }
+    if ((o.def.junk || o.type === 'leaf' || (o.type === 'berry' && !o.bush)) && o.age > 300 && !o.inJar && Math.abs(o.x - SCN.stump.x) > 40) { o.removed = true; continue; }
     if (o.bush) { const an = o.bush; o.x = an.x + Math.sin(W.t * 1.6 + an.x) * windAt(an.x) * 1.5; o.y = an.y + Math.cos(W.t * 1.3 + an.y) * 0.6; continue; }
     if (o.def.alive) { lifeUpdate(o, dt); if (o.def.flies && !o.grounded) continue; }
     if (o.cached > 0 && o.rest) continue;
@@ -154,6 +155,7 @@ function physics(dt) {
     } else o.rest = false;
     if (Math.abs(o.vx) + Math.abs(o.vy) > 20) o.moved = W.t;
   }
+  for (let i = OBJS.length - 1; i >= 0; i--) if (OBJS[i].removed && !OBJS[i].held) OBJS.splice(i, 1);
   // circle collisions among loose objects
   for (let i = 0; i < OBJS.length; i++) {
     const a = OBJS[i]; if (a.held || a.bush || a.cached || a.def.flies) continue;

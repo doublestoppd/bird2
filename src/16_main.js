@@ -44,7 +44,7 @@ function resize() {
   canvas.width = Math.round(View.sw * dpr); canvas.height = Math.round(View.sh * dpr);
   const zmin = Math.max(View.sh / 1300, View.sw / 3700);
   Cam.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
-  if (!Cam.inited) { Cam.inited = true; View.z = Cam.zT = clamp(View.sh / 780, zmin, Cam.zmax); }
+  if (!Cam.inited) { Cam.inited = true; View.z = Cam.zT = clamp(View.sh / 680, zmin, Cam.zmax); }
   View.z = clamp(View.z, zmin, Cam.zmax); Cam.zT = clamp(Cam.zT, zmin, Cam.zmax);
   clampCam();
 }
@@ -273,6 +273,7 @@ function boot() {
   bird.mindHook = (dt) => mind.petBody(dt);
   World_onSound = (kind, x, y, s, o) => mind.hearSound(kind, x, y, s, o);
   if (MEM.objects && MEM.objects.length) restoreObjects(MEM.objects); else defaultObjects();
+  for (const an of Bush.anchors) if (chance(0.6)) { const o = spawn('berry', an.x, an.y); o.bush = an; o.ripe = chance(0.8) ? 1 : rnd(0.3, 0.9); an.berry = o; }
   if (MEM.drives) Object.assign(mind.d, MEM.drives);
   const away = (Date.now() - (MEM.lastSeen || Date.now())) / 1000;
   if (MEM.sessions > 1) { mind.d.hunger = clamp(mind.d.hunger + Math.min(0.4, away / 3600)); mind.d.social = clamp(mind.d.social + Math.min(0.5, away / 1800)); }
@@ -302,6 +303,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo };
+  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk };
 }
 boot();

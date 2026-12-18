@@ -135,7 +135,7 @@ const Hand = {
     for (const [n, x, y, r] of parts) { const d = dist(tip[0], tip[1], x, y); if (d < r + 4) { hit = { n, x, y, d }; break; } }
     if (hit && !(b.surf === this._surf)) {
       const rel = this.speed;
-      if (rel > 230 && this.touchCD <= 0) { this.touchCD = 0.6; mind.onPoke(hit.n, rel); }
+      if (rel > 380 && this.touchCD <= 0) { this.touchCD = 0.6; mind.onPoke(hit.n, rel); }
       else if (rel > 6) { this.petting = 0.4; mind.onStroke(this.whichPart(hit), this.vx, this.vy, dt); }
       else mind.onRest(hit.n, dt);
     }

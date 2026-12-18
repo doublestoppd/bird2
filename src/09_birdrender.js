@@ -2,7 +2,7 @@
 const BC = {
   back: '#1c3f9e', body: '#2858cc', breast: '#4a7ddd', belly: '#8fa9dc', vent: '#bccbe6',
   crown: '#3d73f4', cheek: '#2a56c6', throat: '#b8cbe8', mask: '#0a0d16', beak: '#16181d', leg: '#1e2026',
-  iris: '#2b1d16', covert: '#3f86f8', covLit: '#6aa6ff', bar: '#0c1430', sec: '#2c62d8', prim: '#1a2d72', tip: '#eef3ff', tail: '#2656cc',
+  iris: '#2b1d16', covert: '#3f86f8', covLit: '#6aa6ff', bar: '#0c1430', sec: '#2c62d8', prim: '#223a8a', tip: '#eef3ff', tail: '#2656cc',
   under: '#8ea3c6', sheenA: [120, 90, 255], sheenB: [60, 214, 200],
 };
 const B_SCALE = 1.12;

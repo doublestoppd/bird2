@@ -31,7 +31,7 @@ class Mind {
   // ---------- knowledge ----------
   know(type) { const k = this.mem.know; return k[type] || (k[type] = { fam: 0, val: 0, edible: null, displace: null, rolls: null, rings: null, tries: 0 }); }
   inst(o) { let m = this.objMem.get(o.id); if (!m) { m = { seen: 0, fam: 0, lastX: o.x, lastY: o.y, firstT: this.t }; this.objMem.set(o.id, m); } return m; }
-  novelty(o) { const k = this.know(o.type), m = this.inst(o); return clamp(1 - Math.max(k.fam * 0.85, m.fam)); }
+  novelty(o) { const k = this.know(o.type), m = this.inst(o); return clamp(1 - Math.max(k.fam, m.fam)); }
   likes(o) { // learnt & innate preference for an object
     const k = this.know(o.type); let v = k.val;
     if (o.def.shiny) v += 0.3 * o.def.shiny; if (o.def.blue) v += 0.25; if (o.type === 'bell') v += 0.15; if (o.def.junk) v -= 0.4;
@@ -75,7 +75,7 @@ class Mind {
     for (const o of OBJS) {
       if (o.cached && !o.held) continue;
       const m = this.inst(o); const d = dist(o.x, o.y, hx, hy);
-      if (d < 260) { m.seen += dt; m.fam = Math.min(1, m.fam + dt * (this.att.o === o ? 0.03 : 0.006)); }
+      if (d < 260) { m.seen += dt; m.fam = Math.min(1, m.fam + dt * (this.att.o === o ? 0.03 : 0.006)); const k = this.know(o.type); k.fam = Math.min(1, k.fam + dt * 0.0015); }
       if (dist(o.x, o.y, m.lastX, m.lastY) > 30 && !o.held) { m.moved = this.t; m.lastX = o.x; m.lastY = o.y; }
     }
     // sounds
@@ -107,6 +107,12 @@ class Mind {
       return;
     }
     const near = s.d < 300;
+    if (s.kind === 'crack' && s.o && s.o.droppedBy === 'hand' && s.d < 650 && !(this.task && this.task.name === 'sleep')) {
+      // watched the hand crack a nut: learn where and how
+      const sk = this.mem.skills; if (s.o.crackedOn === 'stone') this.mem.anvil = { x: s.x, h: Math.max(110, (s.o.dropY ? groundAt(s.x) - s.o.dropY : 140)) };
+      sk.nut = Math.min(1, sk.nut + 0.15); this.e.surprise = 0.8; this.lockGaze({ x: s.x, y: s.y }, 2, 3); if (DEBUG) this.note('learned nut-dropping by watching');
+      if (s.o.kernel) this.later(0.8, () => { if (this.d.hunger > 0.1 && s.o.kernel && !s.o.kernel.removed && !s.o.kernel.held) { this.startTask('eat', BEHAVIORS.find(B => B.name === 'eat').run(this, s.o.kernel), 2); } });
+    }
     if (s.kind === 'snap') { this.cue('snap'); this.lockGaze('hand', 1.2, 2); if (this.task && this.task.name === 'sleep') this.wake(0.3); }
     if (s.kind === 'tin') { this.cue('tin'); this.lockGaze({ x: s.x, y: s.y }, 1.5, 2); }
     if ((s.kind === 'crack' || s.kind === 'impact' || s.kind === 'plunk' || s.kind === 'bell' || s.kind === 'splash') && s.o && s.o.droppedBy !== 'bird') {
@@ -128,9 +134,12 @@ class Mind {
   expectFood() { let e = 0; for (const [c, t] of Object.entries(this.hand.cueT)) if (this.t - t < 10) e = Math.max(e, (this.mem.assoc[c] || 0) * (1 - (this.t - t) / 10)); if (Hand.present && Hand.holding && Hand.holding.def.edible) e = Math.max(e, 0.5 + 0.5 * (this.know(Hand.holding.type).edible ? 1 : 0)); return e; }
   // ---------- relationship ----------
   trustDelta(v, why) {
-    const m = this.mem; const k = v > 0 ? (1 - m.trust) : (1 + m.trust); m.trust = clamp(m.trust + v * k, -1, 1); m.fam = clamp(m.fam + Math.abs(v) * 0.5);
+    const m = this.mem; let k = v > 0 ? (1 - m.trust) : (1 + m.trust);
+    // a burst of bad moments counts less than a pattern of them
+    const rn = this.recentNeg || 0; if (v < 0) { k /= (1 + rn * 3); this.recentNeg = rn - v; }
+    m.trust = clamp(m.trust + v * k, -1, 1); m.fam = clamp(m.fam + Math.abs(v) * 0.5);
     if (v > 0) this.hand.lastGoodT = this.t; else this.hand.lastBadT = this.t;
-    if (DEBUG) this.note(`trust ${v > 0 ? '+' : ''}${v.toFixed(2)} ${why} → ${m.trust.toFixed(2)}`);
+    if (DEBUG && Math.abs(v) >= 0.005) this.note(`trust ${v > 0 ? '+' : ''}${v.toFixed(2)} ${why} → ${m.trust.toFixed(2)}`);
   }
   tolerance() { // how close the hand may come before discomfort
     const tr = this.mem.trust, bold = this.P.bold;
@@ -244,6 +253,7 @@ class Mind {
     let g = null, yaw = 0;
     if (this.gazeLock && this.gazeLock.until > this.t) { if (this.gazeLock.target === 'viewer') yaw = 0.55; else g = this.resolve(this.gazeLock.target); }
     else this.gazeLock = null;
+    if (!g && !yaw && (b.mode === 'walk' || b.mode === 'hop') && a.s < 0.5) { const ax = b.x + b.F * 80; g = [ax, (b.surf && b.surf.top(ax)) ?? groundAt(ax) - 8]; }
     if (!g && !yaw) {
       if (a.s > 0.25) g = a.kind === 'hand' ? this.resolve('hand') : this.resolve(a.o);
       if (!g) {
@@ -263,6 +273,7 @@ class Mind {
   }
   // ---------- decision ----------
   decide(dt) {
+    if (this.frozen) return;
     this.decideT -= dt;
     if (this.task && this.task.pri >= 9) return;
     if (this.task && this.decideT > 0) return;
@@ -327,7 +338,7 @@ class Mind {
     this.t += dt;
     this.updateDrives(dt); this.perceive(dt); this.reflexes(dt); this.updateEmotion(dt); this.mapMood();
     this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt); this.extinguish(dt);
-    this.mem.timeTogether += dt;
+    this.mem.timeTogether += dt; this.recentNeg = Math.max(0, (this.recentNeg || 0) - dt * 0.01);
     // anticipation of food from cues
     this.expect = damp(this.expect, this.expectFood(), 2, dt);
   }
