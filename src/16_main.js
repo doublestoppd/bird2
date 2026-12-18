@@ -30,6 +30,7 @@ const Spawner = {
   nut: 90, bug: 40, moth: 80, shiny: 240, feather: 0,
   update(dt) {
     const day = W.night < 0.5;
+    if (OBJS.length > 130) { const junk = OBJS.filter(o => !o.held && !o.bush && !o.inJar && (o.def.junk || o.def.edible || o.type === 'leaf' || o.type === 'feather') && Math.abs(o.x - SCN.stump.x) > 40).sort((p, q) => q.age - p.age); for (let i = 0; i < OBJS.length - 120 && i < junk.length; i++) removeObj(junk[i]); }
     this.nut -= dt; if (this.nut < 0) { this.nut = rnd(110, 260); if (OBJS.filter(o => o.type === 'walnut').length < 3) { const x = rnd(380, 1000); const o = spawn('walnut', x, rnd(380, 560), { noBranch: true }); Snd.burst(x, 560, 3500, 1, 0.3, 0.08); } }
     this.bug -= dt; if (this.bug < 0) { this.bug = rnd(50, 140); if (day && OBJS.filter(o => o.type === 'beetle').length < 2) { const x = chance(0.5) ? rnd(2760, 3160) : meadowX(); if (standable(x, GROUND)) spawn('beetle', x, groundAt(x) - 4); } }
     this.moth -= dt; if (this.moth < 0) { this.moth = rnd(90, 200); if (OBJS.filter(o => o.type === 'moth').length < 1 && W.rain < 0.3) { const x = rnd(1100, 3200); spawn('moth', x, groundAt(x) - rnd(60, 150)); } }
@@ -192,7 +193,7 @@ function adaptQuality(dt) {
 // ---------- render ----------
 function render() {
   const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
-  View.frame++; tileBudget = View.frame < 3 ? 999 : 3;
+  View.frame++; tileBudget = View.frame < 3 ? 999 : 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawSky(ctx);
   M('sky');
@@ -245,6 +246,7 @@ function render() {
   M('grade');
   if (W.night > 0.2) { worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over'; }
   Indicator.draw(ctx);
+  if (Q.ft < 24 && View.frame % 4 === 0) MAIN.prefetch(260);
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
@@ -320,6 +322,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk };
+  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG };
 }
 boot();

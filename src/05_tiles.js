@@ -45,6 +45,16 @@ class TileLayer {
       ctx.drawImage(e.c, X0, Y0, X1 - X0, Y1 - Y0);
     }
   }
+  prefetch(margin) { // warm one nearby tile per call
+    if (tileBudget <= 0) return; const v = View, T = this.T, res = quantRes(v.z * v.dpr * this.resMul, this.maxRes);
+    const lcx = v.cx * this.p, lcy = v.cy * this.py; const b = this.b;
+    const tx0 = Math.floor(Math.max(lcx - v.hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + v.hw + margin, b[2] - 0.01) / T);
+    const ty0 = Math.floor(Math.max(lcy - v.hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + v.hh + margin, b[3] + this.yoff - 0.01) / T);
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      if (this.empty(tx, ty)) continue; const k = this.key(tx, ty, res); if (this.cache.has(k)) continue;
+      tileBudget--; this.cache.set(k, { c: this.render(tx, ty, res), r: res, last: v.frame }); this.evict(); return;
+    }
+  }
   evict() {
     if (this.cache.size <= this.maxTiles) return;
     const arr = [...this.cache.entries()].sort((a, b) => a[1].last - b[1].last);

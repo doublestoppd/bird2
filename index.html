@@ -816,6 +816,16 @@ class TileLayer {
       ctx.drawImage(e.c, X0, Y0, X1 - X0, Y1 - Y0);
     }
   }
+  prefetch(margin) { // warm one nearby tile per call
+    if (tileBudget <= 0) return; const v = View, T = this.T, res = quantRes(v.z * v.dpr * this.resMul, this.maxRes);
+    const lcx = v.cx * this.p, lcy = v.cy * this.py; const b = this.b;
+    const tx0 = Math.floor(Math.max(lcx - v.hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + v.hw + margin, b[2] - 0.01) / T);
+    const ty0 = Math.floor(Math.max(lcy - v.hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + v.hh + margin, b[3] + this.yoff - 0.01) / T);
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      if (this.empty(tx, ty)) continue; const k = this.key(tx, ty, res); if (this.cache.has(k)) continue;
+      tileBudget--; this.cache.set(k, { c: this.render(tx, ty, res), r: res, last: v.frame }); this.evict(); return;
+    }
+  }
   evict() {
     if (this.cache.size <= this.maxTiles) return;
     const arr = [...this.cache.entries()].sort((a, b) => a[1].last - b[1].last);
@@ -3587,9 +3597,9 @@ BEH({ name: 'watch', score: m => Hand.present && Hand.vis > 0.5 ? { s: (0.08 + m
 } });
 BEH({ name: 'visit', lock: 3, score: m => {
   if (!Hand.present || m.mem.trust < 0.32 || m.e.fear > 0.25 || Hand.stillT < 1.2) return null;
-  return { s: (m.d.social * m.mem.trust * 0.95 + m.expect * 0.4) * m.P.social * 1.4 * (Hand.surf ? 1.3 : 0.8) };
+  return { s: (m.d.social * m.mem.trust * 0.95 + m.expect * 0.4) * m.P.social * 1.4 * (Hand.surf ? 1.3 : 0.8) * (m.visitT && m.t - m.visitT < 30 ? 0.3 : 1) };
 }, run: function* (m) {
-  const b = m.b;
+  const b = m.b; m.visitT = m.t;
   m.lockGaze('hand', 1, 2); yield* m.wait(rnd(0.4, 1.2) * (1.2 - m.mem.trust));
   if (Hand.surf && m.mem.trust > 0.45) {
     const s = Hand.surf; yield* m.goTo((s.x0 + s.x1) / 2 + rnd(-4, 4), s, { quick: true });
@@ -3655,7 +3665,7 @@ BEH({ name: 'steal', score: m => {
 BEH({ name: 'gift', lock: 4, score: m => {
   if (!Hand.present || m.mem.trust < 0.55 || m.mem.fam < 0.3 || m.e.fear > 0.15 || Hand.holding || Hand.speed > 60) return null;
   if (m.giftT && m.t - m.giftT < 150) return null;
-  return { s: m.d.social * m.P.social * 0.75 * m.mem.trust };
+  return { s: (m.d.social * m.P.social * 1.1 + 0.12) * m.mem.trust };
 }, run: function* (m) {
   const b = m.b; m.giftT = m.t;
   const items = OBJS.filter(o => !o.held && !o.cached && !o.inJar && !o.bush && !o.def.alive && !o.removed && o.type !== 'stick' && dist(o.x, o.y, b.x, b.y) < 900);
@@ -4057,6 +4067,7 @@ const Spawner = {
   nut: 90, bug: 40, moth: 80, shiny: 240, feather: 0,
   update(dt) {
     const day = W.night < 0.5;
+    if (OBJS.length > 130) { const junk = OBJS.filter(o => !o.held && !o.bush && !o.inJar && (o.def.junk || o.def.edible || o.type === 'leaf' || o.type === 'feather') && Math.abs(o.x - SCN.stump.x) > 40).sort((p, q) => q.age - p.age); for (let i = 0; i < OBJS.length - 120 && i < junk.length; i++) removeObj(junk[i]); }
     this.nut -= dt; if (this.nut < 0) { this.nut = rnd(110, 260); if (OBJS.filter(o => o.type === 'walnut').length < 3) { const x = rnd(380, 1000); const o = spawn('walnut', x, rnd(380, 560), { noBranch: true }); Snd.burst(x, 560, 3500, 1, 0.3, 0.08); } }
     this.bug -= dt; if (this.bug < 0) { this.bug = rnd(50, 140); if (day && OBJS.filter(o => o.type === 'beetle').length < 2) { const x = chance(0.5) ? rnd(2760, 3160) : meadowX(); if (standable(x, GROUND)) spawn('beetle', x, groundAt(x) - 4); } }
     this.moth -= dt; if (this.moth < 0) { this.moth = rnd(90, 200); if (OBJS.filter(o => o.type === 'moth').length < 1 && W.rain < 0.3) { const x = rnd(1100, 3200); spawn('moth', x, groundAt(x) - rnd(60, 150)); } }
@@ -4219,7 +4230,7 @@ function adaptQuality(dt) {
 // ---------- render ----------
 function render() {
   const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
-  View.frame++; tileBudget = View.frame < 3 ? 999 : 3;
+  View.frame++; tileBudget = View.frame < 3 ? 999 : 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawSky(ctx);
   M('sky');
@@ -4272,6 +4283,7 @@ function render() {
   M('grade');
   if (W.night > 0.2) { worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over'; }
   Indicator.draw(ctx);
+  if (Q.ft < 24 && View.frame % 4 === 0) MAIN.prefetch(260);
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
@@ -4347,7 +4359,7 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk };
+  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG };
 }
 boot();
 

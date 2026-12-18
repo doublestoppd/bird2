@@ -525,9 +525,9 @@ BEH({ name: 'watch', score: m => Hand.present && Hand.vis > 0.5 ? { s: (0.08 + m
 } });
 BEH({ name: 'visit', lock: 3, score: m => {
   if (!Hand.present || m.mem.trust < 0.32 || m.e.fear > 0.25 || Hand.stillT < 1.2) return null;
-  return { s: (m.d.social * m.mem.trust * 0.95 + m.expect * 0.4) * m.P.social * 1.4 * (Hand.surf ? 1.3 : 0.8) };
+  return { s: (m.d.social * m.mem.trust * 0.95 + m.expect * 0.4) * m.P.social * 1.4 * (Hand.surf ? 1.3 : 0.8) * (m.visitT && m.t - m.visitT < 30 ? 0.3 : 1) };
 }, run: function* (m) {
-  const b = m.b;
+  const b = m.b; m.visitT = m.t;
   m.lockGaze('hand', 1, 2); yield* m.wait(rnd(0.4, 1.2) * (1.2 - m.mem.trust));
   if (Hand.surf && m.mem.trust > 0.45) {
     const s = Hand.surf; yield* m.goTo((s.x0 + s.x1) / 2 + rnd(-4, 4), s, { quick: true });
@@ -593,7 +593,7 @@ BEH({ name: 'steal', score: m => {
 BEH({ name: 'gift', lock: 4, score: m => {
   if (!Hand.present || m.mem.trust < 0.55 || m.mem.fam < 0.3 || m.e.fear > 0.15 || Hand.holding || Hand.speed > 60) return null;
   if (m.giftT && m.t - m.giftT < 150) return null;
-  return { s: m.d.social * m.P.social * 0.75 * m.mem.trust };
+  return { s: (m.d.social * m.P.social * 1.1 + 0.12) * m.mem.trust };
 }, run: function* (m) {
   const b = m.b; m.giftT = m.t;
   const items = OBJS.filter(o => !o.held && !o.cached && !o.inJar && !o.bush && !o.def.alive && !o.removed && o.type !== 'stick' && dist(o.x, o.y, b.x, b.y) < 900);
