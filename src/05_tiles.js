@@ -1,0 +1,75 @@
+// ---------- view & cached tile layers ----------
+const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 300, frame: 0 };
+const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2];
+function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
+let tileBudget = 0, tilePending = false;
+class TileLayer {
+  constructor(o) {
+    this.p = o.p; this.py = o.py === undefined ? o.p : o.py; this.drawFn = o.draw; this.resMul = o.resMul || 1; this.maxRes = o.maxRes || 2; this.T = o.T || 400;
+    this.yoff = -W.cy0 * (1 - this.py); this.b = o.bounds; this.cache = new Map(); this.maxTiles = o.maxTiles || 28; this.maxPx = o.maxPx || 12e6; this.boxes = o.boxes || null;
+  }
+  key(tx, ty, r) { return tx + ',' + ty + ',' + r; }
+  empty(tx, ty) {
+    if (!this.boxes) return false; const T = this.T, x0 = tx * T, y0 = ty * T - this.yoff, x1 = x0 + T, y1 = y0 + T;
+    for (const b of this.boxes) if (b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0) return false; return true;
+  }
+  render(tx, ty, res) {
+    const T = this.T, px = Math.round(T * res), c = makeCanvas(px, px), g = c.getContext('2d');
+    g.scale(px / T, px / T); g.translate(-tx * T, -ty * T + this.yoff);
+    const rect = { x0: tx * T - 2, x1: (tx + 1) * T + 2, y0: ty * T - this.yoff - 2, y1: (ty + 1) * T - this.yoff + 2 };
+    g.beginPath(); g.rect(rect.x0 + 2, rect.y0 + 2, T, T); g.clip();
+    this.drawFn(g, rect);
+    return c;
+  }
+  draw(ctx, scale = 1) {
+    const v = View, p = this.p, T = this.T, z = v.z, d = v.dpr * scale;
+    const res = quantRes(z * v.dpr * this.resMul, this.maxRes);
+    const lcx = v.cx * p, lcy = v.cy * this.py; // layer-space centre
+    const lx0 = lcx - v.hw, lx1 = lcx + v.hw, ly0 = lcy - v.hh, ly1 = lcy + v.hh;
+    const b = this.b; const bx0 = b[0], bx1 = b[2], by0 = b[1] + this.yoff, by1 = b[3] + this.yoff;
+    const tx0 = Math.floor(Math.max(lx0, bx0) / T), tx1 = Math.floor(Math.min(lx1, bx1 - 0.01) / T);
+    const ty0 = Math.floor(Math.max(ly0, by0) / T), ty1 = Math.floor(Math.min(ly1, by1 - 0.01) / T);
+    ctx.setTransform(1, 0, 0, 1, -(this.offX || 0), -(this.offY || 0)); // offset: drawing into a buffer that starts there
+    const ox = v.sw / 2 - lcx * z, oy = v.sh / 2 - lcy * z;
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      if (this.empty(tx, ty)) continue;
+      const k = this.key(tx, ty, res); let e = this.cache.get(k);
+      if (!e) {
+        let fb = null;
+        if (tileBudget <= 0) { for (const r of RES_STEPS) { const f = this.cache.get(this.key(tx, ty, r)); if (f && (!fb || Math.abs(r - res) < Math.abs(fb.r - res))) fb = f; } }
+        if (fb) { e = fb; tilePending = true; } else { tileBudget--; e = { c: this.render(tx, ty, res), r: res, last: 0 }; this.cache.set(k, e); this.evict(); }
+      }
+      e.last = v.frame;
+      const X0 = Math.round((ox + tx * T * z) * d), X1 = Math.round((ox + (tx + 1) * T * z) * d);
+      const Y0 = Math.round((oy + ty * T * z) * d), Y1 = Math.round((oy + (ty + 1) * T * z) * d);
+      ctx.drawImage(e.c, X0, Y0, X1 - X0, Y1 - Y0);
+    }
+  }
+  prefetch(margin) { // warm one nearby tile per call
+    if (tileBudget <= 0) return; const v = View, T = this.T, res = quantRes(v.z * v.dpr * this.resMul, this.maxRes);
+    const lcx = v.cx * this.p, lcy = v.cy * this.py; const b = this.b;
+    const tx0 = Math.floor(Math.max(lcx - v.hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + v.hw + margin, b[2] - 0.01) / T);
+    const ty0 = Math.floor(Math.max(lcy - v.hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + v.hh + margin, b[3] + this.yoff - 0.01) / T);
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      if (this.empty(tx, ty)) continue; const k = this.key(tx, ty, res); if (this.cache.has(k)) continue;
+      tileBudget--; this.cache.set(k, { c: this.render(tx, ty, res), r: res, last: v.frame }); this.evict(); return;
+    }
+  }
+  evict() { // LRU, bounded by tile count and by total pixels (memory on phones)
+    let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height;
+    if (this.cache.size <= this.maxTiles && px <= this.maxPx) return;
+    const arr = [...this.cache.entries()].sort((a, b) => a[1].last - b[1].last);
+    while ((this.cache.size > this.maxTiles || px > this.maxPx) && arr.length > 1) { const [k, e] = arr.shift(); if (e.last === View.frame) break; px -= e.c.width * e.c.height; this.cache.delete(k); }
+  }
+
+  flush() { this.cache.clear(); }
+}
+// sets ctx transform for drawing world-space (p = parallax factor)
+function worldXform(ctx, p = 1) {
+  const v = View, z = v.z, d = v.dpr;
+  const yoff = -W.cy0 * (1 - p);
+  ctx.setTransform(z * d, 0, 0, z * d, (v.sw / 2 - v.cx * p * z) * d, (v.sh / 2 - (v.cy * p - yoff) * z) * d);
+}
+const toScreen = (x, y) => [(x - View.cx) * View.z + View.sw / 2, (y - View.cy) * View.z + View.sh / 2];
+const toWorld = (sx, sy) => [(sx - View.sw / 2) / View.z + View.cx, (sy - View.sh / 2) / View.z + View.cy];
+function onScreen(x, y, m = 80) { const [sx, sy] = toScreen(x, y); return sx > -m && sx < View.sw + m && sy > -m && sy < View.sh + m; }
