@@ -9,22 +9,27 @@ function softSprite(w, h, blur, drawFn) {
 // clouds
 const CLOUDS = [];
 function makeCloud(seed) {
-  const rng = mulberry32(seed); const w = 420, h = 160;
-  return softSprite(w, h, 0, (g) => {
-    const n = 9 + (rng() * 6 | 0);
-    for (let i = 0; i < n; i++) {
-      const x = 70 + rng() * 280, y = 95 - Math.sin((x - 70) / 280 * PI) * 30 + rng() * 14, r = 22 + rng() * 34 * Math.sin((x - 70) / 280 * PI + 0.3);
-      const gr = g.createRadialGradient(x + r * 0.2, y - r * 0.5, r * 0.1, x, y, r);
-      gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.6, 'rgba(236,240,246,0.85)'); gr.addColorStop(1, 'rgba(190,200,215,0.0)');
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
-    }
-    const gr = g.createLinearGradient(0, 80, 0, 140); gr.addColorStop(0, 'rgba(170,180,200,0)'); gr.addColorStop(1, 'rgba(150,160,185,0.5)');
-    g.globalCompositeOperation = 'source-atop'; g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  });
+  // a soft, flat-bottomed cumulus: many faint overlapping puffs, lit from above, shaded underneath
+  const rng = mulberry32(seed); const w = 640, h = 220, base = 150, len = 300 + rng() * 200, x0 = (w - len) / 2;
+  const c = makeCanvas(w, h), g = c.getContext('2d');
+  const puffs = [];
+  for (let i = 0; i < 46; i++) { const u = rng(), env = Math.sin(u * PI) ** 0.7; const r = (14 + rng() * 30) * (0.45 + env * 0.75); puffs.push([x0 + u * len, base - r * 0.6 - env * rng() * 46, r]); }
+  puffs.sort((p, q) => q[1] - p[1]);
+  for (const [x, y, r] of puffs) {
+    const gr = g.createRadialGradient(x - r * 0.15, y - r * 0.35, r * 0.1, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.55, 'rgba(244,246,250,0.35)'); gr.addColorStop(1, 'rgba(230,236,244,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+  }
+  // shade the underside, then trim a soft flat base
+  g.globalCompositeOperation = 'source-atop';
+  const sh = g.createLinearGradient(0, base - 60, 0, base + 10); sh.addColorStop(0, 'rgba(150,162,186,0)'); sh.addColorStop(1, 'rgba(140,152,178,0.55)'); g.fillStyle = sh; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'destination-out';
+  const cut = g.createLinearGradient(0, base - 6, 0, base + 14); cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(1, 'rgba(0,0,0,1)'); g.fillStyle = cut; g.fillRect(0, base - 6, w, h);
+  return c;
 }
 const STARS = [];
 function initDynamic() {
-  for (let i = 0; i < 7; i++) CLOUDS.push({ spr: makeCloud(400 + i), x: rnd(-400, 2400), y: rnd(0.06, 0.32), s: rnd(0.5, 1.15), v: rnd(3, 8) });
+  for (let i = 0; i < 6; i++) CLOUDS.push({ spr: makeCloud(400 + i), x: -400 + i * 480 + rnd(-120, 120), y: rnd(0.08, 0.34), s: rnd(0.8, 1.5), v: rnd(3, 7) });
   const rng = mulberry32(3);
   for (let i = 0; i < 220; i++) STARS.push([rng(), Math.pow(rng(), 1.6) * 0.75, 0.3 + rng() * 1.1, rng() * TAU]);
   initGrass(); initReeds(); initFlowers(); initFoliageSprites(); initForeground(); Water.init();
@@ -56,7 +61,7 @@ function drawSky(ctx) {
     W.sunScreen = [x, y];
     const k = 1 - W.rain * 0.8;
     const g2 = ctx.createRadialGradient(x, y, 0, x, y, v.sh * 0.6);
-    g2.addColorStop(0, `rgba(255,236,190,${0.55 * k})`); g2.addColorStop(0.15, `rgba(255,214,150,${0.22 * k})`); g2.addColorStop(1, 'rgba(255,200,150,0)');
+    g2.addColorStop(0, `rgba(255,236,190,${0.45 * k})`); g2.addColorStop(0.12, `rgba(255,214,150,${0.14 * k})`); g2.addColorStop(1, 'rgba(255,200,150,0)');
     ctx.fillStyle = g2; ctx.fillRect(0, 0, v.sw, v.sh);
     ctx.fillStyle = `rgba(255,250,232,${0.95 * k})`; ctx.beginPath(); ctx.arc(x, y, 15 * Math.min(1.6, v.z), 0, TAU); ctx.fill();
   } else W.sunScreen = null;
@@ -164,12 +169,12 @@ function drawFlowers(ctx) {
 const FSPR = [];
 function initFoliageSprites() {
   const list = [[400, 655, 50, 32], [990, 672, 55, 34], [330, 520, 46, 32], [1040, 528, 50, 32], [520, 430, 60, 36], [830, 405, 60, 36], [700, 250, 70, 40], [270, 690, 40, 26], [1100, 690, 40, 26], [600, 610, 36, 24], [760, 600, 36, 24]];
-  const pal = { leafDk: '#2c4622', leaf: '#4a6c2e', leafMid: '#6b8a39', leafLit: '#98a948', leafSun: '#c0bd5e' };
+  const pal = PAL;
   let s = 1;
-  for (const [x, y, rx, ry] of list) {
-    const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
+  for (let [x, y, rx, ry] of list) {
+    rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
     const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    foliage(g, w / 2, h / 2, rx, ry, (rx * ry / 9) | 0, 3000 + s++, pal, 11);
+    foliage(g, w / 2, h / 2, rx, ry, (rx * ry / 7) | 0, 3000 + s++, pal, 10);
     FSPR.push({ c, x, y, w, h, ph: rnd(TAU), b: 0 });
   }
 }
@@ -386,7 +391,7 @@ function drawMist(ctx) {
   const k = clamp(smoothstep(0.22, 0.28, W.dayT) * smoothstep(0.42, 0.3, W.dayT) * 0.9 + W.rain * 0.4 + W.night * 0.25);
   if (k < 0.02) return; worldXform(ctx, 1);
   for (let i = 0; i < 3; i++) {
-    const y = 1040 + i * 30, a = k * (0.2 - i * 0.04);
+    const y = 1040 + i * 30, a = k * (0.11 - i * 0.025);
     const gr = ctx.createLinearGradient(0, y - 60, 0, y + 50); gr.addColorStop(0, 'rgba(225,232,236,0)'); gr.addColorStop(0.5, `rgba(225,232,236,${a})`); gr.addColorStop(1, 'rgba(225,232,236,0)');
     ctx.fillStyle = gr; const off = Math.sin(W.t * 0.05 + i) * 80; ctx.fillRect(View.cx - View.hw - 100 + off, y - 60, View.hw * 2 + 200, 110);
   }

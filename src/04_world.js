@@ -50,7 +50,7 @@ const TREE = { x: 640, limbs: [], twigs: [], perches: [] };
 (function buildTree() {
   const gy = groundAt(640);
   const L = (pts, perch = true) => { const l = { pts: pts.map(p => [p[0], p[1]]), w: pts.map(p => p[2]), perch }; TREE.limbs.push(l); return l; };
-  L([[636, gy + 8, 82], [640, 1040, 64], [647, 960, 56], [654, 880, 50], [660, 800, 46], [664, 730, 42], [668, 660, 38]], false);
+  L([[636, gy + 8, 82], [640, 1040, 64], [647, 960, 56], [654, 880, 50], [660, 800, 46], [664, 730, 42], [668, 660, 38], [671, 600, 30], [674, 540, 23], [678, 490, 17]], false);
   L([[660, 772, 28], [600, 744, 22], [520, 722, 17], [440, 712, 13], [362, 716, 10], [300, 728, 6]]);
   L([[664, 752, 28], [744, 728, 21], [834, 714, 17], [924, 712, 13], [1010, 720, 9], [1076, 736, 6]]);
   L([[664, 700, 30], [614, 640, 22], [548, 594, 17], [474, 570, 13], [396, 562, 9], [334, 572, 6]]);
@@ -59,9 +59,9 @@ const TREE = { x: 640, limbs: [], twigs: [], perches: [] };
   L([[676, 530, 16], [610, 488, 12], [540, 468, 9], [480, 466, 6]]);
   L([[684, 470, 14], [756, 440, 10], [826, 430, 7], [880, 436, 5]]);
   const rng = mulberry32(77);
-  for (const l of TREE.limbs) {
+  for (const [li, l] of TREE.limbs.entries()) {
     for (let i = 1; i < l.pts.length - 1; i++) {
-      if (rng() < 0.65) {
+      if (li > 0 && rng() < 0.65) {
         const [x, y] = l.pts[i]; const dir = (rng() < 0.5 ? -1 : 1); const len = 30 + rng() * 60; const a = -PI / 2 + dir * (0.4 + rng() * 0.9);
         const pts = [[x, y]]; let px = x, py = y, ang = a;
         for (let k = 0; k < 4; k++) { ang += (rng() - 0.5) * 0.5; px += Math.cos(ang) * len / 4; py += Math.sin(ang) * len / 4; pts.push([px, py]); }

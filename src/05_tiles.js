@@ -21,9 +21,9 @@ class TileLayer {
     this.drawFn(g, rect);
     return c;
   }
-  draw(ctx) {
-    const v = View, p = this.p, T = this.T, z = v.z, d = v.dpr;
-    const res = quantRes(z * d * this.resMul, this.maxRes);
+  draw(ctx, scale = 1) {
+    const v = View, p = this.p, T = this.T, z = v.z, d = v.dpr * scale;
+    const res = quantRes(z * v.dpr * this.resMul, this.maxRes);
     const lcx = v.cx * p, lcy = v.cy * this.py; // layer-space centre
     const lx0 = lcx - v.hw, lx1 = lcx + v.hw, ly0 = lcy - v.hh, ly1 = lcy + v.hh;
     const b = this.b; const bx0 = b[0], bx1 = b[2], by0 = b[1] + this.yoff, by1 = b[3] + this.yoff;

@@ -31,4 +31,4 @@ Hold your hand still and it extends a finger. A bird that trusts you may land on
 ## Development
 
 Sources live in `src/` and `./build.sh` concatenates them into `index.html`.
-Useful URL flags: `?debug` (shows the mind's state), `?fast=4` (time-lapse), `?night`, `?dusk`, `?rain`, `?trust=0.8`, `?reset`.
+Useful URL flags: `?debug` (shows the mind's state), `?fast=4` (time-lapse), `?noon`, `?dusk`, `?night`, `?rain`, `?trust=0.8`, `?reset`.

@@ -43,7 +43,7 @@ function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, Q.dprCap);
   View.sw = window.innerWidth; View.sh = window.innerHeight; View.dpr = dpr;
   canvas.width = Math.round(View.sw * dpr); canvas.height = Math.round(View.sh * dpr);
-  const zmin = Math.max(View.sh / 1300, View.sw / 3700);
+  const zmin = Math.max(View.sh / 1150, View.sw / 3700);
   Cam.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
   if (!Cam.inited) { Cam.inited = true; View.z = Cam.zT = clamp(View.sh / 680, zmin, Cam.zmax); }
   View.z = clamp(View.z, zmin, Cam.zmax); Cam.zT = clamp(Cam.zT, zmin, Cam.zmax);
@@ -51,7 +51,7 @@ function resize() {
 }
 function clampCam() {
   View.hw = View.sw / 2 / View.z; View.hh = View.sh / 2 / View.z;
-  const top = 160, bot = 1470;
+  const top = 160, bot = 1340;
   View.cx = clamp(View.cx, View.hw, W.w - View.hw);
   View.cy = View.hh * 2 > bot - top ? (top + bot) / 2 : clamp(View.cy, top + View.hh, bot - View.hh);
 }
@@ -78,7 +78,7 @@ function updateCam(dt) {
   clampCam();
   Snd.cam.x = View.cx; Snd.cam.y = View.cy; Snd.cam.hw = View.hw;
 }
-function glideTo(x, y) { Cam.glide = { x0: View.cx, y0: View.cy, x, y: clamp(y, 160 + View.hh, 1470 - View.hh), t: 0, dur: clamp(Math.abs(x - View.cx) / 900, 0.6, 1.8) }; }
+function glideTo(x, y) { Cam.glide = { x0: View.cx, y0: View.cy, x, y: clamp(y, 160 + View.hh, 1340 - View.hh), t: 0, dur: clamp(Math.abs(x - View.cx) / 900, 0.6, 1.8) }; }
 // ---------- input ----------
 const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
 function onDown(e) {
@@ -191,14 +191,30 @@ function adaptQuality(dt) {
   if (Q.ft > 34 && Q.dprCap > 1) { Q.lowT += dt; if (Q.lowT > 3) { Q.dprCap = Math.max(1, Q.dprCap - 0.5); Q.lowT = 0; resize(); } } else Q.lowT = 0;
 }
 // ---------- render ----------
+// far layers go through a half-resolution buffer so they can take on the sky's colour at dusk and night
+let farC = null, farG = null;
+function drawFar(ctx) {
+  const v = View, k = 0.5, w = Math.ceil(v.sw * v.dpr * k), h = Math.ceil(v.sh * v.dpr * k);
+  if (!farC || farC.width !== w || farC.height !== h) { farC = makeCanvas(w, h); farG = farC.getContext('2d'); }
+  const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h);
+  BG.hills.draw(g, k); BG.ridge.draw(g, k);
+  const s = W.sky || skyAt(W.dayT); const t = clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3);
+  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.85); g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'source-over';
+  const dpr = v.dpr; v.dpr = dpr * k; fogBand(g, 0.15, 0.35); v.dpr = dpr;
+  BG.forest.draw(g, k);
+  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.55); g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
+  v.dpr = dpr * k; fogBand(g, 0.3, 0.28); v.dpr = dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(farC, 0, 0, w, h, 0, 0, v.sw * v.dpr, v.sh * v.dpr);
+}
 function render() {
   const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
   View.frame++; tileBudget = View.frame < 3 ? 999 : 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawSky(ctx);
   M('sky');
-  BG.hills.draw(ctx); BG.ridge.draw(ctx); BG.forest.draw(ctx);
-  BG.mid.draw(ctx);
+  drawFar(ctx);
+  BG.mid.draw(ctx); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12);
   M('bg');
   MAIN.draw(ctx);
   M('main');
@@ -236,7 +252,6 @@ function render() {
   M('parts');
   drawMist(ctx);
   M('mist');
-  drawForeground(ctx);
   M('fg');
   Rain.draw(ctx);
   M('rain');
@@ -296,7 +311,7 @@ function boot() {
   if (MEM.drives) Object.assign(mind.d, MEM.drives);
   const away = (Date.now() - (MEM.lastSeen || Date.now())) / 1000;
   if (MEM.sessions > 1) { mind.d.hunger = clamp(mind.d.hunger + Math.min(0.4, away / 3600)); mind.d.social = clamp(mind.d.social + Math.min(0.5, away / 1800)); }
-  W.dayT = SEARCH.has('night') ? 0.9 : SEARCH.has('dusk') ? 0.75 : 0.29;
+  W.dayT = SEARCH.has('night') ? 0.9 : SEARCH.has('dusk') ? 0.75 : SEARCH.has('noon') ? 0.5 : 0.315;
   const fresh = MEM.sessions <= 1;
   if (fresh) { bird.place(1000, TREE.perches[1]); bird.cx = -120; bird.cy = 520; bird.mode = 'fly'; bird.surf = null; bird.F = 1; bird.action = new Fly(bird, 965, TREE.perches[1], { air: true, speed: 260 }); }
   else { const s = MEM.bird && SURFMAP[MEM.bird.s]; if (s && standable(MEM.bird.x, s)) bird.place(MEM.bird.x, s); else bird.place(900, TREE.perches[1]); }
