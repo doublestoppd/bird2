@@ -1,12 +1,12 @@
 // ---------- view & cached tile layers ----------
 const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 300, frame: 0 };
-const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4];
+const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2];
 function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
 let tileBudget = 0;
 class TileLayer {
   constructor(o) {
     this.p = o.p; this.py = o.py === undefined ? o.p : o.py; this.drawFn = o.draw; this.resMul = o.resMul || 1; this.maxRes = o.maxRes || 2; this.T = o.T || 400;
-    this.yoff = -W.cy0 * (1 - this.py); this.b = o.bounds; this.cache = new Map(); this.maxTiles = o.maxTiles || 28; this.boxes = o.boxes || null;
+    this.yoff = -W.cy0 * (1 - this.py); this.b = o.bounds; this.cache = new Map(); this.maxTiles = o.maxTiles || 28; this.maxPx = o.maxPx || 12e6; this.boxes = o.boxes || null;
   }
   key(tx, ty, r) { return tx + ',' + ty + ',' + r; }
   empty(tx, ty) {
@@ -55,11 +55,13 @@ class TileLayer {
       tileBudget--; this.cache.set(k, { c: this.render(tx, ty, res), r: res, last: v.frame }); this.evict(); return;
     }
   }
-  evict() {
-    if (this.cache.size <= this.maxTiles) return;
+  evict() { // LRU, bounded by tile count and by total pixels (memory on phones)
+    let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height;
+    if (this.cache.size <= this.maxTiles && px <= this.maxPx) return;
     const arr = [...this.cache.entries()].sort((a, b) => a[1].last - b[1].last);
-    while (this.cache.size > this.maxTiles) { const [k] = arr.shift(); this.cache.delete(k); }
+    while ((this.cache.size > this.maxTiles || px > this.maxPx) && arr.length > 1) { const [k, e] = arr.shift(); if (e.last === View.frame) break; px -= e.c.width * e.c.height; this.cache.delete(k); }
   }
+
   flush() { this.cache.clear(); }
 }
 // sets ctx transform for drawing world-space (p = parallax factor)

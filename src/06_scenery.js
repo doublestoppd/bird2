@@ -49,13 +49,23 @@ function fern(g, x, y, len, ang, seed, col = '#4d6e2f', col2 = '#7f9a3f') {
 }
 function rockBody(g, pts, rng, o = {}) {
   let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9; for (const p of pts) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); }
-  g.save(); g.beginPath(); pathClosed(g, pts, 0.8); g.clip();
+  const tn = o.t === undefined ? 0.8 : o.t; g.save(); g.beginPath(); pathClosed(g, pts, tn); g.clip();
   const gr = g.createLinearGradient(minx, miny, maxx * 0.3 + minx * 0.7, maxy); gr.addColorStop(0, o.lit || PAL.stoneLit); gr.addColorStop(0.45, o.base || PAL.stone); gr.addColorStop(1, o.dk || PAL.stoneDk);
   g.fillStyle = gr; g.fillRect(minx - 5, miny - 5, maxx - minx + 10, maxy - miny + 10);
   // speckles & cracks
-  for (let i = 0; i < (maxx - minx) * (maxy - miny) / 60; i++) { g.fillStyle = rng() < 0.5 ? 'rgba(255,250,235,0.12)' : 'rgba(30,28,25,0.12)'; g.fillRect(minx + rng() * (maxx - minx), miny + rng() * (maxy - miny), 1 + rng() * 2, 1 + rng() * 1.5); }
-  g.strokeStyle = 'rgba(35,32,28,0.35)'; g.lineWidth = 0.9;
-  for (let i = 0; i < 3; i++) { g.beginPath(); let x = minx + rng() * (maxx - minx), y = miny + rng() * (maxy - miny) * 0.6; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (rng() - 0.5) * 14; y += rng() * 9; g.lineTo(x, y); } g.stroke(); }
+  const area = (maxx - minx) * (maxy - miny);
+  // broad mottling
+  for (let i = 0; i < area / 900; i++) { g.fillStyle = rng() < 0.5 ? 'rgba(255,248,230,0.06)' : 'rgba(40,36,30,0.07)'; g.beginPath(); pathClosed(g, blobPts(minx + rng() * (maxx - minx), miny + rng() * (maxy - miny), 6 + rng() * 14, 4 + rng() * 9, rng, 9, 0.3)); g.fill(); }
+  // fine grain: tiny round flecks of light and dark mineral
+  for (let i = 0; i < area / 7; i++) { const x = minx + rng() * (maxx - minx), y = miny + rng() * (maxy - miny), r = 0.18 + rng() * rng() * 0.7; g.fillStyle = rng() < 0.45 ? `rgba(255,250,236,${0.1 + rng() * 0.15})` : `rgba(28,26,22,${0.08 + rng() * 0.14})`; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
+  // pits with a lit lower lip
+  for (let i = 0; i < area / 800; i++) { const x = minx + rng() * (maxx - minx), y = miny + rng() * (maxy - miny), r = 0.4 + rng() * 0.6; g.fillStyle = 'rgba(30,26,22,0.22)'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.strokeStyle = 'rgba(255,248,230,0.25)'; g.lineWidth = 0.35; g.beginPath(); g.arc(x, y, r, 0.3, 2.4); g.stroke(); }
+  // lichen rosettes
+  for (let i = 0; i < area / 1500; i++) { const x = minx + rng() * (maxx - minx), y = miny + rng() * (maxy - miny) * 0.7, r = 1.5 + rng() * 3; g.fillStyle = rng() < 0.6 ? 'rgba(206,210,170,0.35)' : 'rgba(214,180,96,0.3)'; for (let k = 0; k < 7; k++) { const a = k / 7 * TAU; g.beginPath(); g.arc(x + Math.cos(a) * r * 0.6, y + Math.sin(a) * r * 0.45, r * 0.4, 0, TAU); g.fill(); } }
+  // cracks with a light edge where the stone breaks
+  for (let i = 0; i < Math.max(1, area / 2500); i++) { const pts = []; let x = minx + rng() * (maxx - minx), y = miny + rng() * (maxy - miny) * 0.6; pts.push([x, y]); for (let k = 0; k < 5; k++) { x += (rng() - 0.5) * 12; y += 2 + rng() * 6; pts.push([x, y]); }
+    g.lineCap = 'round'; g.strokeStyle = 'rgba(255,248,232,0.22)'; g.lineWidth = 0.9; g.beginPath(); pts.forEach((p, k) => k ? g.lineTo(p[0] + 0.6, p[1] + 0.5) : g.moveTo(p[0] + 0.6, p[1] + 0.5)); g.stroke();
+    g.strokeStyle = 'rgba(30,27,22,0.5)'; g.lineWidth = 0.75; g.beginPath(); pts.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); }
   // bottom occlusion
   const og = g.createLinearGradient(0, maxy - (maxy - miny) * 0.35, 0, maxy); og.addColorStop(0, 'rgba(10,10,8,0)'); og.addColorStop(1, 'rgba(10,10,8,0.55)'); g.fillStyle = og; g.fillRect(minx - 5, miny, maxx - minx + 10, maxy - miny + 5);
   if (o.moss) {
@@ -63,7 +73,7 @@ function rockBody(g, pts, rng, o = {}) {
     g.globalAlpha = 1;
   }
   g.restore();
-  g.strokeStyle = 'rgba(25,22,18,0.5)'; g.lineWidth = 1; g.beginPath(); pathClosed(g, pts, 0.8); g.stroke();
+  g.strokeStyle = 'rgba(25,22,18,0.5)'; g.lineWidth = 1; g.beginPath(); pathClosed(g, pts, tn); g.stroke();
 }
 function subdivPoly(pts, ws, n) {
   const P = [], Wd = [];
@@ -245,7 +255,7 @@ const MIDT = [];
   MIDT.sort((a, b) => b.back - a.back);
 }
 { const p = 0.55, B = baseY(p);
-  BG.mid = new TileLayer({ p, resMul: 0.8, maxRes: 1.5, T: 512, bounds: [-1000, B - 280, 3200, 1800], draw(g, r) {
+  BG.mid = new TileLayer({ p, resMul: 0.8, maxRes: 2, T: 512, bounds: [-1000, B - 280, 3200, 1800], draw(g, r) {
     groundBand(g, r, B + 2, hz('#7a9150', 0.16), hz('#5e7a3a', 0.1), 1.5, x => hillY('m', x), hz('#a4b878', 0.16));
     const rng0 = mulberry32(((r.x0 / 64) | 0) + 77); g.fillStyle = hz('#e8e2c8', 0.2);
     for (let i = 0; i < (r.x1 - r.x0) / 18; i++) { const fx = r.x0 + rng0() * (r.x1 - r.x0); g.fillRect(fx, B + 4 + rng0() * 40 - hillY('m', fx), 1.2, 1.2); }
@@ -272,7 +282,7 @@ const MIDT = [];
 const NEART = [];
 { const rng = mulberry32(91), p = 0.8; for (let x = -900; x < 3800 * p + 900; x += 22 + rng() * 60) { const k = rng(); NEART.push({ x, kind: k < 0.62 ? 'shrub' : 'grass', r: 16 + rng() * 22, s: (rng() * 1e6) | 0 }); } }
 { const p = 0.8, B = baseY(p);
-  BG.near = new TileLayer({ p, resMul: 0.9, maxRes: 1.75, T: 512, bounds: [-900, B - 160, 3900, 1800], draw(g, r) {
+  BG.near = new TileLayer({ p, resMul: 0.9, maxRes: 2.4, T: 512, bounds: [-900, B - 160, 3900, 1800], draw(g, r) {
     groundBand(g, r, B + 2, hz('#78924a', 0.06), hz('#5b7637', 0.03), 2, x => hillY('n', x), hz('#a3b76e', 0.06));
     const C = { dk: hz('#243c21', 0.05), mid: hz('#34532a', 0.05), lit: hz('#4c6f2f', 0.06) };
     for (const t of NEART) {
@@ -337,13 +347,25 @@ function drawGroundTile(g, r) {
   for (let i = 0; i < (x1 - x0) * 3.4; i++) {
     const x = x0 + rng() * (x1 - x0); if (isWater(x)) continue; const d = Math.pow(rng(), 1.8) * 230; const y = groundAt(x) + d; const h = (5 + rng() * 9) * (1 - d / 400);
     const lit = Math.max(0.15, 1 - d / 160); g.strokeStyle = rng() < 0.3 ? `rgba(190,190,100,${0.35 * lit})` : rng() < 0.5 ? `rgba(120,150,60,${0.5 * lit + 0.1})` : `rgba(40,60,25,${0.4})`;
-    g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + (rng() - 0.5) * 4, y - h * 0.6, x + (rng() - 0.5) * 6, y - h); g.stroke();
+    const lean = (rng() - 0.5) * 3.5; g.lineWidth = 0.55 + rng() * 0.35; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + lean * 0.4, y - h * 0.6, x + lean, y - h); g.stroke();
   }
   // leaf litter
   for (const l of LEAFLITTER) {
     if (l.x < x0 - 10 || l.x > x1 + 10 || isWater(l.x)) continue; const y = groundAt(l.x) + l.dy; const k = 1 - l.dy / 400;
     g.fillStyle = l.c < 0.4 ? `rgba(160,110,50,${0.55 * k})` : l.c < 0.7 ? `rgba(190,150,60,${0.5 * k})` : `rgba(120,70,40,${0.5 * k})`;
     g.beginPath(); leafShape(g, l.x, y, 7, 2.6, l.a); g.fill();
+  }
+  // fine ground detail near the surface: tiny pebbles, clover, twigs and moss
+  { const r2 = mulberry32(((x0 / 16) | 0) * 13 + 5);
+    for (let i = 0; i < (x1 - x0) / 5; i++) {
+      const x = x0 + r2() * (x1 - x0); if (isWater(x) || isWater(x + 6)) continue; const d = Math.pow(r2(), 1.6) * 70, y = groundAt(x) + 2 + d, k = 1 - d / 90, t = r2();
+      if (t < 0.32) { const rr = 0.6 + r2() * 1.5, c = 120 + r2() * 60; g.fillStyle = `rgba(20,18,12,${0.25 * k})`; g.beginPath(); g.ellipse(x + 0.4, y + rr * 0.45, rr * 1.2, rr * 0.45, 0, 0, TAU); g.fill();
+        g.fillStyle = `rgba(${c},${c * 0.95},${c * 0.85},${0.9 * k})`; g.beginPath(); g.ellipse(x, y, rr * 1.1, rr * 0.75, r2() - 0.5, 0, TAU); g.fill(); g.fillStyle = `rgba(255,252,240,${0.45 * k})`; g.beginPath(); g.arc(x - rr * 0.35, y - rr * 0.3, rr * 0.3, 0, TAU); g.fill(); }
+      else if (t < 0.55) { const rr = 1.1 + r2() * 0.9; g.fillStyle = r2() < 0.5 ? `rgba(78,118,46,${0.85 * k})` : `rgba(98,138,56,${0.85 * k})`; for (let q = 0; q < 3; q++) { const a = q / 3 * TAU + r2(); g.beginPath(); g.arc(x + Math.cos(a) * rr * 0.75, y + Math.sin(a) * rr * 0.4, rr * 0.62, 0, TAU); g.fill(); } g.fillStyle = `rgba(210,225,170,${0.3 * k})`; g.beginPath(); g.arc(x, y - rr * 0.2, rr * 0.25, 0, TAU); g.fill(); }
+      else if (t < 0.68) { const L = 4 + r2() * 7, a = (r2() - 0.5) * 0.5; g.strokeStyle = `rgba(92,70,48,${0.8 * k})`; g.lineWidth = 0.6 + r2() * 0.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + L * 0.5, y - 0.8, x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke(); }
+      else if (t < 0.85) { g.fillStyle = `rgba(${90 + r2() * 30},${125 + r2() * 30},${50 + r2() * 20},${0.6 * k})`; for (let q = 0; q < 5; q++) { g.beginPath(); g.arc(x + (r2() - 0.5) * 4, y + (r2() - 0.5) * 1.6, 0.5 + r2() * 0.6, 0, TAU); g.fill(); } }
+      else { g.strokeStyle = `rgba(180,186,110,${0.55 * k})`; g.lineWidth = 0.45; const h = 3 + r2() * 4; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r2() - 0.5) * 1.5, y - h); g.stroke(); g.fillStyle = `rgba(214,206,150,${0.6 * k})`; g.beginPath(); g.ellipse(x, y - h, 0.6, 1.2, 0, 0, TAU); g.fill(); }
+    }
   }
   // dark falloff toward viewer
   const df = g.createLinearGradient(0, 1150, 0, 1500); df.addColorStop(0, 'rgba(8,10,6,0)'); df.addColorStop(1, 'rgba(8,10,6,0.35)'); g.fillStyle = df; g.fillRect(x0, 1100, x1 - x0, 500);
@@ -462,8 +484,8 @@ function drawWall(g) {
       const w = 26 + rng() * 22; const xm = Math.min(SCN.wall.x1, x + w); const yt = topAt((x + xm) / 2) + row * 19; const gy = groundAt((x + xm) / 2);
       if (yt > gy + 4) { x = xm + 2; continue; }
       const h = Math.min(19, gy + 6 - yt);
-      const pts2 = [[x + 1, yt + 2], [xm - 1, yt + 1], [xm, yt + h - 1], [x, yt + h]];
-      const sh = 0.85 + rng() * 0.3; rockBody(g, pts2, rng, { lit: shade('#bdb6a3', (sh - 1) * 0.5), base: shade('#8c877a', sh - 1), dk: '#4b4740', moss: row === 0 ? 2 : (rng() < 0.2 ? 1 : 0) });
+      const j = () => (rng() - 0.5) * 2.2; const pts2 = [[x + 2 + j(), yt + 1 + j() * 0.5], [(x + xm) / 2 + j() * 3, yt + j() * 0.6], [xm - 2 + j(), yt + 1.5 + j() * 0.5], [xm + j() * 0.6, yt + h * 0.5], [xm - 1.5 + j(), yt + h - 0.5], [(x + xm) / 2 + j() * 3, yt + h + j() * 0.5], [x + 1.5 + j(), yt + h - 0.8], [x + j() * 0.6, yt + h * 0.5]];
+      const sh = 0.85 + rng() * 0.3; rockBody(g, pts2, rng, { t: 0.35, lit: shade('#bdb6a3', (sh - 1) * 0.5), base: shade('#8c877a', sh - 1), dk: '#4b4740', moss: row === 0 ? 2 : (rng() < 0.2 ? 1 : 0) });
       x = xm + 2;
     }
   }
@@ -482,7 +504,7 @@ function drawEdges(g, r) {
     if (x + rx < r.x0 || x - rx > r.x1) continue; foliage(g, x, y, rx, ry, (rx * ry / 45) | 0, 900 + s, pal, 13);
   }
 }
-const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 2, T: 400, maxTiles: 34, bounds: [0, 200, 3800, 1500],
+const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 26e6, bounds: [0, 200, 3800, 1500],
   boxes: [[0, 200, 1200, 1500], [0, 860, 3800, 1500]],
   draw(g, r) {
     drawEdges(g, r);

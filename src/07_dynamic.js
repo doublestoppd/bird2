@@ -204,7 +204,7 @@ function initForeground() {
 // near, out-of-focus grass in front of everything: scrolls faster than the world (parallax 1.3)
 // and is anchored to the bottom edge of the screen
 function drawForeground(ctx) {
-  const v = View, p = 1.3, k = clamp(v.z, 0.75, 1.8) * 1.5;
+  const v = View, p = 1.3, k = clamp(v.z, 0.75, 1.25) * 1.5 * Math.min(1, v.sh / 700 + 0.3);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   const span = 620 * FG.length;
   for (const f of FG) {

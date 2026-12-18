@@ -8,6 +8,8 @@ const BC = {
 const B_SCALE = 1.12;
 // body outline in body frame (x fwd, y down)
 const BODY_PTS = [[17, -11], [24, 1], [13, 14.5], [-9, 14], [-21, 7], [-27, -1], [-13, -13], [5, -15.5]];
+const FSTROKES = [];
+{ const rng = mulberry32(19); for (let i = 0; i < 240; i++) { const x = -24 + rng() * 48, y = -15 + rng() * 30; if ((x / 25) ** 2 + (y / 15) ** 2 > 0.92) continue; FSTROKES.push([x, y, 1.6 + rng() * 2.2, 0.15 + (y / 15) * 0.25 + (rng() - 0.5) * 0.3, rng()]); } }
 const SCALLOPS = [];
 { const rng = mulberry32(8); for (let i = 0; i < 70; i++) { const x = -22 + rng() * 44, y = -13 + rng() * 26; const k = ((x - 0) / 24) ** 2 + (y / 14) ** 2; if (k < 0.85) SCALLOPS.push([x, y, 2.2 + rng() * 1.6, rng()]); } }
 
@@ -121,6 +123,9 @@ function drawTail(ctx, p, wet) {
     const k = outer > 0.8 ? -0.15 : outer < 0.2 ? 0.05 : -0.05;
     ctx.fillStyle = shade(BC.tail, k - wet * 0.25); ctx.fill();
     ctx.strokeStyle = 'rgba(8,14,40,0.18)'; ctx.lineWidth = 0.5; ctx.stroke();
+    // quill and a lit outer vane edge
+    ctx.strokeStyle = `rgba(190,215,255,${0.28 - wet * 0.15})`; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx - c * 2, ty - s * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(200,220,255,0.12)'; ctx.lineWidth = 0.3; for (let q = 0; q < 10; q++) { const t = 0.12 + q * 0.08, mx = bx + c * len * t, my = by + s * len * t; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + c * 2.2 + px * 2.4, my + s * 2.2 + py * 2.4); ctx.stroke(); }
     // fine barring
     ctx.strokeStyle = 'rgba(8,14,40,0.28)'; ctx.lineWidth = 0.6;
     for (let b = 0; b < 8; b++) { const t = 0.2 + b * 0.085; const mx = bx + c * len * t, my = by + s * len * t; const ww = w * 0.42; ctx.beginPath(); ctx.moveTo(mx + px * ww, my + py * ww); ctx.lineTo(mx - px * ww + c * 1.2, my - py * ww + s * 1.2); ctx.stroke(); }
@@ -158,6 +163,7 @@ function drawLeg(ctx, p, L, isFar, wet) {
     ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(e[0], e[1]); ctx.quadraticCurveTo(e[0] + Math.cos(ea) * 2, e[1] + Math.sin(ea) * 2, e[0] + Math.cos(ea + 1.3) * 2.2, e[1] + Math.sin(ea + 1.3) * 2.2); ctx.stroke(); ctx.lineWidth = 1.5;
   };
   toe(11, 0, false); toe(8.5, -1, false); if (!isFar) toe(9.5, 1, false); toe(8, 0, true);
+  if (!isFar) { ctx.strokeStyle = 'rgba(150,160,180,0.22)'; ctx.lineWidth = 0.3; for (let i = 1; i < 4; i++) { const q = [f[0] + i * 2.4, f[1] + (L.curl || 0) * i * 0.8]; ctx.beginPath(); ctx.moveTo(q[0], q[1] - 0.7); ctx.lineTo(q[0] + 0.3, q[1] + 0.7); ctx.stroke(); } }
 }
 // main draw
 function drawBird(ctx, p, o = {}) {
@@ -191,6 +197,11 @@ function drawBird(ctx, p, o = {}) {
   // feather scallops
   ctx.lineWidth = 0.7;
   for (const [x, y, s, r] of SCALLOPS) { const q = R(x * k, y * k); const dark = y < 2; ctx.strokeStyle = dark ? 'rgba(10,20,60,0.12)' : 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.arc(q[0], q[1], s * (1 + fl * 0.4), p.ba + 0.4 + PI * 0.05, p.ba + PI - 0.4); ctx.stroke(); }
+  // fine barbs: short strokes flowing back along the body
+  ctx.lineWidth = 0.32; ctx.lineCap = 'round';
+  for (const [x, y, l, ang, r] of FSTROKES) { const q = R(x * k, y * k); const a = p.ba + PI + ang; const lo = y > 3;
+    ctx.strokeStyle = lo ? `rgba(70,90,150,${0.12 + r * 0.08})` : `rgba(175,205,255,${0.1 + r * 0.1})`;
+    ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] + Math.cos(a) * l, q[1] + Math.sin(a) * l); ctx.stroke(); }
   // rim light
   ctx.strokeStyle = `rgba(200,225,255,${0.3 * p.rim})`; ctx.lineWidth = 3; ctx.translate(-1.2, 1.4); ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.stroke();
   ctx.restore();
@@ -244,6 +255,8 @@ function drawHead(ctx, p, R, k, wet) {
   // pale brow fleck & sub-eye mark
   ctx.strokeStyle = 'rgba(225,236,255,0.85)'; ctx.lineWidth = 1; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, -5.8); ctx.quadraticCurveTo(2.6, -6.7, 5, -6.0); ctx.stroke();
   ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(200,220,250,0.5)'; ctx.beginPath(); ctx.moveTo(0.5, 2.6); ctx.quadraticCurveTo(2.5, 3.0, 4.2, 2.6); ctx.stroke();
+  // fine crown and cheek feathering
+  ctx.lineWidth = 0.28; for (let i = 0; i < 26; i++) { const u = (i * 0.618) % 1, v = (i * 0.383) % 1; const x = -9 + u * 15, y = -10 + v * 9; ctx.strokeStyle = y < -5 ? 'rgba(190,215,255,0.22)' : 'rgba(20,40,110,0.18)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 2.2, y + 0.5); ctx.stroke(); }
   // crown sheen
   ctx.fillStyle = `rgba(160,200,255,${0.2 * (1 - wet)})`; ctx.beginPath(); ctx.ellipse(-2, -9.6, 6, 2.2, -0.2, 0, TAU); ctx.fill();
   ctx.restore();
