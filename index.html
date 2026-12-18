@@ -2324,11 +2324,15 @@ function drawBeak(ctx, p, yaw) {
   const o = clamp(p.beak), L = (1 - yaw * 0.72) * (1 - (p.tuck || 0) * 0.75);
   const hx = 8.4, hy = 0.5;
   ctx.save(); ctx.translate(hx, hy);
-  // mouth interior
+  // open beak: only the corner of the mouth (gape) is solid; the rest of the gap is open air
   if (o > 0.04) {
-    ctx.fillStyle = '#3b2128'; ctx.beginPath(); ctx.moveTo(-0.5, 0); const ua = -o * 0.13, la = o * 0.55;
-    ctx.lineTo(Math.cos(ua) * 17 * L, Math.sin(ua) * 17 * L + 0.4); ctx.lineTo(Math.cos(la) * 15 * L, Math.sin(la) * 15 * L + 1.6); ctx.closePath(); ctx.fill();
-    if (o > 0.3) { ctx.fillStyle = '#a8606a'; ctx.beginPath(); ctx.ellipse(5 * L, 1.2 + o * 2.5, 4 * L, 1, la * 0.5, 0, TAU); ctx.fill(); }
+    const ua = -o * 0.13, la = o * 0.55, d = 4.5 * L + o * 2;
+    const g0 = ctx.createRadialGradient(0, 0.8, 0.2, 0, 0.8, d); g0.addColorStop(0, 'rgba(58,30,36,0.95)'); g0.addColorStop(0.6, 'rgba(58,30,36,0.8)'); g0.addColorStop(1, 'rgba(58,30,36,0)');
+    ctx.fillStyle = g0; ctx.beginPath(); ctx.moveTo(-0.6, 0.6); ctx.lineTo(Math.cos(ua) * d, Math.sin(ua) * d + 0.5); ctx.lineTo(Math.cos(la) * d, Math.sin(la) * d + 1.4); ctx.closePath(); ctx.fill();
+    if (o > 0.25) { // slim tongue resting along the lower mandible
+      ctx.save(); ctx.rotate(la * 0.8); ctx.fillStyle = '#b06a72';
+      ctx.beginPath(); ctx.moveTo(0.5, 0.6); ctx.quadraticCurveTo(4 * L, -0.4 - o * 0.6, 8.5 * L, 0.5); ctx.quadraticCurveTo(4 * L, 1.4, 0.5, 1.5); ctx.closePath(); ctx.fill(); ctx.restore();
+    }
   }
   // lower mandible
   ctx.save(); ctx.rotate(o * 0.55);
