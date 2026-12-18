@@ -439,10 +439,18 @@ function drawPondRocks(g) {
   const rng = mulberry32(74);
   rockBody(g, [[1960, 1150], [1962, 1124], [1972, 1114], [1990, 1111], [2004, 1116], [2010, 1132], [2006, 1152]], rng, { moss: 2 });
   rockBody(g, [[1640, groundAt(1640) + 6], [1646, 1102], [1662, 1094], [1680, 1098], [1690, 1112], [1692, 1130]], rng, { moss: 3 });
-  // waterfall stack
-  rockBody(g, [[2372, 1150], [2370, 1100], [2382, 1074], [2394, 1062], [2420, 1068], [2440, 1090], [2446, 1140], [2410, 1158]], rng, { moss: 4, base: '#7f7c70' });
-  rockBody(g, [[2396, 1066], [2402, 1048], [2420, 1038], [2448, 1037], [2470, 1046], [2482, 1068], [2476, 1090], [2440, 1094], [2412, 1084]], rng, { moss: 6 });
-  rockBody(g, [[2440, 1100], [2446, 1080], [2470, 1070], [2500, 1076], [2512, 1098], [2506, 1118], [2470, 1120]], rng, { moss: 4 });
+  // spring outcrop on the right bank: a boulder seated on the ground, a step stone half in the water,
+  // and a cleft in the boulder's face where the spring wells out
+  rockBody(g, [[2384, 1108], [2381, 1086], [2387, 1063], [2400, 1047], [2420, 1038], [2446, 1035], [2468, 1040], [2484, 1054], [2494, 1078], [2497, 1101], [2470, 1105], [2420, 1107]], rng, { moss: 7, base: '#848072' });
+  rockBody(g, [[2475, 1104], [2478, 1090], [2490, 1082], [2506, 1084], [2514, 1096], [2512, 1105]], rng, { moss: 2 });
+  rockBody(g, [[2354, 1132], [2357, 1114], [2366, 1104], [2380, 1100], [2393, 1103], [2399, 1112], [2397, 1124], [2378, 1130]], rng, { moss: 3, base: '#7c7a70' });
+  // the cleft
+  { const st = g.createRadialGradient(2391, 1066, 0, 2391, 1066, 14); st.addColorStop(0, 'rgba(30,34,30,0.45)'); st.addColorStop(1, 'rgba(30,34,30,0)'); g.fillStyle = st; g.beginPath(); g.ellipse(2390, 1070, 9, 15, 0.15, 0, TAU); g.fill(); }
+  g.fillStyle = '#211e1a'; g.beginPath(); g.moveTo(2397, 1053); g.lineTo(2394.5, 1058); g.lineTo(2395.5, 1060); g.lineTo(2392, 1065.5); g.lineTo(2391.2, 1064.8); g.lineTo(2393.6, 1059.5); g.lineTo(2392.8, 1058); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(235,230,210,0.3)'; g.lineWidth = 0.5; g.beginPath(); g.moveTo(2397.4, 1053.5); g.lineTo(2395.2, 1058.2); g.lineTo(2396, 1060.2); g.lineTo(2392.6, 1066); g.stroke();
+  // lush moss and ferns where the ground stays wet
+  for (let i = 0; i < 26; i++) { const x = 2384 + rng() * 30, y = 1066 + rng() * 40; g.fillStyle = rng() < 0.6 ? 'rgba(80,112,44,0.75)' : 'rgba(120,150,60,0.7)'; g.beginPath(); pathClosed(g, blobPts(x, y, 1.5 + rng() * 3, 1 + rng() * 2, rng, 8, 0.35)); g.fill(); }
+  for (const [fx, fy, a, L] of [[2492, 1103, -PI / 2 + 0.5, 30], [2499, 1104, -PI / 2 + 0.9, 24], [2404, 1106, -PI / 2 - 0.2, 20], [2464, 1037, -PI / 2 + 0.3, 18]]) fern(g, fx, fy, L, a, (fx * 7) | 0, '#3f6029', '#7c9a3e');
   for (let i = 0; i < 9; i++) { const x = 1560 + rng() * 120; const y = groundAt(x) + 2; rockBody(g, blobPts(x, y, 6 + rng() * 7, 4 + rng() * 4, rng, 9, 0.2), rng, {}); }
   for (let i = 0; i < 7; i++) { const x = 2350 + rng() * 260; const y = groundAt(x) + 2; rockBody(g, blobPts(x, y, 5 + rng() * 8, 4 + rng() * 4, rng, 9, 0.2), rng, {}); }
 }

@@ -103,7 +103,7 @@ SCN.jar.y = groundAt(SCN.jar.x); SCN.tin.y = groundAt(SCN.tin.x);
 addSurf(new Surface('stump', [[956, 1044], [975, 1040], [1005, 1040], [1025, 1043]], 'wood'));
 addSurf(new Surface('anvil', [[1424, 1058], [1440, 1049], [1478, 1045], [1515, 1047], [1532, 1056]], 'stone'));
 addSurf(new Surface('step', [[1966, 1118], [1978, 1113], [1994, 1112], [2005, 1117]], 'stone'));
-addSurf(new Surface('fall', [[2392, 1062], [2408, 1044], [2430, 1038], [2458, 1040], [2474, 1052]], 'stone'));
+addSurf(new Surface('fall', [[2396, 1052], [2410, 1042], [2432, 1036], [2458, 1037], [2476, 1046]], 'stone'));
 { const l = SCN.log; const y0 = groundAt(l.x0) - 2 * l.r + 6, y1 = groundAt(l.x1) - 2 * l.r + 8; const pts = []; for (let i = 0; i <= 8; i++) { const x = lerp(l.x0 + 14, l.x1 - 6, i / 8); pts.push([x, lerp(y0, y1, i / 8) + Math.sin(i * 1.7) * 1.5]); } l.y0 = y0; l.y1 = y1; addSurf(new Surface('log', pts, 'wood')); }
 addSurf(new Surface('post', [[3193, 960], [3205, 957], [3217, 960]], 'wood'));
 { const pts = []; const rng = mulberry32(9); for (let x = 3296; x <= 3576; x += 20) pts.push([x, 948 + Math.sin(x * 0.05) * 4 + rng() * 5 + (x > 3480 ? (x - 3480) * 0.35 : 0)]); addSurf(new Surface('wall', pts, 'stone')); SCN.wall.pts = pts; }
