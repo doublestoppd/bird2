@@ -1,0 +1,307 @@
+// ---------- main: setup, input, camera, persistence, loop ----------
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { alpha: false });
+let bird = null, mind = null, MEM = null, started = false;
+const SAVE_KEY = 'azurine.v1';
+function loadMem() {
+  if (SEARCH.has('reset')) try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
+  try { const s = localStorage.getItem(SAVE_KEY); if (s) { const m = JSON.parse(s); if (m && m.v === 3) return Object.assign(defaultMemory(), m); } } catch (e) { }
+  return defaultMemory();
+}
+function saveMem() {
+  if (!MEM || !bird) return;
+  MEM.lastSeen = Date.now(); MEM.heard = bird.voice.heard;
+  MEM.objects = OBJS.filter(o => !o.bush && !o.def.alive && o.type !== 'shell').map(o => ({ id: o.id, t: o.type, x: Math.round(o.x), y: Math.round(o.y), c: o.cached, col: o.col, j: o.inJar ? 1 : 0 }));
+  if (bird.surf && bird.surf.kind !== 'hand') MEM.bird = { x: bird.x, s: bird.surf.id };
+  MEM.drives = mind.d; MEM.dayT = W.dayT;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(MEM)); } catch (e) { }
+}
+function defaultObjects() {
+  const P = (x, t, o) => spawn(t, x, supportBelow(x, 600).y - OBJDEF[t].r, o);
+  for (const x of [2470, 2492, 2585, 2602, 2640, 2420, 1500, 1462, 2690]) P(x + rnd(-6, 6), 'pebble');
+  P(1612, 'marble'); P(2712, 'bell'); P(880, 'stick'); P(760, 'walnut'); P(1180, 'walnut'); P(3330, 'cap'); P(1340, 'feather', { col: '#2f62d8' }); P(3250, 'leaf', { col: '#c49a3e' });
+}
+function restoreObjects(list) {
+  for (const s of list) { if (!OBJDEF[s.t]) continue; const o = spawn(s.t, s.x, s.y, { id: s.id, col: s.col }); o.cached = s.c || 0; if (s.j) { o.inJar = true; o.x = Jar.x + rnd(-6, 6); } }
+  if (!OBJS.some(o => o.type === 'pebble')) for (let i = 0; i < 6; i++) spawn('pebble', 2460 + i * 30, 1080);
+}
+// ---------- spawning: the world keeps offering things ----------
+const Spawner = {
+  nut: 90, bug: 40, moth: 80, shiny: 240, feather: 0,
+  update(dt) {
+    const day = W.night < 0.5;
+    this.nut -= dt; if (this.nut < 0) { this.nut = rnd(110, 260); if (OBJS.filter(o => o.type === 'walnut').length < 3) { const x = rnd(380, 1000); const o = spawn('walnut', x, rnd(380, 560), { noBranch: true }); Snd.burst(x, 560, 3500, 1, 0.3, 0.08); } }
+    this.bug -= dt; if (this.bug < 0) { this.bug = rnd(50, 140); if (day && OBJS.filter(o => o.type === 'beetle').length < 2) { const x = chance(0.5) ? rnd(2760, 3160) : meadowX(); if (standable(x, GROUND)) spawn('beetle', x, groundAt(x) - 4); } }
+    this.moth -= dt; if (this.moth < 0) { this.moth = rnd(90, 200); if (OBJS.filter(o => o.type === 'moth').length < 1 && W.rain < 0.3) { const x = rnd(1100, 3200); spawn('moth', x, groundAt(x) - rnd(60, 150)); } }
+    this.shiny -= dt; if (this.shiny < 0) { this.shiny = rnd(300, 600); if (OBJS.filter(o => o.def.shiny).length < 7) { const x = meadowX(); if (standable(x, GROUND)) spawn(pick(['coin', 'button', 'cap', 'marble', 'button']), x, groundAt(x) - 6); } }
+  },
+};
+// ---------- camera ----------
+const Cam = { vx: 0, vy: 0, follow: 0, glide: null, zT: 1, pinch: null };
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, Q.dprCap);
+  View.sw = window.innerWidth; View.sh = window.innerHeight; View.dpr = dpr;
+  canvas.width = Math.round(View.sw * dpr); canvas.height = Math.round(View.sh * dpr);
+  const zmin = Math.max(View.sh / 1300, View.sw / 3700);
+  Cam.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
+  if (!Cam.inited) { Cam.inited = true; View.z = Cam.zT = clamp(View.sh / 780, zmin, Cam.zmax); }
+  View.z = clamp(View.z, zmin, Cam.zmax); Cam.zT = clamp(Cam.zT, zmin, Cam.zmax);
+  clampCam();
+}
+function clampCam() {
+  View.hw = View.sw / 2 / View.z; View.hh = View.sh / 2 / View.z;
+  const top = 160, bot = 1470;
+  View.cx = clamp(View.cx, View.hw, W.w - View.hw);
+  View.cy = View.hh * 2 > bot - top ? (top + bot) / 2 : clamp(View.cy, top + View.hh, bot - View.hh);
+}
+function zoomAt(sx, sy, k) {
+  const [wx, wy] = toWorld(sx, sy); View.z = clamp(View.z * k, Cam.zmin, Cam.zmax); Cam.zT = View.z; clampCam();
+  const [wx2, wy2] = toWorld(sx, sy); View.cx += wx - wx2; View.cy += wy - wy2; clampCam();
+}
+function updateCam(dt) {
+  if (Cam.glide) { const g = Cam.glide; g.t += dt; const u = ease(clamp(g.t / g.dur)); View.cx = lerp(g.x0, g.x, u); View.cy = lerp(g.y0, g.y, u); if (g.t >= g.dur) Cam.glide = null; }
+  else if (!Input.panning && !Cam.pinch) {
+    View.cx -= Cam.vx * dt; View.cy -= Cam.vy * dt; Cam.vx *= Math.exp(-dt * 4); Cam.vy *= Math.exp(-dt * 4);
+    // gentle observer follow when the player is idle
+    const idle = W.t - Input.lastT;
+    if (idle > 14 || Cam.follow > 0) {
+      const [sx, sy] = toScreen(bird.cx, bird.cy); const mx = View.sw * 0.28, my = View.sh * 0.25;
+      let tx = View.cx, ty = View.cy;
+      if (sx < mx) tx -= (mx - sx) / View.z; if (sx > View.sw - mx) tx += (sx - (View.sw - mx)) / View.z;
+      if (sy < my) ty -= (my - sy) / View.z; if (sy > View.sh - my) ty += (sy - (View.sh - my)) / View.z;
+      View.cx = damp(View.cx, tx, 1.2, dt); View.cy = damp(View.cy, ty, 1.2, dt);
+    }
+  }
+  // drag the view when the hand is pushed to the screen edge
+  if (Hand.drag) { const [sx, sy] = toScreen(Hand.x, Hand.y); const e = 50; if (sx < e) View.cx -= (e - sx) * 4 * dt / View.z; if (sx > View.sw - e) View.cx += (sx - View.sw + e) * 4 * dt / View.z; if (sy < e) View.cy -= (e - sy) * 4 * dt / View.z; }
+  clampCam();
+  Snd.cam.x = View.cx; Snd.cam.y = View.cy; Snd.cam.hw = View.hw;
+}
+function glideTo(x, y) { Cam.glide = { x0: View.cx, y0: View.cy, x, y: clamp(y, 160 + View.hh, 1470 - View.hh), t: 0, dur: clamp(Math.abs(x - View.cx) / 900, 0.6, 1.8) }; }
+// ---------- input ----------
+const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
+function onDown(e) {
+  if (!started) return; e.preventDefault(); canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+  Snd.init(); Input.lastT = W.t; Cam.glide = null;
+  Input.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (Input.ptrs.size === 2) { // pinch
+    if (Input.mode === 'hand') { Hand.drag = false; }
+    Input.mode = 'pinch'; const [a, b] = [...Input.ptrs.values()]; Cam.pinch = { d: dist(a[0], a[1], b[0], b[1]), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], z: View.z }; return;
+  }
+  if (Input.ptrs.size > 2) return;
+  const sx = e.clientX, sy = e.clientY; Input.startS = [sx, sy]; Input.lastS = [sx, sy]; Input.downT = performance.now(); Input.vHist = [];
+  // indicator tap?
+  if (Indicator.hit(sx, sy)) { Input.mode = 'ind'; return; }
+  const [hsx, hsy] = toScreen(Hand.x, Hand.y); const [wsx, wsy] = toScreen(Hand.wr[0], Hand.wr[1]);
+  const nearHand = Hand.present && Hand.vis > 0.6 && (dist(sx, sy, hsx, hsy) < 46 || dist(sx, sy, (hsx + wsx) / 2, (hsy + wsy) / 2) < 40);
+  if (nearHand) { Input.mode = 'handPending'; const [wx, wy] = toWorld(sx, sy); Input.handOff = [Hand.x - wx, Hand.y - wy]; }
+  else Input.mode = 'pending';
+  Cam.vx = Cam.vy = 0;
+}
+function onMove(e) {
+  if (!started) return; if (!Input.ptrs.has(e.pointerId)) return; e.preventDefault();
+  Input.ptrs.set(e.pointerId, [e.clientX, e.clientY]); Input.lastT = W.t;
+  const sx = e.clientX, sy = e.clientY;
+  if (Input.mode === 'pinch' && Input.ptrs.size >= 2) {
+    const [a, b] = [...Input.ptrs.values()]; const d = dist(a[0], a[1], b[0], b[1]), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const P = Cam.pinch; const k = (P.z * d / P.d) / View.z; zoomAt(c[0], c[1], k);
+    View.cx -= (c[0] - P.c[0]) / View.z; View.cy -= (c[1] - P.c[1]) / View.z; P.c = c; clampCam(); return;
+  }
+  const moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
+  if (Input.mode === 'handPending' && moved > 4) { Input.mode = 'hand'; Hand.startDrag(); }
+  if (Input.mode === 'pending' && moved > 9 && performance.now() - Input.downT < 320) { Input.mode = 'pan'; Input.panning = true; }
+  if (Input.mode === 'hand') { const [wx, wy] = toWorld(sx, sy); Hand.tx = wx + Input.handOff[0]; Hand.ty = wy + Input.handOff[1]; Hand.input(); }
+  if (Input.mode === 'pan') {
+    const dx = sx - Input.lastS[0], dy = sy - Input.lastS[1]; View.cx -= dx / View.z; View.cy -= dy / View.z; clampCam();
+    const t = performance.now(); Input.vHist.push([t, dx, dy]); while (Input.vHist.length && t - Input.vHist[0][0] > 90) Input.vHist.shift();
+  }
+  Input.lastS = [sx, sy];
+}
+function onUp(e) {
+  if (!started) return; if (!Input.ptrs.has(e.pointerId)) return; e.preventDefault();
+  Input.ptrs.delete(e.pointerId);
+  if (Input.mode === 'pinch') { if (Input.ptrs.size === 0) { Input.mode = null; Cam.pinch = null; } else { Cam.pinch = null; Input.mode = 'pan'; Input.panning = true; Input.lastS = [...Input.ptrs.values()][0]; } return; }
+  const sx = e.clientX, sy = e.clientY, dt = performance.now() - Input.downT, moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
+  if (Input.mode === 'ind') { if (Indicator.hit(sx, sy)) glideTo(bird.cx, bird.cy); }
+  else if (Input.mode === 'handPending') { Hand.tapSelf(); }
+  else if (Input.mode === 'hand') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; if (Hand.holding && Hand.speed > 420) Hand.letGo(true); }
+  else if (Input.mode === 'pending' && moved < 10 && dt < 500) tapWorld(sx, sy);
+  else if (Input.mode === 'pan') { const h = Input.vHist; if (h.length > 1) { const span = (h[h.length - 1][0] - h[0][0]) / 1000 || 0.016; let dx = 0, dy = 0; for (const q of h) { dx += q[1]; dy += q[2]; } Cam.vx = dx / span / View.z; Cam.vy = dy / span / View.z; } }
+  Input.mode = null; Input.panning = false;
+}
+function inputUpdate() {
+  if (Input.mode === 'pending' && performance.now() - Input.downT > 320) {
+    const [wx, wy] = toWorld(Input.lastS[0], Input.lastS[1]); Input.mode = 'summon'; Input.lastT = W.t;
+    Hand.reachTo(wx, wy, () => { if (Input.mode === 'summon') { Input.mode = 'hand'; Input.handOff = [0, 0]; Hand.startDrag(); Hand.tx = Hand.x; Hand.ty = Hand.y; } });
+  }
+  if (Input.mode === 'summon' && Hand.reach) { const [wx, wy] = toWorld(Input.lastS[0], Input.lastS[1]); Hand.reach.x = wx; Hand.reach.y = wy; Hand.input(); }
+}
+function tapWorld(sx, sy) {
+  const [wx, wy] = toWorld(sx, sy);
+  // tapping on an object: reach for it and pick it up
+  let best = null, bd = 26 / Math.max(0.6, View.z) + 8;
+  for (const o of OBJS) { if (o.held || (o.def.flies && !o.grounded)) continue; const d = dist(o.x, o.y, wx, wy); if (d < bd) { bd = d; best = o; } }
+  const onTin = Math.abs(wx - Tin.x) < 24 && wy > Tin.y - 34 && wy < Tin.y + 4, onJar = Math.abs(wx - Jar.x) < 26 && wy > Jar.rim - 10 && wy < Jar.base;
+  if (Hand.holding) { Hand.reachTo(wx, wy, () => { if (onJar && Hand.holding) { Hand.x = Jar.x; } }); return; }
+  if (best) { Hand.reachTo(best.x, best.y, () => { if (!best.held && !best.removed && dist(Hand.x, Hand.y, best.x, best.y) < 30) { Hand.grabObj(best); if (best.bush) Snd.pluck(best.x, best.y); } }); return; }
+  if (onTin) { Hand.reachTo(Tin.x, Tin.y - 26, () => Hand.tapSelf()); return; }
+  Hand.reachTo(wx, wy, null);
+}
+function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.t; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
+// off-screen indicator for the bird
+const Indicator = {
+  pos: null, a: 0,
+  update(dt) {
+    const [sx, sy] = toScreen(bird.cx, bird.cy); const m = 24; const off = sx < -10 || sx > View.sw + 10 || sy < -10 || sy > View.sh + 10;
+    this.a = damp(this.a, off && started ? 1 : 0, 3, dt);
+    if (off) { this.pos = [clamp(sx, m, View.sw - m), clamp(sy, m, View.sh - m)]; this.dir = Math.atan2(sy - this.pos[1], sx - this.pos[0]); }
+  },
+  hit(sx, sy) { return this.a > 0.5 && this.pos && dist(sx, sy, this.pos[0], this.pos[1]) < 34; },
+  draw(c) {
+    if (this.a < 0.02 || !this.pos) return; const [x, y] = this.pos;
+    c.setTransform(View.dpr, 0, 0, View.dpr, 0, 0); c.globalAlpha = this.a * 0.75;
+    c.fillStyle = 'rgba(10,20,30,0.35)'; c.beginPath(); c.arc(x, y, 15, 0, TAU); c.fill();
+    c.fillStyle = '#5f8ff0'; c.beginPath(); c.arc(x, y, 5, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(220,235,255,0.8)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x + Math.cos(this.dir) * 9, y + Math.sin(this.dir) * 9); c.lineTo(x + Math.cos(this.dir + 0.5) * 5, y + Math.sin(this.dir + 0.5) * 5); c.moveTo(x + Math.cos(this.dir) * 9, y + Math.sin(this.dir) * 9); c.lineTo(x + Math.cos(this.dir - 0.5) * 5, y + Math.sin(this.dir - 0.5) * 5); c.stroke();
+    c.globalAlpha = 1;
+  },
+};
+// ---------- quality ----------
+const Q = { dprCap: 2, ft: 16, lowT: 0 };
+function adaptQuality(dt) {
+  Q.ft = lerp(Q.ft, dt * 1000, 0.05);
+  if (Q.ft > 34 && Q.dprCap > 1) { Q.lowT += dt; if (Q.lowT > 3) { Q.dprCap = Math.max(1, Q.dprCap - 0.5); Q.lowT = 0; resize(); } } else Q.lowT = 0;
+}
+// ---------- render ----------
+function render() {
+  const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
+  View.frame++; tileBudget = View.frame < 3 ? 999 : 3;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  drawSky(ctx);
+  M('sky');
+  BG.hills.draw(ctx); BG.ridge.draw(ctx); BG.forest.draw(ctx);
+  BG.mid.draw(ctx);
+  M('bg');
+  MAIN.draw(ctx);
+  M('main');
+  worldXform(ctx, 1);
+  drawGrass(ctx, GRASS.back, false);
+  M('grassb');
+  // pond with reflections
+  Water.drawBody(ctx);
+  if (bird.cx > W.wx0 - 80 && bird.cx < W.wx1 + 80 && bird.cy > W.waterY - 260) {
+    ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = bird.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; drawBird(ctx, p, { mirror: true }); p.cy = save; ctx.restore();
+  }
+  ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.restore();
+  Water.drawSurface(ctx); Water.drawFall(ctx);
+  M('water');
+  drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); M('flowers');
+  drawJarBack(ctx); for (const o of OBJS) if (o.inJar && !o.held) drawObj(ctx, o); drawJarFront(ctx);
+  drawTin(ctx);
+  M('objs');
+  // cached items show as tiny mounds
+  for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
+  for (const o of OBJS) { if (o.cached || o.inJar || o.held === bird || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
+  // bird
+  const sup = bird.grounded ? { y: bird.y } : supportBelow(bird.cx, bird.cy); drawBirdShadow(ctx, bird.grounded ? bird.x : bird.cx, sup.y, bird.grounded ? 0 : sup.y - bird.cy - 20, 1);
+  drawBird(ctx, bird.pose);
+  M('bird');
+  if (bird.held) drawObj(ctx, bird.held);
+  if (bird.inWater || (bird.grounded && bird.surf === GROUND && isWater(bird.x))) { ctx.save(); ctx.beginPath(); ctx.rect(bird.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
+  drawGrass(ctx, GRASS.front, true);
+  M('grassf');
+  drawFoliageSprites(ctx);
+  M('fol');
+  Hand.draw(ctx); if (Hand.holding) drawObj(ctx, Hand.holding);
+  M('hand');
+  Parts.draw(ctx, false);
+  M('parts');
+  drawMist(ctx);
+  M('mist');
+  drawForeground(ctx);
+  M('fg');
+  Rain.draw(ctx);
+  M('rain');
+  drawShafts(ctx);
+  M('shafts');
+  drawGrade(ctx);
+  M('grade');
+  if (W.night > 0.2) { worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over'; }
+  Indicator.draw(ctx);
+}
+// ---------- loop ----------
+let lastT = 0, saveT = 0, timeScale = 1;
+function step(dt) {
+  pushers.length = 0;
+  updateWorld(dt);
+  Hand.update(dt);
+  mind.update(dt);
+  bird.update(dt);
+  physics(dt); bushUpdate(dt); Tin.update(dt); Jar.tipping = Math.max(0, Jar.tipping - dt);
+  Water.update(dt); Parts.update(dt); Parts.ambient(dt); Spawner.update(dt);
+  Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });
+  if (bird.held && bird.held.type === 'feather') { }
+}
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const t = ts / 1000; let dt = Math.min(0.05, t - (lastT || t)); lastT = t; if (dt <= 0) dt = 0.016;
+  adaptQuality(dt);
+  if (started) {
+    const n = timeScale > 1 ? Math.round(timeScale) : 1;
+    for (let i = 0; i < n; i++) step(dt);
+    saveT += dt; if (saveT > 15) { saveT = 0; saveMem(); }
+  } else { updateWorld(dt * 0.3); Water.update(dt); Hand.update(dt); bird.update(dt); }
+  inputUpdate(); updateCam(dt); Indicator.update(dt);
+  render();
+  if (DEBUG) debugPanel();
+}
+function debugPanel() {
+  const el = document.getElementById('dbg'); el.style.display = 'block';
+  const d = mind.d, e = mind.e, m = MEM;
+  el.textContent = `task ${mind.task ? mind.task.name : '-'}  act ${bird.action ? bird.action.constructor.name : '-'} mode ${bird.mode}\n` +
+    `hunger ${d.hunger.toFixed(2)} thirst ${d.thirst.toFixed(2)} energy ${d.energy.toFixed(2)} dirt ${d.dirt.toFixed(2)} play ${d.play.toFixed(2)} social ${d.social.toFixed(2)} expl ${d.explore.toFixed(2)}\n` +
+    `fear ${e.fear.toFixed(2)} anger ${e.anger.toFixed(2)} joy ${e.joy.toFixed(2)} cur ${e.curious.toFixed(2)} frus ${e.frustr.toFixed(2)} cont ${e.content.toFixed(2)} wary ${e.wary.toFixed(2)}\n` +
+    `trust ${m.trust.toFixed(2)} fam ${m.fam.toFixed(2)} expect ${mind.expect.toFixed(2)} tol ${mind.tolerance().toFixed(0)} skills nut ${m.skills.nut.toFixed(2)} jar ${m.skills.jar.toFixed(2)} tin ${m.skills.tin.toFixed(2)}\n` +
+    `day ${W.dayT.toFixed(3)} rain ${W.rain.toFixed(2)} fps ${(1000 / Q.ft).toFixed(0)} dpr ${View.dpr} objs ${OBJS.length}\n` +
+    (mind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + mind.notes.join('\n');
+}
+// ---------- boot ----------
+function boot() {
+  MEM = loadMem(); MEM.sessions++;
+  initDynamic(); Hand.init();
+  bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
+  bird.mindHook = (dt) => mind.petBody(dt);
+  World_onSound = (kind, x, y, s, o) => mind.hearSound(kind, x, y, s, o);
+  if (MEM.objects && MEM.objects.length) restoreObjects(MEM.objects); else defaultObjects();
+  if (MEM.drives) Object.assign(mind.d, MEM.drives);
+  const away = (Date.now() - (MEM.lastSeen || Date.now())) / 1000;
+  if (MEM.sessions > 1) { mind.d.hunger = clamp(mind.d.hunger + Math.min(0.4, away / 3600)); mind.d.social = clamp(mind.d.social + Math.min(0.5, away / 1800)); }
+  W.dayT = SEARCH.has('night') ? 0.9 : SEARCH.has('dusk') ? 0.75 : 0.29;
+  const fresh = MEM.sessions <= 1;
+  if (fresh) { bird.place(1000, TREE.perches[1]); bird.cx = -120; bird.cy = 520; bird.mode = 'fly'; bird.surf = null; bird.F = 1; bird.action = new Fly(bird, 965, TREE.perches[1], { air: true, speed: 260 }); }
+  else { const s = MEM.bird && SURFMAP[MEM.bird.s]; if (s && standable(MEM.bird.x, s)) bird.place(MEM.bird.x, s); else bird.place(900, TREE.perches[1]); }
+  View.cx = (fresh ? 965 : bird.x) + 60; View.cy = Math.min(900, (fresh ? 720 : bird.y) + 140);
+  resize();
+  document.getElementById('sub').textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
+  if (SEARCH.has('trust')) MEM.trust = parseFloat(SEARCH.get('trust')) || 0.7;
+  if (SEARCH.has('fast')) timeScale = parseFloat(SEARCH.get('fast')) || 4;
+  requestAnimationFrame(frame);
+  const intro = document.getElementById('intro');
+  const go = (e) => {
+    if (started) return; e && e.preventDefault(); started = true; Snd.init(); intro.classList.add('gone'); Input.lastT = W.t;
+    if (!fresh) { mind.greeted = false; }
+    if (SEARCH.has('auto')) { }
+  };
+  intro.addEventListener('pointerdown', go);
+  if (SEARCH.has('auto')) go();
+  canvas.addEventListener('pointerdown', onDown, { passive: false });
+  canvas.addEventListener('pointermove', onMove, { passive: false });
+  canvas.addEventListener('pointerup', onUp, { passive: false });
+  canvas.addEventListener('pointercancel', onUp, { passive: false });
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
+  window.addEventListener('pagehide', saveMem);
+  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo };
+}
+boot();
