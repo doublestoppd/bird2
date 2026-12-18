@@ -213,7 +213,7 @@ function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawSky(ctx);
   M('sky');
-  drawFar(ctx);
+  Ambient.drawSky(ctx); drawFar(ctx);
   BG.mid.draw(ctx); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12);
   M('bg');
   MAIN.draw(ctx);
@@ -248,7 +248,7 @@ function render() {
   M('fol');
   Hand.draw(ctx); if (Hand.holding) drawObj(ctx, Hand.holding);
   M('hand');
-  Parts.draw(ctx, false);
+  Parts.draw(ctx, false); Ambient.draw(ctx);
   drawShafts(ctx);
   M('parts');
   drawMist(ctx);
@@ -260,7 +260,7 @@ function render() {
   M('shafts');
   drawGrade(ctx);
   M('grade');
-  if (W.night > 0.2) { worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over'; }
+  worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   Indicator.draw(ctx);
   if (Q.ft < 24 && View.frame % 4 === 0) MAIN.prefetch(260);
 }
@@ -273,7 +273,7 @@ function step(dt) {
   mind.update(dt);
   bird.update(dt);
   physics(dt); bushUpdate(dt); Tin.update(dt); Jar.tipping = Math.max(0, Jar.tipping - dt);
-  Water.update(dt); Parts.update(dt); Parts.ambient(dt); Spawner.update(dt);
+  Water.update(dt); Parts.update(dt); Parts.ambient(dt); Ambient.update(dt); Spawner.update(dt);
   Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });
   if (bird.held && bird.held.type === 'feather') { }
 }
@@ -303,7 +303,7 @@ function debugPanel() {
 // ---------- boot ----------
 function boot() {
   MEM = loadMem(); MEM.sessions++;
-  initDynamic(); Hand.init();
+  initDynamic(); Ambient.init(); Hand.init();
   bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
   bird.mindHook = (dt) => mind.petBody(dt);
   World_onSound = (kind, x, y, s, o) => mind.hearSound(kind, x, y, s, o);
@@ -339,6 +339,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG };
+  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient };
 }
 boot();

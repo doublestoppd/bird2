@@ -245,6 +245,8 @@ class Mind {
       if (o.held === Hand) s += 0.3;
       if (s > bs) { bs = s; best = { kind: 'obj', o }; }
     }
+    // passing dragonflies and butterflies catch its eye
+    for (const c of Ambient.critters()) { const d = dist(c.x, c.y, hx, hy); if (d > 380) continue; const s = (0.18 + clamp(Math.hypot(c.vx || 0, c.vy || 0) / 300) * 0.35) * (1 - d / 420) * (0.6 + this.P.curious * 0.5); if (s > bs) { bs = s; best = { kind: 'critter', o: c }; } }
     // hysteresis
     const same = best && a.kind === best.kind && (best.kind === 'hand' || a.o === best.o);
     if (best && (same || bs > a.s * 1.3 + 0.08 || this.t - a.t > rnd(2, 5))) { if (!same) { a.t = this.t; } a.kind = best.kind; a.o = best.o || null; a.s = bs; }

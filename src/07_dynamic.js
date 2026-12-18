@@ -344,8 +344,6 @@ const Parts = {
     // falling leaves from the tree & motes & fireflies
     if (chance(dt * (0.25 + W.gust * 2.5))) { const x = rnd(280, 1100), y = rnd(320, 640); this.add({ kind: 'leaf', x, y, vx: 0, vy: 10, a: rnd(TAU), av: rnd(-3, 3), ph: rnd(TAU), life: 40, c: pick(['#c2a14a', '#a6b04a', '#9a6a32', '#d3b25a']) }); }
     const v = View;
-    if (W.night < 0.5 && chance(dt * 3)) this.add({ kind: 'mote', x: v.cx + rnd(-v.hw, v.hw), y: v.cy + rnd(-v.hh, v.hh * 0.5), ph: rnd(TAU), life: rnd(4, 9) });
-    if (W.night > 0.3 && chance(dt * 1.2)) this.add({ kind: 'fly', x: v.cx + rnd(-v.hw, v.hw), y: rnd(850, 1110), ph: rnd(TAU), life: rnd(8, 16) });
   },
 };
 
