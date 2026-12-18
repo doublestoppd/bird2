@@ -194,18 +194,26 @@ function initForeground() {
     const w = 260, h = 220;
     const c = softSprite(w, h, 5, (g) => {
       g.fillStyle = '#000';
-      for (let k = 0; k < 34; k++) { const x = 30 + rng() * 200, hh = 60 + rng() * 150, a = (rng() - 0.5) * 0.6; g.beginPath(); g.moveTo(x - 3, h); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5, h - hh * 0.6, x + Math.sin(a) * hh, h - hh); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5 + 2, h - hh * 0.55, x + 3, h); g.fill(); }
-      if (rng() < 0.6) fern(g, 130, h, 140, -PI / 2 - 0.6, (rng() * 1e5) | 0, '#000', '#000');
+      // blades start well below the sprite's bottom edge so they stay solid right down to the screen edge
+      for (let k = 0; k < 34; k++) { const x = 30 + rng() * 200, hh = 60 + rng() * 150, a = (rng() - 0.5) * 0.6, b0 = h + 40; g.beginPath(); g.moveTo(x - 3.5, b0); g.lineTo(x - 3, h); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5, h - hh * 0.6, x + Math.sin(a) * hh, h - hh); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5 + 2, h - hh * 0.55, x + 3, h); g.lineTo(x + 3.5, b0); g.fill(); }
+      if (rng() < 0.6) fern(g, 130, h + 4, 140, -PI / 2 - 0.6, (rng() * 1e5) | 0, '#000', '#000');
     });
-    FG.push({ c, x: -200 + i * 600 + rng() * 300, y: 1290 + rng() * 40, w, h, ph: rng() * TAU, a: 0.5 + rng() * 0.2 });
+    FG.push({ c, x: -300 + i * 620 + rng() * 300, w, h, ph: rng() * TAU, a: 0.5 + rng() * 0.2, s: 0.85 + rng() * 0.35 });
   }
 }
+// near, out-of-focus grass in front of everything: scrolls faster than the world (parallax 1.3)
+// and is anchored to the bottom edge of the screen
 function drawForeground(ctx) {
-  const p = 1.3; worldXform(ctx, p);
+  const v = View, p = 1.3, k = clamp(v.z, 0.75, 1.8) * 1.5;
+  ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  const span = 620 * FG.length;
   for (const f of FG) {
+    let lx = ((f.x - v.cx * p) % span + span) % span - span / 2; // wrap so there is always grass somewhere
+    const sx = v.sw / 2 + lx * v.z, w = f.w * k * f.s, h = f.h * k * f.s;
+    if (sx + w < -50 || sx - w > v.sw + 50) continue;
     const sway = Math.sin(W.t * 0.9 + f.ph) * 0.03 + W.wind * 0.04;
-    ctx.save(); ctx.translate(f.x, f.y); ctx.transform(1, 0, sway, 1, 0, 0); ctx.globalAlpha = f.a;
-    ctx.filter = 'none'; ctx.drawImage(f.c, -f.w / 2 * 1.6, -f.h * 1.6, f.w * 1.6, f.h * 1.6);
+    ctx.save(); ctx.translate(sx, v.sh + 2); ctx.transform(1, 0, sway, 1, 0, 0); ctx.globalAlpha = f.a;
+    ctx.drawImage(f.c, -w / 2, -h, w, h);
     ctx.restore();
   }
   ctx.globalAlpha = 1;

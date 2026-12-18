@@ -252,6 +252,7 @@ function render() {
   M('parts');
   drawMist(ctx);
   M('mist');
+  drawForeground(ctx);
   M('fg');
   Rain.draw(ctx);
   M('rain');
