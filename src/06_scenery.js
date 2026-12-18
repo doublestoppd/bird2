@@ -521,13 +521,21 @@ const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90,
     drawEdges(g, r);
     if (r.x0 < 1200 && r.y0 < 1150) drawTreeTile(g, r);
     if (r.x1 > 900 && r.x0 < 1400) drawBushBody(g);
-    if (r.x1 > 3180 && r.x0 < 3600) drawWall(g);
     drawGroundTile(g, r);
     if (r.x0 < 760 && r.x1 > 520) drawRoots(g);
+    for (const f of FERNS) { if (f.x < r.x0 - 80 || f.x > r.x1 + 80) continue; const y = groundAt(f.x) + 2; const rng = mulberry32(f.s); for (let k = 0; k < 4; k++) fern(g, f.x + (rng() - 0.5) * 8, y, f.len * (0.7 + rng() * 0.5), -PI / 2 + (k - 1.5) * 0.45 + (rng() - 0.5) * 0.2, f.s + k, rng() < 0.5 ? '#3f6029' : '#4f7231', '#7c9a3e'); }
+  } });
+
+// rocks, stump, log, post and wall live in their own layer, drawn after the regular grass,
+// so the grass sits behind them; short tufts are then drawn along their bases
+const PROP_FEET = [[948, 1034], [1416, 1544], [1636, 1694], [2381, 2516], [2760, 3152], [3190, 3220], [3292, 3580]];
+const PROPS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 60, maxPx: 14e6, bounds: [900, 850, 3800, 1300],
+  boxes: [[930, 1000, 1050, 1120], [1400, 1030, 1560, 1120], [1540, 1060, 2620, 1170], [2740, 1000, 3200, 1120], [3170, 940, 3600, 1120]],
+  draw(g, r) {
     if (r.x0 < 1060 && r.x1 > 900) drawStump(g);
     if (r.x0 < 1560 && r.x1 > 1400) drawAnvil(g);
     if (r.x0 < 2620 && r.x1 > 1540) drawPondRocks(g);
     if (r.x0 < 3200 && r.x1 > 2740) drawLog(g);
     if (r.x0 < 3240 && r.x1 > 3170) drawPost(g);
-    for (const f of FERNS) { if (f.x < r.x0 - 80 || f.x > r.x1 + 80) continue; const y = groundAt(f.x) + 2; const rng = mulberry32(f.s); for (let k = 0; k < 4; k++) fern(g, f.x + (rng() - 0.5) * 8, y, f.len * (0.7 + rng() * 0.5), -PI / 2 + (k - 1.5) * 0.45 + (rng() - 0.5) * 0.2, f.s + k, rng() < 0.5 ? '#3f6029' : '#4f7231', '#7c9a3e'); }
+    if (r.x1 > 3180 && r.x0 < 3600) drawWall(g);
   } });

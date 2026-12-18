@@ -88,19 +88,23 @@ function drawSky(ctx) {
 }
 
 // ---------- grass, reeds, flowers ----------
-const GRASS = { back: [], front: [] }, REEDS = [], FLOWERS = [];
+const GRASS = { back: [], front: [], base: [] }, REEDS = [], FLOWERS = [];
 const pushers = []; // {x,y,r,s}
 function initGrass() {
   const rng = mulberry32(17);
   for (let x = 2; x < W.w; x += 2.6 + rng() * 2.6) {
     if (isWater(x + 4) || isWater(x - 4)) continue;
-    if ((x > 1632 && x < 1700) || (x > 2352 && x < 2402)) continue; // bank stones
-    const byRock = (x > 1410 && x < 1550) || (x > 2380 && x < 2518) || (x > 945 && x < 1035) || (x > 3188 && x < 3222) || (x > 2512 && x < 2568) || (x > 1570 && x < 1610);
-    if (byRock && rng() < 0.45) continue; // grass thins and stays short where stone and wood meet the soil
+    if ((x > 1632 && x < 1700) || (x > 2352 && x < 2402)) continue; // bank stones half in the water
+    const atProp = PROP_FEET.some(([a, b]) => x > a - 2 && x < b + 2);
     const tall = (x < 420 || x > 3350 || (x > 2650 && x < 2760)) ? 1.5 : 1;
-    GRASS.back.push({ x, h: (10 + rng() * 16) * tall * (byRock ? 0.45 : 1), lean: (rng() - 0.5) * 0.5, c: (rng() * 4) | 0, ph: rng() * TAU, b: 0 });
-    if (rng() < 0.55) GRASS.front.push({ x: x + rng() * 2, h: (6 + rng() * 10) * tall * (byRock ? 0.5 : 1), lean: (rng() - 0.5) * 0.6, c: (rng() * 4) | 0, ph: rng() * TAU, dy: 4 + rng() * 5, b: 0 });
+    GRASS.back.push({ x, h: (10 + rng() * 16) * tall, lean: (rng() - 0.5) * 0.5, c: (rng() * 4) | 0, ph: rng() * TAU, b: 0 });
+    if (atProp) continue; // the near row would hang in front of the stone
+    if (rng() < 0.55) GRASS.front.push({ x: x + rng() * 2, h: (6 + rng() * 10) * tall, lean: (rng() - 0.5) * 0.6, c: (rng() * 4) | 0, ph: rng() * TAU, dy: 4 + rng() * 5, b: 0 });
   }
+  // short tufts growing where stone and wood meet the soil (drawn in front of the props)
+  const r2 = mulberry32(23);
+  for (const [a, b] of PROP_FEET) for (let x = a - 3; x < b + 3; x += 1.2 + r2() * 2.4) { if (isWater(x)) continue; const edge = Math.min(x - a, b - x) < 10; if (r2() < 0.25) continue; GRASS.base.push({ x, h: (3.5 + r2() * (edge ? 9 : 6)), lean: (r2() - 0.5) * 0.9, c: (r2() * 4) | 0, ph: r2() * TAU, dy: 2.2 + r2() * 1.6, b: 0 }); }
+  GRASS.base.sort((p, q) => p.x - q.x);
 }
 const GRASS_COLS = ['#5d7a30', '#7f9640', '#a3a94f', '#45632a'];
 function drawGrass(ctx, list, front) {
@@ -110,7 +114,7 @@ function drawGrass(ctx, list, front) {
   let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].x < x0) lo = m + 1; else hi = m; }
   for (let i = lo; i < list.length; i++) {
     const b = list[i]; if (b.x > x1) break;
-    const root = front ? b.dy : 3.5, by = groundAt(b.x) + root, bh = b.h + root; // blades are rooted below the surface line
+    const root = b.dy !== undefined ? b.dy : 3.5, by = groundAt(b.x) + root, bh = b.h + root; // blades are rooted below the surface line
     let push = 0;
     for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
     b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, 0.016);
@@ -150,7 +154,7 @@ function initFlowers() {
   const rng = mulberry32(29);
   for (let i = 0; i < 70; i++) {
     const x = rng() < 0.5 ? 1050 + rng() * 600 : rng() < 0.5 ? 2500 + rng() * 300 : 3150 + rng() * 300;
-    if (isWater(x) || (x > 1410 && x < 1550) || (x > 1570 && x < 1615)) continue;
+    if (isWater(x) || (x > 1570 && x < 1615) || PROP_FEET.some(([a, b]) => x > a - 6 && x < b + 6)) continue;
     const k = rng(); FLOWERS.push({ x, h: 14 + rng() * 22, kind: k < 0.45 ? 'daisy' : k < 0.75 ? 'butter' : 'violet', ph: rng() * TAU, b: 0, lean: (rng() - 0.5) * 0.3 });
   }
   FLOWERS.sort((a, b) => a.x - b.x);
