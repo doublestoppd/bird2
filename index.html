@@ -1105,15 +1105,15 @@ const MIDT = [];
 }
 { const p = 0.55, B = baseY(p);
   BG.mid = new TileLayer({ p, resMul: 0.8, maxRes: 2, T: 512, bounds: [-1000, B - 280, 3200, 1800], draw(g, r) {
-    groundBand(g, r, B + 2, hz('#7a9150', 0.16), hz('#5e7a3a', 0.1), 1.5, x => hillY('m', x), hz('#a4b878', 0.16));
-    const rng0 = mulberry32(((r.x0 / 64) | 0) + 77); g.fillStyle = hz('#e8e2c8', 0.2);
-    for (let i = 0; i < (r.x1 - r.x0) / 18; i++) { const fx = r.x0 + rng0() * (r.x1 - r.x0); g.fillRect(fx, B + 4 + rng0() * 40 - hillY('m', fx), 1.2, 1.2); }
+    // trees standing behind the rise are drawn first, so the crest of the land hides their feet
+    let banded = false;
     for (const t of MIDT) {
+      if (!t.back && !banded) { banded = true; groundBand(g, r, B + 2, hz('#7a9150', 0.16), hz('#5e7a3a', 0.1), 1.5, x => hillY('m', x), hz('#a4b878', 0.16)); }
       if (t.x < r.x0 - 160 || t.x > r.x1 + 160) continue; const rng = mulberry32(t.s);
-      const k = t.back ? 0.22 : 0.12, BB = B - (t.back ? 5 : 0) - hillY('m', t.x) + 2;
+      const k = t.back ? 0.22 : 0.12, BB = B - hillY('m', t.x) + (t.back ? 9 : 2);
       const C = { dk: hz('#273f28', k), mid: hz('#3a5930', k), lit: hz('#527236', k), sun: hz('#728b44', k + 0.04) };
       // contact shadow
-      g.fillStyle = 'rgba(30,45,20,0.25)'; g.beginPath(); g.ellipse(t.x + 6, BB + 2, t.r * 0.9, 4, 0, 0, TAU); g.fill();
+      if (!t.back) { g.fillStyle = 'rgba(30,45,20,0.25)'; g.beginPath(); g.ellipse(t.x + 6, BB + 2, t.r * 0.9, 4, 0, 0, TAU); g.fill(); }
       if (t.kind === 'oak') {
         const top = BB - t.h, cx = t.x + t.lean, R = t.r;
         trunkPath(g, t.x, BB + 2, BB - t.h * 0.42, 10, 6, t.lean, hz('#3a3128', k), [[-R * 0.5, t.h * 0.16, 4], [R * 0.45, t.h * 0.18, 3.5], [R * 0.05, t.h * 0.28, 3]]);
@@ -1126,6 +1126,9 @@ const MIDT = [];
         crownLumps(g, 0, 0, 0, 0, rng, C, { parts: [[cx, BB - t.h * 0.62, R, t.h * 0.34], [cx + R * 0.3, BB - t.h * 0.85, R * 0.7, t.h * 0.15]], lump: 6, fleck: 3.4 });
       } else crownLumps(g, 0, 0, 0, 0, rng, C, { parts: [[t.x, BB - 15, t.r * 0.6, 16], [t.x + t.r * 0.5, BB - 11, t.r * 0.45, 12], [t.x - t.r * 0.5, BB - 10, t.r * 0.4, 11]], lump: 6, fleck: 3.4, flatBase: true });
     }
+    if (!banded) groundBand(g, r, B + 2, hz('#7a9150', 0.16), hz('#5e7a3a', 0.1), 1.5, x => hillY('m', x), hz('#a4b878', 0.16));
+    const rng0 = mulberry32(((r.x0 / 64) | 0) + 77); g.fillStyle = hz('#e8e2c8', 0.2);
+    for (let i = 0; i < (r.x1 - r.x0) / 18; i++) { const fx = r.x0 + rng0() * (r.x1 - r.x0); g.fillRect(fx, B + 4 + rng0() * 40 - hillY('m', fx), 1.2, 1.2); }
   } });
 }
 const NEART = [];
@@ -1219,9 +1222,9 @@ function drawGroundTile(g, r) {
   // dark falloff toward viewer
   const df = g.createLinearGradient(0, 1150, 0, 1500); df.addColorStop(0, 'rgba(8,10,6,0)'); df.addColorStop(1, 'rgba(8,10,6,0.35)'); g.fillStyle = df; g.fillRect(x0, 1100, x1 - x0, 500);
   g.restore();
-  // lit rim along top of ground
-  g.beginPath(); for (let x = x0; x <= x1; x += 3) { const y = groundAt(x) + 1; x === x0 ? g.moveTo(x, y) : g.lineTo(x, y); }
-  g.strokeStyle = 'rgba(200,200,120,0.25)'; g.lineWidth = 2; g.stroke();
+  // soft shade where the grass roots into the soil (the blades drawn on top grow out of it)
+  g.beginPath(); for (let x = x0; x <= x1; x += 3) { const y = groundAt(x) + 3.5; x === x0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.strokeStyle = 'rgba(22,34,12,0.16)'; g.lineWidth = 6; g.stroke(); g.strokeStyle = 'rgba(22,34,12,0.12)'; g.lineWidth = 2.5; g.stroke();
 }
 function drawTreeTile(g, r) {
   const rng = mulberry32(1234);
@@ -1255,8 +1258,8 @@ function drawRoots(g) {
   }
 }
 function drawStump(g) {
-  const s = SCN.stump, x = s.x, w = s.w, gy = groundAt(x) + 6, top = s.top; const rng = mulberry32(61);
-  g.beginPath(); g.moveTo(x - w / 2, top); g.lineTo(x - w / 2 - 6, gy); g.quadraticCurveTo(x, gy + 6, x + w / 2 + 7, gy); g.lineTo(x + w / 2, top); g.closePath();
+  const s = SCN.stump, x = s.x, w = s.w, gy = groundAt(x) + 2.5, top = s.top; const rng = mulberry32(61);
+  g.beginPath(); g.moveTo(x - w / 2, top); g.lineTo(x - w / 2 - 6, gy); g.quadraticCurveTo(x, gy + 2, x + w / 2 + 7, gy); g.lineTo(x + w / 2, top); g.closePath();
   const gr = g.createLinearGradient(x - w / 2, 0, x + w / 2, 0); gr.addColorStop(0, PAL.barkDk); gr.addColorStop(0.6, PAL.bark); gr.addColorStop(1, PAL.barkLit); g.fillStyle = gr; g.fill();
   g.save(); g.clip(); g.strokeStyle = 'rgba(25,18,12,0.5)'; g.lineWidth = 1.2;
   for (let i = 0; i < 12; i++) { const xx = x - w / 2 + rng() * w; g.beginPath(); g.moveTo(xx, top); g.bezierCurveTo(xx + (rng() - 0.5) * 6, top + 25, xx + (rng() - 0.5) * 6, gy - 20, xx + (rng() - 0.5) * 8, gy); g.stroke(); }
@@ -1277,7 +1280,7 @@ function drawBushBody(g) {
   foliage(g, b.x, b.y - 110, 72, 52, 340, 503, pal, 9);
 }
 function drawAnvil(g) {
-  const rng = mulberry32(73); const x = SCN.anvil.x, gy = groundAt(x) + 8;
+  const rng = mulberry32(73); const x = SCN.anvil.x, gy = groundAt(x) + 3;
   rockBody(g, [[1416, gy], [1418, 1068], [1426, 1056], [1444, 1048], [1478, 1044], [1514, 1046], [1532, 1054], [1542, 1072], [1544, gy + 2], [1480, gy + 6]], rng, { moss: 5 });
   g.fillStyle = 'rgba(230,220,195,0.25)'; g.beginPath(); g.ellipse(1478, 1048, 40, 4, 0, 0, TAU); g.fill();
 }
@@ -1294,7 +1297,7 @@ function drawPondRocks(g) {
 }
 function drawLog(g) {
   const l = SCN.log, rng = mulberry32(75), r = l.r;
-  const top = x => logTop(x), bot = x => groundAt(x) + 4;
+  const top = x => logTop(x), bot = x => groundAt(x) + 2;
   g.beginPath(); g.moveTo(l.x0, bot(l.x0)); g.lineTo(l.x0 - 4, top(l.x0 + 14) + 10); g.lineTo(l.x0 + 6, top(l.x0 + 14) - 4); g.lineTo(l.x0 + 14, top(l.x0 + 14));
   for (let x = l.x0 + 14; x <= l.x1 - 6; x += 10) g.lineTo(x, top(x));
   g.lineTo(l.x1, top(l.x1 - 6) + 4); g.lineTo(l.x1 + 4, bot(l.x1) - 10); g.lineTo(l.x1, bot(l.x1));
@@ -1317,7 +1320,7 @@ function drawLog(g) {
   for (const mx of [2790, 2803, 3120, 3172]) { const my = groundAt(mx); g.fillStyle = '#e8dcc6'; g.fillRect(mx - 1.3, my - 10, 2.6, 10); g.fillStyle = '#b8553a'; g.beginPath(); g.ellipse(mx, my - 10, 7, 5, 0, PI, TAU); g.fill(); g.fillStyle = '#f3e7d2'; g.beginPath(); g.arc(mx - 2, my - 12.5, 1, 0, TAU); g.arc(mx + 2.5, my - 11.5, 0.8, 0, TAU); g.fill(); }
 }
 function drawPost(g) {
-  const x = SCN.post.x, top = SCN.post.top, gy = groundAt(x) + 6;
+  const x = SCN.post.x, top = SCN.post.top, gy = groundAt(x) + 2.5;
   g.beginPath(); g.moveTo(x - 12, top + 3); g.lineTo(x - 14, gy); g.lineTo(x + 13, gy); g.lineTo(x + 12, top + 3); g.lineTo(x, top - 1); g.closePath();
   const gr = g.createLinearGradient(x - 14, 0, x + 14, 0); gr.addColorStop(0, '#3a3028'); gr.addColorStop(0.6, '#6d5d4a'); gr.addColorStop(1, '#9a8668'); g.fillStyle = gr; g.fill();
   g.strokeStyle = 'rgba(20,15,10,0.45)'; g.lineWidth = 1; const rng = mulberry32(76);
@@ -1333,8 +1336,8 @@ function drawWall(g) {
       const w = 26 + rng() * 22; const xm = Math.min(SCN.wall.x1, x + w); const yt = topAt((x + xm) / 2) + row * 19; const gy = groundAt((x + xm) / 2);
       if (yt > gy + 4) { x = xm + 2; continue; }
       const h = Math.min(19, gy + 6 - yt);
-      const j = () => (rng() - 0.5) * 2.2; const pts2 = [[x + 2 + j(), yt + 1 + j() * 0.5], [(x + xm) / 2 + j() * 3, yt + j() * 0.6], [xm - 2 + j(), yt + 1.5 + j() * 0.5], [xm + j() * 0.6, yt + h * 0.5], [xm - 1.5 + j(), yt + h - 0.5], [(x + xm) / 2 + j() * 3, yt + h + j() * 0.5], [x + 1.5 + j(), yt + h - 0.8], [x + j() * 0.6, yt + h * 0.5]];
-      const sh = 0.85 + rng() * 0.3; rockBody(g, pts2, rng, { t: 0.35, lit: shade('#bdb6a3', (sh - 1) * 0.5), base: shade('#8c877a', sh - 1), dk: '#4b4740', moss: row === 0 ? 2 : (rng() < 0.2 ? 1 : 0) });
+      const pts2 = [[x + 1, yt + 2], [xm - 1, yt + 1], [xm, yt + h - 1], [x, yt + h]];
+      const sh = 0.85 + rng() * 0.3; rockBody(g, pts2, rng, { lit: shade('#bdb6a3', (sh - 1) * 0.5), base: shade('#8c877a', sh - 1), dk: '#4b4740', moss: row === 0 ? 2 : (rng() < 0.2 ? 1 : 0) });
       x = xm + 2;
     }
   }
@@ -1467,10 +1470,9 @@ function initGrass() {
   const rng = mulberry32(17);
   for (let x = 2; x < W.w; x += 2.6 + rng() * 2.6) {
     if (isWater(x + 4) || isWater(x - 4)) continue;
-    if ((x > 1416 && x < 1544) || (x > 2370 && x < 2512) || (x > 952 && x < 1028) || (x > 1960 && x < 2010)) { if (rng() < 0.75) continue; }
     const tall = (x < 420 || x > 3350 || (x > 2650 && x < 2760)) ? 1.5 : 1;
     GRASS.back.push({ x, h: (10 + rng() * 16) * tall, lean: (rng() - 0.5) * 0.5, c: (rng() * 4) | 0, ph: rng() * TAU, b: 0 });
-    if (rng() < 0.55) GRASS.front.push({ x: x + rng() * 2, h: (6 + rng() * 10) * tall, lean: (rng() - 0.5) * 0.6, c: (rng() * 4) | 0, ph: rng() * TAU, dy: 2 + rng() * 4, b: 0 });
+    if (rng() < 0.55) GRASS.front.push({ x: x + rng() * 2, h: (6 + rng() * 10) * tall, lean: (rng() - 0.5) * 0.6, c: (rng() * 4) | 0, ph: rng() * TAU, dy: 4 + rng() * 5, b: 0 });
   }
 }
 const GRASS_COLS = ['#5d7a30', '#7f9640', '#a3a94f', '#45632a'];
@@ -1481,14 +1483,14 @@ function drawGrass(ctx, list, front) {
   let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].x < x0) lo = m + 1; else hi = m; }
   for (let i = lo; i < list.length; i++) {
     const b = list[i]; if (b.x > x1) break;
-    const by = groundAt(b.x) + (front ? b.dy : 1.5);
+    const root = front ? b.dy : 3.5, by = groundAt(b.x) + root, bh = b.h + root; // blades are rooted below the surface line
     let push = 0;
     for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
     b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, 0.016);
     const w = windAt(b.x, t);
     const a = b.lean + w * (0.35 + 0.25 * Math.sin(t * 2.1 + b.ph + b.x * 0.02)) + b.b;
-    const tx = b.x + Math.sin(a) * b.h, ty = by - Math.cos(a) * b.h;
-    const p = paths[b.c]; p.moveTo(b.x - 0.9, by); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * b.h * 0.5, by - b.h * 0.55, tx, ty); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * b.h * 0.5 + 0.6, by - b.h * 0.5, b.x + 1, by);
+    const tx = b.x + Math.sin(a) * bh, ty = by - Math.cos(a) * bh;
+    const p = paths[b.c]; p.moveTo(b.x - 1, by + 1); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5, by - bh * 0.55, tx, ty); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5 + 0.6, by - bh * 0.5, b.x + 1.1, by + 1);
   }
   for (let k = 0; k < 4; k++) { ctx.fillStyle = front ? shade(GRASS_COLS[k], -0.25) : GRASS_COLS[k]; ctx.fill(paths[k]); }
 }

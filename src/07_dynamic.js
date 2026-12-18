@@ -94,10 +94,9 @@ function initGrass() {
   const rng = mulberry32(17);
   for (let x = 2; x < W.w; x += 2.6 + rng() * 2.6) {
     if (isWater(x + 4) || isWater(x - 4)) continue;
-    if ((x > 1416 && x < 1544) || (x > 2370 && x < 2512) || (x > 952 && x < 1028) || (x > 1960 && x < 2010)) { if (rng() < 0.75) continue; }
     const tall = (x < 420 || x > 3350 || (x > 2650 && x < 2760)) ? 1.5 : 1;
     GRASS.back.push({ x, h: (10 + rng() * 16) * tall, lean: (rng() - 0.5) * 0.5, c: (rng() * 4) | 0, ph: rng() * TAU, b: 0 });
-    if (rng() < 0.55) GRASS.front.push({ x: x + rng() * 2, h: (6 + rng() * 10) * tall, lean: (rng() - 0.5) * 0.6, c: (rng() * 4) | 0, ph: rng() * TAU, dy: 2 + rng() * 4, b: 0 });
+    if (rng() < 0.55) GRASS.front.push({ x: x + rng() * 2, h: (6 + rng() * 10) * tall, lean: (rng() - 0.5) * 0.6, c: (rng() * 4) | 0, ph: rng() * TAU, dy: 4 + rng() * 5, b: 0 });
   }
 }
 const GRASS_COLS = ['#5d7a30', '#7f9640', '#a3a94f', '#45632a'];
@@ -108,14 +107,14 @@ function drawGrass(ctx, list, front) {
   let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].x < x0) lo = m + 1; else hi = m; }
   for (let i = lo; i < list.length; i++) {
     const b = list[i]; if (b.x > x1) break;
-    const by = groundAt(b.x) + (front ? b.dy : 1.5);
+    const root = front ? b.dy : 3.5, by = groundAt(b.x) + root, bh = b.h + root; // blades are rooted below the surface line
     let push = 0;
     for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
     b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, 0.016);
     const w = windAt(b.x, t);
     const a = b.lean + w * (0.35 + 0.25 * Math.sin(t * 2.1 + b.ph + b.x * 0.02)) + b.b;
-    const tx = b.x + Math.sin(a) * b.h, ty = by - Math.cos(a) * b.h;
-    const p = paths[b.c]; p.moveTo(b.x - 0.9, by); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * b.h * 0.5, by - b.h * 0.55, tx, ty); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * b.h * 0.5 + 0.6, by - b.h * 0.5, b.x + 1, by);
+    const tx = b.x + Math.sin(a) * bh, ty = by - Math.cos(a) * bh;
+    const p = paths[b.c]; p.moveTo(b.x - 1, by + 1); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5, by - bh * 0.55, tx, ty); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5 + 0.6, by - bh * 0.5, b.x + 1.1, by + 1);
   }
   for (let k = 0; k < 4; k++) { ctx.fillStyle = front ? shade(GRASS_COLS[k], -0.25) : GRASS_COLS[k]; ctx.fill(paths[k]); }
 }
