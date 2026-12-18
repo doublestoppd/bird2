@@ -79,7 +79,15 @@ function drawWing(ctx, g, isFar, wet, fold) {
     const base = dorsal ? (isP ? BC.prim : f.kind === 't' ? BC.covert : BC.sec) : BC.under;
     ctx.beginPath(); featherPath(ctx, f);
     ctx.fillStyle = col(base, isP ? 0 : (f.k % 2) * 0.04); ctx.fill();
-    ctx.strokeStyle = col('#0a1028', 0.0); ctx.globalAlpha = 0.2; ctx.lineWidth = 0.5; ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = col('#0a1028', 0.0); ctx.globalAlpha = dorsal ? 0.2 : 0.32; ctx.lineWidth = 0.5; ctx.stroke(); ctx.globalAlpha = 1;
+    if (!dorsal) {
+      // underside: grey vanes that darken toward the tips, with faint barring showing through
+      const a = lerp2(f.lb, f.lt, isP ? 0.62 : 0.72), b = lerp2(f.rb, f.rt, isP ? 0.62 : 0.72);
+      ctx.fillStyle = col('#4f5d78'); ctx.globalAlpha = isP ? 0.55 : 0.3; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(f.lt[0], f.lt[1], f.t[0], f.t[1]); ctx.quadraticCurveTo(f.rt[0], f.rt[1], b[0], b[1]); ctx.fill();
+      ctx.fillStyle = col('#2a3550'); ctx.globalAlpha = 0.22;
+      for (let q = 0; q < (isP ? 3 : 4); q++) { const tt = 0.22 + q * 0.14, a1 = lerp2(f.lb, f.lt, tt), a2 = lerp2(f.lb, f.lt, tt + 0.04), b1 = lerp2(f.rb, f.rt, tt), b2 = lerp2(f.rb, f.rt, tt + 0.04); ctx.beginPath(); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(a2[0], a2[1]); ctx.lineTo(b2[0], b2[1]); ctx.lineTo(b1[0], b1[1]); ctx.fill(); }
+      ctx.globalAlpha = 0.3; ctx.strokeStyle = col('#e4ecfa'); ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = 1;
+    }
     if (dorsal) {
       // black barring + white tips on secondaries
       const nb = isP ? 2 : 4; ctx.fillStyle = col(BC.bar);
@@ -103,8 +111,14 @@ function drawWing(ctx, g, isFar, wet, fold) {
     ctx.strokeStyle = col('#0b1840'); ctx.globalAlpha = 0.28; ctx.lineWidth = 0.6;
     for (let i = 0; i < 7; i++) { const p = lerp2(lerp2(g.S, g.Wr, i / 7), g.E, 0.25); ctx.beginPath(); ctx.arc(p[0], p[1] + 2, 2, 0.3, 2.8); ctx.stroke(); }
     ctx.globalAlpha = 1;
+    // light catching the wing's leading edge
+    if (!isFar && fold < 0.75) { ctx.strokeStyle = col('#b4d2ff'); ctx.globalAlpha = 0.45 * (1 - fold / 0.75); ctx.lineWidth = 0.8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(g.S[0], g.S[1]); ctx.quadraticCurveTo(g.E[0], g.E[1], g.Wr[0], g.Wr[1]); ctx.stroke(); ctx.globalAlpha = 1; }
   } else {
-    ctx.beginPath(); pathClosed(ctx, g.band, 0.7); ctx.fillStyle = col('#a9b8d6'); ctx.fill();
+    // underwing coverts: pale, softly mottled, with a darker trailing row
+    ctx.beginPath(); pathClosed(ctx, g.band, 0.7); const ug = ctx.createLinearGradient(g.S[0], g.S[1], g.Wr[0], g.Wr[1]); ug.addColorStop(0, col('#b7c4de')); ug.addColorStop(1, col('#97a7c6')); ctx.fillStyle = ug; ctx.fill();
+    ctx.strokeStyle = col('#6c7a96'); ctx.globalAlpha = 0.35; ctx.lineWidth = 0.55;
+    for (let i = 0; i < 9; i++) { const q = lerp2(lerp2(g.S, g.Wr, i / 9), g.E, 0.3); ctx.beginPath(); ctx.arc(q[0], q[1] + 2.5, 2.2, 0.3, 2.8); ctx.stroke(); }
+    ctx.globalAlpha = 1;
   }
 }
 function drawTail(ctx, p, wet) {
@@ -121,14 +135,16 @@ function drawTail(ctx, p, wet) {
     ctx.quadraticCurveTo(tx + c * 3, ty + s * 3, tx - px * w * 0.45, ty - py * w * 0.45);
     ctx.quadraticCurveTo(bx + c * len * 0.6 - px * w * 0.55, by + s * len * 0.6 - py * w * 0.55, bx - px * w * 0.3, by - py * w * 0.3); ctx.closePath();
     const k = outer > 0.8 ? -0.15 : outer < 0.2 ? 0.05 : -0.05;
-    ctx.fillStyle = shade(BC.tail, k - wet * 0.25); ctx.fill();
-    ctx.strokeStyle = 'rgba(8,14,40,0.18)'; ctx.lineWidth = 0.5; ctx.stroke();
-    // quill and a lit outer vane edge
-    ctx.strokeStyle = `rgba(190,215,255,${0.28 - wet * 0.15})`; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx - c * 2, ty - s * 2); ctx.stroke();
-    ctx.strokeStyle = 'rgba(200,220,255,0.12)'; ctx.lineWidth = 0.3; for (let q = 0; q < 10; q++) { const t = 0.12 + q * 0.08, mx = bx + c * len * t, my = by + s * len * t; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + c * 2.2 + px * 2.4, my + s * 2.2 + py * 2.4); ctx.stroke(); }
-    // fine barring
-    ctx.strokeStyle = 'rgba(8,14,40,0.28)'; ctx.lineWidth = 0.6;
-    for (let b = 0; b < 8; b++) { const t = 0.2 + b * 0.085; const mx = bx + c * len * t, my = by + s * len * t; const ww = w * 0.42; ctx.beginPath(); ctx.moveTo(mx + px * ww, my + py * ww); ctx.lineTo(mx - px * ww + c * 1.2, my - py * ww + s * 1.2); ctx.stroke(); }
+    // each feather darker where it tucks under the coverts, brighter along its open vane
+    const tg = ctx.createLinearGradient(bx, by, tx, ty); tg.addColorStop(0, shade(BC.tail, k - 0.22 - wet * 0.25)); tg.addColorStop(0.35, shade(BC.tail, k + 0.03 - wet * 0.25)); tg.addColorStop(1, shade(BC.tail, k - 0.06 - wet * 0.25));
+    ctx.fillStyle = tg; ctx.fill();
+    ctx.strokeStyle = 'rgba(8,14,40,0.16)'; ctx.lineWidth = 0.5; ctx.stroke();
+    // quill and a few barbs
+    ctx.strokeStyle = `rgba(190,215,255,${0.24 - wet * 0.12})`; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx - c * 2, ty - s * 2); ctx.stroke();
+    if (outer < 0.25) { ctx.strokeStyle = 'rgba(200,220,255,0.1)'; ctx.lineWidth = 0.3; for (let q = 0; q < 6; q++) { const t = 0.16 + q * 0.12, mx = bx + c * len * t, my = by + s * len * t; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + c * 2.4 + px * 2.2, my + s * 2.4 + py * 2.2); ctx.stroke(); } }
+    // fine black barring, bowed slightly toward the tip as on a real jay's tail
+    ctx.strokeStyle = 'rgba(8,14,40,0.2)'; ctx.lineWidth = 0.5;
+    for (let b = 0; b < 8; b++) { const t = 0.24 + b * 0.083, mx = bx + c * len * t, my = by + s * len * t, ww = w * 0.4; ctx.beginPath(); ctx.moveTo(mx + px * ww, my + py * ww); ctx.quadraticCurveTo(mx + c * 1.3, my + s * 1.3, mx - px * ww, my - py * ww); ctx.stroke(); }
     if (outer > 0.6) { ctx.fillStyle = shade(BC.tip, -wet * 0.2, 0.9); ctx.beginPath(); ctx.ellipse(tx - c * 2.5, ty - s * 2.5, 3.6, 2.4, a, 0, TAU); ctx.fill(); }
   }
   // uppertail coverts
@@ -147,23 +163,38 @@ function drawLeg(ctx, p, L, isFar, wet) {
   // feathered tibia ("trousers")
   ctx.fillStyle = shade(BC.body, (isFar ? -0.4 : -0.15) - wet * 0.25);
   ctx.beginPath(); ctx.moveTo(L.hip[0] - 6, L.hip[1] - 2); ctx.quadraticCurveTo(j[0] - 3, j[1] - 6, j[0] - 1, j[1] + 1.5); ctx.lineTo(j[0] + 2.5, j[1] - 1); ctx.quadraticCurveTo(L.hip[0] + 6, L.hip[1], L.hip[0] + 5, L.hip[1] - 3); ctx.fill();
-  const lc = isFar ? '#121318' : BC.leg;
-  ctx.strokeStyle = lc; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 2.3;
-  ctx.beginPath(); ctx.moveTo(j[0], j[1]); ctx.lineTo(f[0], f[1]); ctx.stroke();
-  // scutes
-  if (!isFar) { ctx.strokeStyle = 'rgba(160,170,190,0.25)'; ctx.lineWidth = 0.5; for (let i = 1; i < 5; i++) { const q = lerp2(j, f, i / 5); ctx.beginPath(); ctx.moveTo(q[0] - 1, q[1]); ctx.lineTo(q[0] + 1, q[1] + 0.3); ctx.stroke(); } }
-  // toes
-  const c = L.curl, R = L.perchR || 3; ctx.strokeStyle = lc; ctx.lineWidth = 1.5;
-  const toe = (len, side, back) => {
-    const dir = back ? -1 : 1; const pts = [f];
-    const seg = len / 3; let ang = back ? PI - 0.15 : 0.05 + side * 0.12; let x = f[0], y = f[1];
-    for (let k = 0; k < 3; k++) { ang += dir * c * (0.55 + k * 0.25) * (back ? -1 : 1) * (back ? 1 : 1); x += Math.cos(ang) * seg; y += Math.sin(ang) * seg + (L.lift || 0) * 0.3 * (back ? 0 : 1); pts.push([x, y]); }
-    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const q of pts) ctx.lineTo(q[0], q[1]); ctx.stroke();
-    const e = pts[3], q = pts[2]; const ea = Math.atan2(e[1] - q[1], e[0] - q[0]);
-    ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(e[0], e[1]); ctx.quadraticCurveTo(e[0] + Math.cos(ea) * 2, e[1] + Math.sin(ea) * 2, e[0] + Math.cos(ea + 1.3) * 2.2, e[1] + Math.sin(ea + 1.3) * 2.2); ctx.stroke(); ctx.lineWidth = 1.5;
+  const lc = isFar ? '#111217' : BC.leg, hi = isFar ? 'rgba(120,130,150,0.18)' : 'rgba(165,176,198,0.42)';
+  // tarsus: a tapered shank, a little thicker at the heel, lit along its front edge
+  const dx = f[0] - j[0], dy = f[1] - j[1], dl = Math.hypot(dx, dy) || 1, nx = -dy / dl, ny = dx / dl, fs = nx > 0 ? 1 : -1;
+  ctx.fillStyle = lc; ctx.beginPath(); ctx.moveTo(j[0] + nx * 1.45, j[1] + ny * 1.45); ctx.lineTo(f[0] + nx * 1.0, f[1] + ny * 1.0); ctx.lineTo(f[0] - nx * 1.0, f[1] - ny * 1.0); ctx.lineTo(j[0] - nx * 1.45, j[1] - ny * 1.45); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(j[0], j[1], 1.55, 0, TAU); ctx.fill();
+  ctx.strokeStyle = hi; ctx.lineWidth = 0.45; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(j[0] + nx * fs * 1.1, j[1] + ny * fs * 1.1); ctx.lineTo(f[0] + nx * fs * 0.75, f[1] + ny * fs * 0.75); ctx.stroke();
+  if (!isFar) { ctx.strokeStyle = 'rgba(160,170,190,0.28)'; ctx.lineWidth = 0.4; for (let i = 1; i < 6; i++) { const q = lerp2(j, f, i / 6.5); ctx.beginPath(); ctx.moveTo(q[0] - nx * 1.1, q[1] - ny * 1.1); ctx.lineTo(q[0] + nx * 1.1, q[1] + ny * 1.1 + 0.3); ctx.stroke(); } }
+  // toes: tapered digits with knuckle pads and hooked claws. Front toes curl down around a perch, the hind toe curls under from behind.
+  const c = L.curl, lift = L.lift || 0, wd = isFar ? 1.45 : 1.75, tk = L.tuck || 0, tl = 1 - tk * 0.55, tb = tk * 2.4; // tucked in flight: toes fold back, out of sight
+  const toe = (len, a0, dy0, back, k) => {
+    const pts = [[f[0], f[1]]]; let ang = a0, x = f[0], y = f[1] + dy0; const seg = len / 3;
+    for (let q = 0; q < 3; q++) { ang += (back ? -1 : 1) * c * (0.55 + q * 0.25); x += Math.cos(ang) * seg; y += Math.sin(ang) * seg + (back ? 0 : lift * 0.35); pts.push([x, y]); }
+    ctx.fillStyle = k ? shade(lc, k) : lc; ctx.beginPath(); taperPath(ctx, pts, wd * 1.15, wd * 0.6); ctx.fill();
+    if (!isFar) { ctx.fillStyle = 'rgba(150,160,182,0.3)'; for (let q = 1; q < 3; q++) { ctx.beginPath(); ctx.arc(pts[q][0], pts[q][1] - 0.15, wd * 0.42, 0, TAU); ctx.fill(); } }
+    const e = pts[3], q = pts[2], ea = Math.atan2(e[1] - q[1], e[0] - q[0]), cl = back ? -1 : 1;
+    ctx.fillStyle = '#2c2f38'; ctx.beginPath(); ctx.moveTo(e[0] - Math.sin(ea) * wd * 0.35, e[1] + Math.cos(ea) * wd * 0.35); ctx.quadraticCurveTo(e[0] + Math.cos(ea) * 2.4, e[1] + Math.sin(ea) * 2.4, e[0] + Math.cos(ea + cl * 1.25) * 2.4, e[1] + Math.sin(ea + cl * 1.25) * 2.4);
+    ctx.lineTo(e[0] + Math.sin(ea) * wd * 0.3, e[1] - Math.cos(ea) * wd * 0.3); ctx.closePath(); ctx.fill();
   };
-  toe(11, 0, false); toe(8.5, -1, false); if (!isFar) toe(9.5, 1, false); toe(8, 0, true);
-  if (!isFar) { ctx.strokeStyle = 'rgba(150,160,180,0.22)'; ctx.lineWidth = 0.3; for (let i = 1; i < 4; i++) { const q = [f[0] + i * 2.4, f[1] + (L.curl || 0) * i * 0.8]; ctx.beginPath(); ctx.moveTo(q[0], q[1] - 0.7); ctx.lineTo(q[0] + 0.3, q[1] + 0.7); ctx.stroke(); } }
+  toe(7.5 * tl, -0.06 + tb, -0.3, false, 0.08); // outer toe, on the far side of the foot
+  if (tk < 0.5) toe(7, PI - 0.1, 0, true, 0);      // hind toe
+  toe(11 * tl, 0.04 + tb, 0, false, 0);           // middle toe
+  if (!isFar) toe(8.5 * tl, 0.17 + tb, 0.45, false, -0.1); // inner toe, nearest the viewer
+}
+// soft shadow of the near wing on the body: the wing's silhouette is drawn far off to the side
+// and only its blurred shadow is brought back, clipped to the body
+function wingShadow(ctx, g, body, a) {
+  const m = ctx.getTransform(), D = 4000, sc = Math.hypot(m.a, m.b);
+  ctx.save(); ctx.beginPath(); pathClosed(ctx, body, 1); ctx.clip();
+  ctx.shadowColor = `rgba(8,16,52,${0.42 * a})`; ctx.shadowBlur = 3.2 * sc;
+  const ox = 0.6, oy = 2.4; ctx.shadowOffsetX = m.a * ox + m.c * oy - m.a * D; ctx.shadowOffsetY = m.b * ox + m.d * oy - m.b * D;
+  ctx.translate(D, 0); ctx.fillStyle = '#000'; ctx.beginPath(); pathClosed(ctx, g.band, 0.7); for (const f of g.proj) featherPath(ctx, f); ctx.fill();
+  ctx.restore();
 }
 // main draw
 function drawBird(ctx, p, o = {}) {
@@ -177,13 +208,13 @@ function drawBird(ctx, p, o = {}) {
   p.tailB = R(-23, -1);
   const gN = wingGeom(p.wings[0], 1, p.ba), gF = wingGeom(p.wings[1], -1, p.ba);
   // far wing
-  drawWing(ctx, gF, true, wet);
+  drawWing(ctx, gF, true, wet, p.wings[1].fold);
   drawLeg(ctx, p, p.legs[0], true, wet);
   drawTail(ctx, p, wet);
   drawLeg(ctx, p, p.legs[1], false, wet);
   // body
-  const k = 1 + fl * 0.13 + br * 0.025;
-  const pts = BODY_PTS.map(([x, y], i) => { const kk = k + (i === 1 || i === 2 ? fl * 0.05 : 0) + (wet ? Math.sin(i * 7.3) * wet * 0.03 : 0); return R(x * kk, y * kk + (y > 0 ? fl * 1.5 : 0)); });
+  const k = 1 + fl * 0.13 + br * 0.025, sl = p.sleek || 0, kx = 1 + sl * 0.05, ky = 1 - sl * 0.09; // in flight the plumage is pressed flat and the body streamlines
+  const pts = BODY_PTS.map(([x, y], i) => { const kk = k + (i === 1 || i === 2 ? fl * 0.05 : 0) + (wet ? Math.sin(i * 7.3) * wet * 0.03 : 0); return R(x * kk * kx, (y * kk + (y > 0 ? fl * 1.5 : 0)) * ky); });
   ctx.beginPath(); pathClosed(ctx, pts, 1);
   const up = R(0, -16), dn = R(0, 15);
   const gr = ctx.createLinearGradient(up[0], up[1], dn[0], dn[1]);
@@ -194,6 +225,9 @@ function drawBird(ctx, p, o = {}) {
   const vp = R(-18, 9); const vg = ctx.createRadialGradient(vp[0], vp[1], 1, vp[0], vp[1], 16); vg.addColorStop(0, shade(BC.vent, -wet * 0.3, 0.9)); vg.addColorStop(1, 'rgba(200,215,240,0)'); ctx.fillStyle = vg; ctx.fillRect(-40, -40, 80, 80);
   const sh = 0.5 + 0.5 * Math.sin(p.sheen); const scol = mixRgb(BC.sheenA, BC.sheenB, sh);
   const mp = R(2, -12); const mg = ctx.createRadialGradient(mp[0], mp[1], 1, mp[0], mp[1], 14); mg.addColorStop(0, rgbStr(scol, 0.32 * (1 - wet))); mg.addColorStop(1, rgbStr(scol, 0)); ctx.fillStyle = mg; ctx.fillRect(-40, -40, 80, 80);
+  // form: a soft core shadow low on the flank, a highlight on the upper breast
+  const csP = R(-9, 9), cs = ctx.createRadialGradient(csP[0], csP[1], 2, csP[0], csP[1], 24); cs.addColorStop(0, `rgba(12,24,72,${0.24 - wet * 0.1})`); cs.addColorStop(1, 'rgba(12,24,72,0)'); ctx.fillStyle = cs; ctx.fillRect(-40, -40, 80, 80);
+  const hlP = R(15, -3), hl = ctx.createRadialGradient(hlP[0], hlP[1], 1, hlP[0], hlP[1], 13); hl.addColorStop(0, `rgba(235,244,255,${0.09 * p.rim + 0.02})`); hl.addColorStop(1, 'rgba(235,244,255,0)'); ctx.fillStyle = hl; ctx.fillRect(-40, -40, 80, 80);
   // feather scallops
   ctx.lineWidth = 0.7;
   for (const [x, y, s, r] of SCALLOPS) { const q = R(x * k, y * k); const dark = y < 2; ctx.strokeStyle = dark ? 'rgba(10,20,60,0.12)' : 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.arc(q[0], q[1], s * (1 + fl * 0.4), p.ba + 0.4 + PI * 0.05, p.ba + PI - 0.4); ctx.stroke(); }
@@ -206,10 +240,17 @@ function drawBird(ctx, p, o = {}) {
   ctx.strokeStyle = `rgba(200,225,255,${0.3 * p.rim})`; ctx.lineWidth = 3; ctx.translate(-1.2, 1.4); ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.stroke();
   ctx.restore();
   if (wet > 0.15) { ctx.strokeStyle = shade(BC.back, -0.3, wet * 0.8); ctx.lineWidth = 1; for (let i = 0; i < 10; i++) { const q = lerp2(pts[(i % 8)], pts[(i + 1) % 8], 0.5); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] + (q[0]) * 0.12, q[1] + q[1] * 0.12); ctx.stroke(); } }
+  // the folded wing casts a soft shadow onto the body
+  if (p.wings[0].fold > 0.45 && !o.mirror) wingShadow(ctx, gN, pts, (p.wings[0].fold - 0.45) / 0.55);
   // near wing
-  drawWing(ctx, gN, false, wet);
-  // scapular blend when folded
-  if (p.wings[0].fold > 0.6) { const s1 = R(10, -13), s2 = R(-6, -12); ctx.fillStyle = shade(BC.back, -wet * 0.3, 0.9 * (p.wings[0].fold - 0.6) / 0.4); ctx.beginPath(); ctx.ellipse((s1[0] + s2[0]) / 2, (s1[1] + s2[1]) / 2 + 1, 10, 4.2, p.ba - 0.05, 0, TAU); ctx.fill(); }
+  drawWing(ctx, gN, false, wet, p.wings[0].fold);
+  // scapulars: the mantle feathers drape over the top of the folded wing, fading out
+  if (p.wings[0].fold > 0.6) {
+    const s1 = R(10, -13), s2 = R(-6, -12), mx = (s1[0] + s2[0]) / 2, my = (s1[1] + s2[1]) / 2 + 1, a = (p.wings[0].fold - 0.6) / 0.4;
+    ctx.save(); ctx.translate(mx, my); ctx.rotate(p.ba - 0.05); ctx.scale(1, 0.42);
+    const sg = ctx.createRadialGradient(0, -3, 1, 0, 0, 12); sg.addColorStop(0, shade(BC.back, 0.04 - wet * 0.3, 0.85 * a)); sg.addColorStop(0.6, shade(BC.back, -wet * 0.3, 0.55 * a)); sg.addColorStop(1, shade(BC.back, -wet * 0.3, 0));
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(0, 0, 12, 0, TAU); ctx.fill(); ctx.restore();
+  }
   // neck & head
   drawHead(ctx, p, R, k, wet);
   ctx.restore();
@@ -269,7 +310,12 @@ function drawHead(ctx, p, R, k, wet) {
   const px = ex + p.look[0] * 0.7 * sign(sx), py = ey + p.look[1] * 0.6;
   ctx.fillStyle = '#020203'; ctx.beginPath(); ctx.arc(clamp(px, ex - 0.9, ex + 0.9), py, 1.0 + p.pupil * 0.75, 0, TAU); ctx.fill();
   if (p.nict > 0.02) { ctx.fillStyle = 'rgba(200,212,225,0.85)'; ctx.fillRect(ex + er - p.nict * er * 2.2, ey - er, er * 2.2, er * 2); }
-  if (blink > 0.01) { ctx.fillStyle = '#26345c'; ctx.fillRect(ex - er - 1, ey - er - 1, er * 2 + 2, (er * 2 + 2) * blink * 0.62); ctx.fillRect(ex - er - 1, ey + er + 1 - (er * 2 + 2) * blink * 0.4, er * 2 + 2, (er * 2 + 2) * blink * 0.4); }
+  if (blink > 0.01) { // curved lids: the upper one does most of the closing
+    const h = er * 2 + 2, yu = ey - er - 1 + h * blink * 0.62, yl = ey + er + 1 - h * blink * 0.4, x0 = ex - er - 1, x1 = ex + er + 1;
+    ctx.fillStyle = '#2a3a66'; ctx.beginPath(); ctx.moveTo(x0, ey - er - 1); ctx.lineTo(x1, ey - er - 1); ctx.lineTo(x1, yu - 0.5); ctx.quadraticCurveTo(ex, yu + 1.3, x0, yu - 0.5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#34477a'; ctx.beginPath(); ctx.moveTo(x0, ey + er + 1); ctx.lineTo(x1, ey + er + 1); ctx.lineTo(x1, yl + 0.4); ctx.quadraticCurveTo(ex, yl - 1, x0, yl + 0.4); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(160,185,225,0.6)'; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(x1, yu - 0.5); ctx.quadraticCurveTo(ex, yu + 1.3, x0, yu - 0.5); ctx.stroke();
+  }
   ctx.restore();
   // far eye (when glancing toward viewer)
   if (yaw > 0.25) { const a = smoothstep(0.25, 0.55, yaw); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(150,175,215,0.9)'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.9, 0, TAU); ctx.fill(); ctx.fillStyle = '#140c08'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.45, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }

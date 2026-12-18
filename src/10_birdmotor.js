@@ -218,14 +218,17 @@ class Bird {
     p.wings[0] = { flap: fn + qv, fold: clamp(s.foldN.y), sweep: s.sweep.y, droop: s.droop.y, out: s.out.y + Math.abs(qv) * 2, spread: T.spreadN === undefined ? 1 : T.spreadN };
     p.wings[1] = { flap: ff - qv, fold: clamp(s.foldF.y), sweep: s.sweep.y, droop: s.droop.y, out: s.out.y, spread: 1 };
     p.wet = this.wet;
+    this.sleekS = damp(this.sleekS || 0, this.mode === 'fly' ? 1 : 0, 6, 0.016); p.sleek = this.sleekS;
+    // in flight the body rises a little on each downstroke and sinks on the upstroke; the head stays steadier
+    this.bobS = damp(this.bobS || 0, this.mode === 'fly' ? (this.flapBob || 0) : 0, 30, 0.016); p.cy += this.bobS; p.head.y -= this.bobS / BS * 0.65;
     for (let i = 0; i < 2; i++) {
       const L = p.legs[i], f = this.feet[i];
       L.hip = rot(HIP_B[i][0], HIP_B[i][1], p.ba);
       const fl = this.W2L(f.x, f.y); L.foot = [fl[0] + (i ? 0.5 : -0.5), fl[1]];
       const tk = this.mode === 'fly' ? (this.legTuck ?? 1) : 0;
-      if (tk > 0) { const hp = rot(HIP_B[i][0] - 13, HIP_B[i][1] + 5, p.ba); L.foot = [lerp(L.foot[0], hp[0], tk), lerp(L.foot[1], hp[1], tk)]; }
+      if (tk > 0) { const hp = rot(HIP_B[i][0] - 10, HIP_B[i][1] + 0.5, p.ba); /* tucked up into the belly feathers */ L.foot = [lerp(L.foot[0], hp[0], tk), lerp(L.foot[1], hp[1], tk)]; }
       L.curl = this.mode === 'fly' ? lerp(0.5, 1.1, this.legTuck ?? 1) : (this.surf && this.surf.kind === 'branch') || (this.surf && this.surf.kind === 'hand') ? T.curl : 0.12 + f.lift * 0.5;
-      L.perchR = this.surf ? this.surf.r || 4 : 4; L.lift = f.lift;
+      L.perchR = this.surf ? this.surf.r || 4 : 4; L.lift = f.lift; L.tuck = tk;
     }
   }
 }
@@ -354,9 +357,10 @@ class Fly {
       const descending = b.vy > 60 && u > 0.35 && u < 0.75;
       this.glide = damp(this.glide || 0, descending ? 1 : 0, 3, dt);
       const rate = lerp(8.5, 11, land) * (1 + clamp(climb, 0, 1) * 0.2), amp = lerp(1, 0.6, land);
-      if (this.glide > 0.6 && !land) { T.flapN = 0.12 + Math.sin(this.t * 3) * 0.05; T.foldN = 0.05; }
+      if (this.glide > 0.6 && !land) { T.flapN = 0.12 + Math.sin(this.t * 3) * 0.05; T.foldN = 0.05; b.flapBob = 0; }
       else {
-        const prevPh = b.flapPh; b.flapPh += dt * rate; const ph = b.flapPh % 1;
+        const prevPh = b.flapPh; b.flapPh += dt * rate; const ph0 = b.flapPh % 1, ph = ph0 < 0.42 ? ph0 / 0.42 * 0.5 : 0.5 + (ph0 - 0.42) / 0.58 * 0.5; // quick downstroke, slower recovery
+        b.flapBob = -Math.sin(ph * TAU) * 1.8 * amp;
         if (Math.floor(b.flapPh) !== Math.floor(prevPh)) Snd.flap(b.cx, b.cy, 0.5 + land * 0.3);
         T.flapN = 0.3 + Math.cos(ph * TAU) * 1.0 * amp; T.foldN = ph > 0.5 ? 0.15 + Math.sin((ph - 0.5) * TAU) * 0.35 : 0.05;
       }
@@ -381,7 +385,7 @@ class Fly {
     b.flyGaze = this.ph === 'fly' ? b.flyGaze : null;
     if (this.ph === 'hover') { // used for mid-air catches
       b.legTuck = 0.35;
-      T.flapN = 0.3 + Math.cos(this.t * 12 * TAU) * 0.9; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.ba = -0.5; b.cy += Math.sin(this.t * 6) * 0.3;
+      T.flapN = 0.3 + Math.cos(this.t * 12 * TAU) * 0.9; b.flapBob = -Math.sin(this.t * 12 * TAU) * 1.2; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.ba = -0.5; b.cy += Math.sin(this.t * 6) * 0.3;
       if (Math.floor(this.t * 12) !== Math.floor((this.t - dt) * 12)) Snd.flap(b.cx, b.cy, 0.5);
       return this.t > (this.o.hoverT || 0.6);
     }
@@ -398,7 +402,7 @@ class Hover { // keeps a bird aloft between planned actions
   constructor() { this.t = 0; }
   update(b, dt, T) {
     this.t += dt; b.mode = 'fly';
-    T.flapN = 0.3 + Math.cos(this.t * 11 * TAU) * 0.9; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.ba = -0.45; T.tailSp = 0.6; T.neck = 0.4; b.legTuck = 0.3;
+    T.flapN = 0.3 + Math.cos(this.t * 11 * TAU) * 0.9; b.flapBob = -Math.sin(this.t * 11 * TAU) * 1.2; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.ba = -0.45; T.tailSp = 0.6; T.neck = 0.4; b.legTuck = 0.3;
     b.cy += Math.sin(this.t * 5) * 0.25; b.x = b.cx; b.y = b.cy + 22 * BS;
     if (Math.floor(this.t * 11) !== Math.floor((this.t - dt) * 11)) Snd.flap(b.cx, b.cy, 0.45);
     if (this.t > 2.5) b.action = new Flutter(b);
@@ -410,7 +414,7 @@ class Flutter { // short recovery flight to the nearest support below
   update(b, dt, T) {
     this.t += dt; b.mode = 'fly'; this.vy += 500 * dt; this.vy = Math.min(this.vy, 160);
     b.cx += this.vx * dt; b.cy += this.vy * dt; b.x = b.cx; b.y = b.cy + 22 * BS;
-    T.flapN = 0.3 + Math.cos(this.t * 13 * TAU) * 1; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.tailSp = 0.6;
+    T.flapN = 0.3 + Math.cos(this.t * 13 * TAU) * 1; b.flapBob = -Math.sin(this.t * 13 * TAU) * 1.4; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.tailSp = 0.6;
     if (Math.floor(this.t * 13) !== Math.floor((this.t - dt) * 13)) Snd.flap(b.cx, b.cy, 0.6);
     const s = supportBelow(b.x, b.y - 4);
     if (b.y >= s.y && !(s.s === GROUND && waterDepth(b.x) > 14)) { b.surf = s.s; b.y = s.y; b.mode = 'stand'; b.surfOff = 0; for (const [i, f] of b.feet.entries()) { f.x = b.x + (i ? 2.6 : -2.6); f.y = s.y; f.lift = 0; } Snd.land(b.x, s.y, s.s.mat || 'grass', 0.6); return true; }
