@@ -60,9 +60,9 @@ function drawSky(ctx) {
     const x = skyX(sp.x), y = hy - Math.sin(clamp(sp.u) * PI) * hy * 0.85 + 20;
     W.sunScreen = [x, y];
     const k = 1 - W.rain * 0.8;
-    const g2 = ctx.createRadialGradient(x, y, 0, x, y, v.sh * 0.6);
+    const GR = v.sh * 0.55, g2 = ctx.createRadialGradient(x, y, 0, x, y, GR);
     g2.addColorStop(0, `rgba(255,236,190,${0.45 * k})`); g2.addColorStop(0.12, `rgba(255,214,150,${0.14 * k})`); g2.addColorStop(1, 'rgba(255,200,150,0)');
-    ctx.fillStyle = g2; ctx.fillRect(0, 0, v.sw, v.sh);
+    ctx.fillStyle = g2; ctx.fillRect(Math.max(0, x - GR), Math.max(0, y - GR), Math.min(v.sw, x + GR) - Math.max(0, x - GR), Math.min(v.sh, y + GR) - Math.max(0, y - GR));
     ctx.fillStyle = `rgba(255,250,232,${0.95 * k})`; ctx.beginPath(); ctx.arc(x, y, 15 * Math.min(1.6, v.z), 0, TAU); ctx.fill();
   } else W.sunScreen = null;
   if (W.night > 0.2) {
@@ -381,7 +381,7 @@ const GAPS = [[480, 520, 22], [575, 445, 16], [700, 470, 26], [820, 430, 18], [9
 function drawShafts(ctx) {
   const k = (1 - W.night) * (1 - W.rain * 0.9) * (W.sunUp ? 1 : 0) * smoothstep(0.05, 0.35, W.sunEl);
   if (k < 0.02 || View.cx - View.hw > 1250 || View.cx + View.hw < 200) return;
-  worldXform(ctx, 1); ctx.save(); ctx.globalCompositeOperation = 'screen';
+  worldXform(ctx, 1); ctx.save();
   // the sun is to the right in the morning and to the left in the evening; lower sun = longer slant
   const slope = clamp(-(W.sunX - 0.5) * 1.6 / Math.max(0.35, W.sunEl), -1.4, 1.4);
   const warm = smoothstep(0.55, 0.2, W.sunEl), col = [255, lerp(240, 214, warm), lerp(205, 160, warm)];
@@ -393,7 +393,7 @@ function drawShafts(ctx) {
     const len = Math.hypot(ex - gx, ey - gy), nx = -(ey - gy) / len, ny = (ex - gx) / len;
     const w0 = w * 0.5, w1 = w * 1.9;
     // three nested layers give the beam soft, feathered sides
-    for (const [m, f] of [[1.35, 0.3], [0.9, 0.35], [0.5, 0.35]]) {
+    for (const [m, f] of [[1.2, 0.45], [0.6, 0.5]]) {
       const aa = a * f, u0 = w0 * m, u1 = w1 * m;
       const g = ctx.createLinearGradient(gx, gy, ex, ey);
       g.addColorStop(0, rgbStr(col, 0)); g.addColorStop(0.12, rgbStr(col, aa)); g.addColorStop(0.55, rgbStr(col, aa * 0.5)); g.addColorStop(1, rgbStr(col, 0));
@@ -412,24 +412,22 @@ let grainPat = null;
 function drawGrain(ctx) {
   if (!grainPat) {
     const n = 256, c = makeCanvas(n, n), g = c.getContext('2d'), im = g.createImageData(n, n), rng = mulberry32(1234);
-    for (let i = 0; i < n * n; i++) { const v = 128 + (rng() + rng() + rng() - 1.5) * 120; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = clamp(v, 0, 255); im.data[i * 4 + 3] = 255; }
+    for (let i = 0; i < n * n; i++) { const v = (rng() + rng() + rng() - 1.5) * 2; const lt = v > 0; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = lt ? 255 : 0; im.data[i * 4 + 3] = Math.min(255, Math.abs(v) * (lt ? 5.5 : 7)); }
     g.putImageData(im, 0, 0); grainPat = ctx.createPattern(c, 'repeat');
   }
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.07;
-  ctx.fillStyle = grainPat; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = grainPat; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore();
 }
 function drawGrade(ctx) {
   const v = View, s = W.sky || skyAt(W.dayT);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   let g = s.grade; if (W.rain > 0.01) g = mixRgb(g, mixRgb(g, [178, 186, 198], 0.8), W.rain);
-  ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = rgbStr(g); ctx.fillRect(0, 0, v.sw, v.sh);
+  if (g[0] + g[1] + g[2] < 757) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = rgbStr(g); ctx.fillRect(0, 0, v.sw, v.sh); }
   ctx.globalCompositeOperation = 'source-over';
   // low warm glow from the sun side at golden hours
-  if (s.glow > 0.05 && W.sunScreen && W.rain < 0.8) {
-    ctx.globalCompositeOperation = 'soft-light';
-    const [x, y] = W.sunScreen; const gr = ctx.createRadialGradient(x, y, 0, x, y, Math.max(v.sw, v.sh) * 1.1);
-    gr.addColorStop(0, `rgba(255,190,120,${0.55 * s.glow * (1 - W.rain)})`); gr.addColorStop(1, 'rgba(255,190,120,0)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, v.sw, v.sh);
-    ctx.globalCompositeOperation = 'source-over';
+  if (s.glow > 0.05 && W.sunScreen && W.rain < 0.8) { // warm low-sun glow (cheap blend, only around the sun)
+    const [x, y] = W.sunScreen, R = Math.max(v.sw, v.sh) * 0.9; const gr = ctx.createRadialGradient(x, y, 0, x, y, R);
+    gr.addColorStop(0, `rgba(255,190,120,${0.22 * s.glow * (1 - W.rain)})`); gr.addColorStop(1, 'rgba(255,190,120,0)');
+    ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = gr; const x0 = Math.max(0, x - R), y0 = Math.max(0, y - R); ctx.fillRect(x0, y0, Math.min(v.sw, x + R) - x0, Math.min(v.sh, y + R) - y0); ctx.globalCompositeOperation = 'source-over';
   }
   const key = v.sw + 'x' + v.sh;
   if (key !== vignetteKey) {

@@ -2,7 +2,7 @@
 const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 300, frame: 0 };
 const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2];
 function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
-let tileBudget = 0;
+let tileBudget = 0, tilePending = false;
 class TileLayer {
   constructor(o) {
     this.p = o.p; this.py = o.py === undefined ? o.p : o.py; this.drawFn = o.draw; this.resMul = o.resMul || 1; this.maxRes = o.maxRes || 2; this.T = o.T || 400;
@@ -37,7 +37,7 @@ class TileLayer {
       if (!e) {
         let fb = null;
         if (tileBudget <= 0) { for (const r of RES_STEPS) { const f = this.cache.get(this.key(tx, ty, r)); if (f && (!fb || Math.abs(r - res) < Math.abs(fb.r - res))) fb = f; } }
-        if (fb) e = fb; else { tileBudget--; e = { c: this.render(tx, ty, res), r: res, last: 0 }; this.cache.set(k, e); this.evict(); }
+        if (fb) { e = fb; tilePending = true; } else { tileBudget--; e = { c: this.render(tx, ty, res), r: res, last: 0 }; this.cache.set(k, e); this.evict(); }
       }
       e.last = v.frame;
       const X0 = Math.round((ox + tx * T * z) * d), X1 = Math.round((ox + (tx + 1) * T * z) * d);

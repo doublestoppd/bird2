@@ -188,35 +188,55 @@ const Hint = {
 const Q = { dprCap: 2, ft: 16, lowT: 0 };
 function adaptQuality(dt) {
   Q.ft = lerp(Q.ft, dt * 1000, 0.05);
-  if (Q.ft > 34 && Q.dprCap > 1) { Q.lowT += dt; if (Q.lowT > 3) { Q.dprCap = Math.max(1, Q.dprCap - 0.5); Q.lowT = 0; resize(); } } else Q.lowT = 0;
+  const steps = [2, 1.75, 1.5, 1.25, 1], i = steps.indexOf(Q.dprCap);
+  if (Q.ft > 30 && i < steps.length - 1) { Q.lowT += dt; if (Q.lowT > 1.5) { Q.dprCap = steps[i + 1]; Q.lowT = 0; Q.hiT = 0; resize(); } }
+  else if (Q.ft < 17 && i > 0 && (window.devicePixelRatio || 1) > Q.dprCap) { Q.hiT = (Q.hiT || 0) + dt; if (Q.hiT > 8) { Q.dprCap = steps[i - 1]; Q.hiT = 0; resize(); } }
+  else { Q.lowT = Math.max(0, Q.lowT - dt); }
 }
 // ---------- render ----------
+// everything that only depends on the camera (far layers, haze bands, near shrubs and the static scenery
+// of the main plane) is rendered into one cached image, refreshed when the camera moves, every 1.2 s for
+// the slow changes of light, or when sharper tiles have finished loading
+const BGC = { c: null, g: null, key: '', t: -9, pending: false };
+function drawStatic(ctx) {
+  const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
+  if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
+  const key = v.cx.toFixed(2) + ',' + v.cy.toFixed(2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h;
+  if (key !== BGC.key || BGC.pending || W.t - BGC.t > 1.2 || (window.__skip && window.__skip.nocache)) {
+    const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
+    drawFar(g); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g);
+    BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(BGC.c, 0, 0);
+}
 // far layers go through a half-resolution buffer so they can take on the sky's colour at dusk and night
 let farC = null, farG = null;
 function drawFar(ctx) {
   const v = View, k = 0.5, w = Math.ceil(v.sw * v.dpr * k), h = Math.ceil(v.sh * v.dpr * k);
   if (!farC || farC.width !== w || farC.height !== h) { farC = makeCanvas(w, h); farG = farC.getContext('2d'); }
-  const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h);
+  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * v.z + v.sh / 2) * v.dpr * k); // highest mountain
+  if (top >= h) return;
+  const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, top, w, h - top);
   BG.hills.draw(g, k); BG.ridge.draw(g, k);
   const s = W.sky || skyAt(W.dayT); const t = clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3);
-  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.85); g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.85); g.fillRect(0, top, w, h - top);
   g.globalCompositeOperation = 'source-over';
   const dpr = v.dpr; v.dpr = dpr * k; fogBand(g, 0.15, 0.35); v.dpr = dpr;
   BG.forest.draw(g, k);
-  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.55); g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
+  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.55); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over';
   v.dpr = dpr * k; fogBand(g, 0.3, 0.28); v.dpr = dpr;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(farC, 0, 0, w, h, 0, 0, v.sw * v.dpr, v.sh * v.dpr);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); const sc = (v.sh * v.dpr) / h; ctx.drawImage(farC, 0, top, w, h - top, 0, top * sc, v.sw * v.dpr, (h - top) * sc);
 }
 function render() {
-  const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
+  const SK = window.__skip || {};
+  const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
   View.frame++; tileBudget = View.frame < 3 ? 999 : 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawSky(ctx);
   M('sky');
-  Ambient.drawSky(ctx); drawFar(ctx);
-  BG.mid.draw(ctx); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12);
+  Ambient.drawSky(ctx);
+  drawStatic(ctx);
   M('bg');
-  MAIN.draw(ctx);
   M('main');
   worldXform(ctx, 1);
   drawGrass(ctx, GRASS.back, false);
@@ -245,21 +265,21 @@ function render() {
   if (bird.inWater || (bird.grounded && bird.surf === GROUND && isWater(bird.x))) { ctx.save(); ctx.beginPath(); ctx.rect(bird.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
   drawGrass(ctx, GRASS.front, true);
   M('grassf');
-  drawFoliageSprites(ctx);
+  if (!SK.fol) drawFoliageSprites(ctx);
   M('fol');
   Hand.draw(ctx); if (Hand.holding) drawObj(ctx, Hand.holding);
   M('hand');
-  Parts.draw(ctx, false); Ambient.draw(ctx);
-  drawShafts(ctx);
+  if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
+  if (!SK.shafts) drawShafts(ctx);
   M('parts');
   drawMist(ctx);
   M('mist');
-  drawForeground(ctx);
+  if (!SK.fg) drawForeground(ctx);
   M('fg');
   Rain.draw(ctx);
   M('rain');
   M('shafts');
-  drawGrade(ctx);
+  if (!SK.grade) drawGrade(ctx);
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   Indicator.draw(ctx);
