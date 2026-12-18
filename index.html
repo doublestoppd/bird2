@@ -4974,6 +4974,9 @@ function updateCam(dt) {
   Snd.cam.x = View.cx; Snd.cam.y = View.cy; Snd.cam.hw = View.hw;
 }
 function glideTo(x, y) { Cam.glide = { x0: View.cx, y0: View.cy, x, y: clamp(y, 160 + View.hh, 1340 - View.hh), t: 0, dur: clamp(Math.abs(x - View.cx) / 900, 0.6, 1.8) }; }
+// ---------- switches ----------
+// Temporarily switched off: the opening screen and the player's hand. Add ?intro or ?hand to the URL to bring either back.
+const SHOW_INTRO = SEARCH.has('intro'), HAND_ON = SEARCH.has('hand');
 // ---------- input ----------
 const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
 function onDown(e) {
@@ -4989,7 +4992,7 @@ function onDown(e) {
   // indicator tap?
   if (Indicator.hit(sx, sy)) { Input.mode = 'ind'; return; }
   const [hsx, hsy] = toScreen(Hand.x, Hand.y); const [wsx, wsy] = toScreen(Hand.wr[0], Hand.wr[1]);
-  const nearHand = Hand.present && Hand.vis > 0.6 && (dist(sx, sy, hsx, hsy) < 46 || dist(sx, sy, (hsx + wsx) / 2, (hsy + wsy) / 2) < 40);
+  const nearHand = HAND_ON && Hand.present && Hand.vis > 0.6 && (dist(sx, sy, hsx, hsy) < 46 || dist(sx, sy, (hsx + wsx) / 2, (hsy + wsy) / 2) < 40);
   if (nearHand) { Input.mode = 'handPending'; const [wx, wy] = toWorld(sx, sy); Input.handOff = [Hand.x - wx, Hand.y - wy]; }
   else Input.mode = 'pending';
   Cam.vx = Cam.vy = 0;
@@ -5026,13 +5029,14 @@ function onUp(e) {
   Input.mode = null; Input.panning = false;
 }
 function inputUpdate() {
-  if (Input.mode === 'pending' && performance.now() - Input.downT > 320) {
+  if (HAND_ON && Input.mode === 'pending' && performance.now() - Input.downT > 320) {
     const [wx, wy] = toWorld(Input.lastS[0], Input.lastS[1]); Input.mode = 'summon'; Input.lastT = W.t;
     Hand.reachTo(wx, wy, () => { if (Input.mode === 'summon') { Input.mode = 'hand'; Input.handOff = [0, 0]; Hand.startDrag(); Hand.tx = Hand.x; Hand.ty = Hand.y; } });
   }
   if (Input.mode === 'summon' && Hand.reach) { const [wx, wy] = toWorld(Input.lastS[0], Input.lastS[1]); Hand.reach.x = wx; Hand.reach.y = wy; Hand.input(); }
 }
 function tapWorld(sx, sy) {
+  if (!HAND_ON) return;
   const [wx, wy] = toWorld(sx, sy);
   // tapping on an object: reach for it and pick it up
   let best = null, bd = 26 / Math.max(0.6, View.z) + 8;
@@ -5248,7 +5252,8 @@ function boot() {
     if (SEARCH.has('auto')) { }
   };
   intro.addEventListener('pointerdown', go);
-  if (SEARCH.has('auto')) go();
+  if (!SHOW_INTRO) { intro.style.display = 'none'; go(); } // sound starts at the first touch (browsers require a gesture)
+  else if (SEARCH.has('auto')) go();
   canvas.addEventListener('pointerdown', onDown, { passive: false });
   canvas.addEventListener('pointermove', onMove, { passive: false });
   canvas.addEventListener('pointerup', onUp, { passive: false });

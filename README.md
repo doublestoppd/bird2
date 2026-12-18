@@ -7,6 +7,8 @@ There's no score, no meters and no goal. You watch it, reach in with your hand, 
 
 ## Controls
 
+> **Currently switched off:** the opening screen and the hand. Add `?intro` and/or `?hand` to the URL to turn them back on (for example `index.html?hand`). Without the hand you can look around and zoom; the hand controls below apply only with `?hand`.
+
 | | |
 |---|---|
 | drag the world | look around |
@@ -31,4 +33,4 @@ Hold your hand still and it extends a finger. A bird that trusts you may land on
 ## Development
 
 Sources live in `src/` and `./build.sh` concatenates them into `index.html`.
-Useful URL flags: `?debug` (shows the mind's state), `?fast=4` (time-lapse), `?noon`, `?dusk`, `?night`, `?rain`, `?trust=0.8`, `?reset`.
+Useful URL flags: `?intro` and `?hand` (re-enable the opening screen and the hand), `?debug` (shows the mind's state), `?fast=4` (time-lapse), `?noon`, `?dusk`, `?night`, `?rain`, `?trust=0.8`, `?reset`.
