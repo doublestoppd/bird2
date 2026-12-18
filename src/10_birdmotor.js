@@ -72,6 +72,7 @@ class Bird {
     this.computeFeet(dt, T);
     this.updateHeld();
     this.buildPose(T);
+    if (this.mode === 'fly' && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || this.y > W.waterY + 14 || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
     this.wet = Math.max(0, this.wet - dt * (0.012 + (W.sunUp ? 0.01 : 0)) * (this.inWater ? 0 : 1));
   }
   baseTargets() {
@@ -91,6 +92,11 @@ class Bird {
     // small weight shifts
     this.mode = this.surf ? 'stand' : 'fly';
     if (!this.surf) return;
+  }
+  rescue() { // lift a bird that has somehow ended up below the ground, deep in the pond, or outside the world
+    if (!isFinite(this.cx) || !isFinite(this.cy)) { this.cx = W.w / 2; this.cy = 900; }
+    this.cx = clamp(this.cx, 30, W.w - 30); this.cy = Math.min(this.cy, Math.min(groundAt(this.cx), W.waterY) - 34 * BS);
+    this.x = this.cx; this.y = this.cy + 22 * BS; this.surf = null; if (!(this.action instanceof Flutter)) this.action = new Flutter(this);
   }
   fallOff() { // surface vanished from under us (e.g. hand moved away)
     this.mode = 'fly'; this.action = new Flutter(this); this.surf = null;
@@ -405,7 +411,7 @@ class Hover { // keeps a bird aloft between planned actions
   update(b, dt, T) {
     this.t += dt; b.mode = 'fly';
     T.flapN = 0.3 + Math.cos(this.t * 11 * TAU) * 0.9; b.flapBob = -Math.sin(this.t * 11 * TAU) * 1.2; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.ba = -0.45; T.tailSp = 0.6; T.neck = 0.4; b.legTuck = 0.3;
-    b.cy += Math.sin(this.t * 5) * 0.25; b.x = b.cx; b.y = b.cy + 22 * BS;
+    b.cy += Math.sin(this.t * 5) * 0.25; if (isWater(b.cx) && b.cy + 22 * BS > W.waterY - 10) b.cy -= 70 * dt; b.x = b.cx; b.y = b.cy + 22 * BS;
     if (Math.floor(this.t * 11) !== Math.floor((this.t - dt) * 11)) Snd.flap(b.cx, b.cy, 0.45);
     if (this.t > 2.5) b.action = new Flutter(b);
     return false;
@@ -415,6 +421,12 @@ class Flutter { // short recovery flight to the nearest support below
   constructor(b) { this.t = 0; this.vy = -60; this.vx = b.F * 30; }
   update(b, dt, T) {
     this.t += dt; b.mode = 'fly'; this.vy += 500 * dt; this.vy = Math.min(this.vy, 160);
+    // over the pond there is nothing to land on: head for the nearer bank and keep clear of the water
+    if (b.x > W.wx0 - 6 && b.x < W.wx1 + 6) {
+      const shore = b.x - W.wx0 < W.wx1 - b.x ? W.wx0 - 34 : W.wx1 + 34, dir = sign(shore - b.x);
+      this.vx = damp(this.vx, dir * 120, 4, dt); if (dir !== b.F && b.turnT >= 1) b.turn(dir);
+      if (b.y > W.waterY - 10) this.vy = Math.min(this.vy, -60);
+    }
     b.cx += this.vx * dt; b.cy += this.vy * dt; b.x = b.cx; b.y = b.cy + 22 * BS;
     T.flapN = 0.3 + Math.cos(this.t * 13 * TAU) * 1; b.flapBob = -Math.sin(this.t * 13 * TAU) * 1.4; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.tailSp = 0.6;
     if (Math.floor(this.t * 13) !== Math.floor((this.t - dt) * 13)) Snd.flap(b.cx, b.cy, 0.6);

@@ -384,6 +384,7 @@ BEH({ name: 'crackNut', lock: 6, score: m => {
     if (knowsAnvil || sk.nut > 0.25) { tx = (m.mem.anvil ? m.mem.anvil.x : SCN.anvil.x) + rnd(-12, 12); H = (m.mem.anvil ? m.mem.anvil.h : 130) + rnd(0, 40) + attempt * 25; }
     else if (chance(0.5)) { tx = b.x + rnd(-80, 80); H = rnd(60, 220); }
     else { const hard = pick([SURFMAP.anvil, SURFMAP.fall, SURFMAP.wall, SURFMAP.step]); tx = lerp(hard.x0, hard.x1, rnd(0.3, 0.7)); H = rnd(70, 200); }
+    if (tx > W.wx0 - 24 && tx < W.wx1 + 24) tx = tx - W.wx0 < W.wx1 - tx ? W.wx0 - rnd(30, 70) : W.wx1 + rnd(30, 70); // not over the pond: the nut would only sink
     const sup = supportBelow(tx, 600); const ty = sup.y - H;
     const fly = new Fly(b, tx - b.F * 0, null, { ty: ty + 24, hoverT: 0.55, air: !b.grounded }); yield* m.freeAction(); b.action = fly;
     while (!fly.done && fly.ph !== 'hover') yield;
