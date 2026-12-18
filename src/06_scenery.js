@@ -123,9 +123,18 @@ function ridgeLine(g, r, base, f, c0, c1) { // f(x) -> height above base
   g.lineTo(r.x1 + 8, 1800); g.closePath();
   const gr = g.createLinearGradient(0, base - 140, 0, base + 60); gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.fill();
 }
-function groundBand(g, r, base, top, bot, wob = 2) {
-  g.beginPath(); g.moveTo(r.x0 - 8, 1800); for (let x = r.x0 - 8; x <= r.x1 + 8; x += 8) g.lineTo(x, base + vnoise(x * 0.02 + base) * wob); g.lineTo(r.x1 + 8, 1800); g.closePath();
-  const gr = g.createLinearGradient(0, base, 0, base + 160); gr.addColorStop(0, top); gr.addColorStop(1, bot); g.fillStyle = gr; g.fill();
+// rolling terrain for each background band: [height, frequency, seed]; farther bands are gentler
+const HILLP = { f: [15, 0.0075, 3], m: [32, 0.0042, 7], n: [19, 0.0062, 11] };
+function hillY(k, x) { const h = HILLP[k]; return Math.max(0, h[0] * (0.45 + 0.75 * fbm(x * h[1] + h[2], 3))); }
+function groundBand(g, r, base, top, bot, wob = 2, hf = null, rim = null) {
+  const yAt = x => base - (hf ? hf(x) : 0) + vnoise(x * 0.02 + base) * wob;
+  g.beginPath(); g.moveTo(r.x0 - 8, 1800); for (let x = r.x0 - 8; x <= r.x1 + 8; x += 6) g.lineTo(x, yAt(x)); g.lineTo(r.x1 + 8, 1800); g.closePath();
+  const gr = g.createLinearGradient(0, base - 25, 0, base + 160); gr.addColorStop(0, top); gr.addColorStop(1, bot); g.fillStyle = gr; g.fill();
+  if (rim) { // light catching the crests of the rises
+    g.strokeStyle = rim; g.lineWidth = 1.6;
+    for (let x = r.x0 - 8; x <= r.x1 + 8; x += 6) { const sl = (yAt(x + 3) - yAt(x - 3)) / 6; if (sl < 0.03 && sl > -0.25) { g.globalAlpha = clamp(0.25 + (0.03 - sl) * 2.2, 0, 0.6); g.beginPath(); g.moveTo(x - 3, yAt(x - 3) + 0.6); g.lineTo(x + 3, yAt(x + 3) + 0.6); g.stroke(); } }
+    g.globalAlpha = 1;
+  }
 }
 const BG = {};
 { const p = 0.06, B = baseY(p);
@@ -212,19 +221,19 @@ function conifer(g, x, base, h, w, rng, dk, lit) {
       const C = { dk: hz(row ? '#2c4636' : '#34503f', k), mid: hz(row ? '#3e5e43' : '#45634a', k), lit: hz(row ? '#5e7c52' : '#64805a', k + 0.03), sun: hz('#86a064', k + 0.06) };
       // forest interior behind the crowns
       g.fillStyle = C.dk; g.beginPath(); g.moveTo(r.x0 - 40, 1800);
-      for (let x = r.x0 - 40; x <= r.x1 + 40; x += 6) g.lineTo(x, by - 22 - (0.5 + 0.5 * vnoise(x * 0.006 + 5)) * 20); g.lineTo(r.x1 + 40, 1800); g.fill();
+      for (let x = r.x0 - 40; x <= r.x1 + 40; x += 6) g.lineTo(x, by - hillY('f', x) - 22 - (0.5 + 0.5 * vnoise(x * 0.006 + 5)) * 20); g.lineTo(r.x1 + 40, 1800); g.fill();
       for (const t of FOREST) {
         if (t.row !== row || t.x < r.x0 - 40 || t.x > r.x1 + 40) continue; const rng = mulberry32(t.s);
-        if (t.con) conifer(g, t.x, by, t.h, t.r * 0.55, rng, C.dk, C.lit);
-        else crownLumps(g, t.x, by - t.h + t.r * 0.9, t.r * 1.1, t.r, rng, C, { lump: 3 + t.r * 0.12 });
+        const ty = by - hillY('f', t.x);
+        if (t.con) conifer(g, t.x, ty, t.h, t.r * 0.55, rng, C.dk, C.lit);
+        else crownLumps(g, t.x, ty - t.h + t.r * 0.9, t.r * 1.1, t.r, rng, C, { lump: 3 + t.r * 0.12 });
       }
       // faint trunks where the canopy meets the meadow
       const rng = mulberry32((r.x0 | 0) * 3 + row); g.strokeStyle = hz('#2a2a22', k); g.lineWidth = 1; g.globalAlpha = 0.5;
-      for (let x = r.x0; x < r.x1; x += 4 + rng() * 10) { g.beginPath(); g.moveTo(x, by + 2); g.lineTo(x + (rng() - 0.5), by - 8 - rng() * 8); g.stroke(); }
+      for (let x = r.x0; x < r.x1; x += 4 + rng() * 10) { const hy = by - hillY('f', x); g.beginPath(); g.moveTo(x, hy + 2); g.lineTo(x + (rng() - 0.5), hy - 8 - rng() * 8); g.stroke(); }
       g.globalAlpha = 1;
     }
-    groundBand(g, r, B + 6, hz('#6f874c', 0.34), hz('#5f7845', 0.3), 1);
-    const sh = g.createLinearGradient(0, B + 4, 0, B + 14); sh.addColorStop(0, hz('#2c4034', 0.35)); sh.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sh; g.fillRect(r.x0, B + 4, r.x1 - r.x0, 12);
+    groundBand(g, r, B + 6, hz('#6f874c', 0.34), hz('#5f7845', 0.3), 1, x => hillY('f', x) * 0.85, hz('#9db07a', 0.34));
   } });
 }
 const MIDT = [];
@@ -237,12 +246,12 @@ const MIDT = [];
 }
 { const p = 0.55, B = baseY(p);
   BG.mid = new TileLayer({ p, resMul: 0.8, maxRes: 1.5, T: 512, bounds: [-1000, B - 280, 3200, 1800], draw(g, r) {
-    groundBand(g, r, B + 2, hz('#7a9150', 0.16), hz('#5e7a3a', 0.1), 1.5);
+    groundBand(g, r, B + 2, hz('#7a9150', 0.16), hz('#5e7a3a', 0.1), 1.5, x => hillY('m', x), hz('#a4b878', 0.16));
     const rng0 = mulberry32(((r.x0 / 64) | 0) + 77); g.fillStyle = hz('#e8e2c8', 0.2);
-    for (let i = 0; i < (r.x1 - r.x0) / 18; i++) g.fillRect(r.x0 + rng0() * (r.x1 - r.x0), B + 4 + rng0() * 40, 1.2, 1.2);
+    for (let i = 0; i < (r.x1 - r.x0) / 18; i++) { const fx = r.x0 + rng0() * (r.x1 - r.x0); g.fillRect(fx, B + 4 + rng0() * 40 - hillY('m', fx), 1.2, 1.2); }
     for (const t of MIDT) {
       if (t.x < r.x0 - 160 || t.x > r.x1 + 160) continue; const rng = mulberry32(t.s);
-      const k = t.back ? 0.22 : 0.12, BB = B - (t.back ? 5 : 0);
+      const k = t.back ? 0.22 : 0.12, BB = B - (t.back ? 5 : 0) - hillY('m', t.x) + 2;
       const C = { dk: hz('#273f28', k), mid: hz('#3a5930', k), lit: hz('#527236', k), sun: hz('#728b44', k + 0.04) };
       // contact shadow
       g.fillStyle = 'rgba(30,45,20,0.25)'; g.beginPath(); g.ellipse(t.x + 6, BB + 2, t.r * 0.9, 4, 0, 0, TAU); g.fill();
@@ -264,16 +273,16 @@ const NEART = [];
 { const rng = mulberry32(91), p = 0.8; for (let x = -900; x < 3800 * p + 900; x += 22 + rng() * 60) { const k = rng(); NEART.push({ x, kind: k < 0.62 ? 'shrub' : 'grass', r: 16 + rng() * 22, s: (rng() * 1e6) | 0 }); } }
 { const p = 0.8, B = baseY(p);
   BG.near = new TileLayer({ p, resMul: 0.9, maxRes: 1.75, T: 512, bounds: [-900, B - 160, 3900, 1800], draw(g, r) {
-    groundBand(g, r, B + 2, hz('#78924a', 0.06), hz('#5b7637', 0.03), 2);
+    groundBand(g, r, B + 2, hz('#78924a', 0.06), hz('#5b7637', 0.03), 2, x => hillY('n', x), hz('#a3b76e', 0.06));
     const C = { dk: hz('#243c21', 0.05), mid: hz('#34532a', 0.05), lit: hz('#4c6f2f', 0.06) };
     for (const t of NEART) {
-      if (t.x < r.x0 - 120 || t.x > r.x1 + 120) continue; const rng = mulberry32(t.s);
+      if (t.x < r.x0 - 120 || t.x > r.x1 + 120) continue; const rng = mulberry32(t.s); const B = baseY(0.8) - hillY('n', t.x) + 2;
       if (t.kind === 'shrub') { g.fillStyle = 'rgba(25,40,18,0.25)'; g.beginPath(); g.ellipse(t.x + 4, B + 3, t.r * 1.2, 3, 0, 0, TAU); g.fill(); crownLumps(g, 0, 0, 0, 0, rng, C, { parts: [[t.x, B - t.r * 0.5, t.r * 0.8, t.r * 0.55], [t.x + t.r * 0.7, B - t.r * 0.3, t.r * 0.6, t.r * 0.38], [t.x - t.r * 0.7, B - t.r * 0.28, t.r * 0.55, t.r * 0.35]], lump: 5 + t.r * 0.06, fleck: 4, flatBase: true }); }
       else { g.strokeStyle = hz('#5d7833', 0.06); g.lineWidth = 1.1; for (let i = 0; i < 26; i++) { const x = t.x + (rng() - 0.5) * 30, h = 14 + rng() * 26, a = (rng() - 0.5) * 0.5; g.beginPath(); g.moveTo(x, B + 2); g.quadraticCurveTo(x + Math.sin(a) * h * 0.5, B - h * 0.6, x + Math.sin(a) * h, B - h); g.stroke(); } }
     }
     const rng = mulberry32(((r.x0 / 64) | 0) + 99);
-    for (let i = 0; i < (r.x1 - r.x0) / 4; i++) { const x = r.x0 + rng() * (r.x1 - r.x0), y = B + 3 + rng() * 46, h = 3 + rng() * 5; g.strokeStyle = rng() < 0.5 ? 'rgba(70,95,40,0.5)' : 'rgba(150,160,80,0.35)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rng() - 0.5) * 2, y - h); g.stroke(); }
-    g.fillStyle = 'rgba(240,232,200,0.6)'; for (let i = 0; i < (r.x1 - r.x0) / 40; i++) g.fillRect(r.x0 + rng() * (r.x1 - r.x0), B + 6 + rng() * 40, 1.6, 1.6);
+    for (let i = 0; i < (r.x1 - r.x0) / 4; i++) { const x = r.x0 + rng() * (r.x1 - r.x0), y = B + 3 + rng() * 46 - hillY('n', x), h = 3 + rng() * 5; g.strokeStyle = rng() < 0.5 ? 'rgba(70,95,40,0.5)' : 'rgba(150,160,80,0.35)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rng() - 0.5) * 2, y - h); g.stroke(); }
+    g.fillStyle = 'rgba(240,232,200,0.6)'; for (let i = 0; i < (r.x1 - r.x0) / 40; i++) { const fx = r.x0 + rng() * (r.x1 - r.x0); g.fillRect(fx, B + 6 + rng() * 40 - hillY('n', fx), 1.6, 1.6); }
   } });
 }
 // time-of-day haze that sits on each band of distance, tinted by the sky
