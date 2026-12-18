@@ -1,20 +1,23 @@
 // ---------- the player's hand ----------
+// Seen from the back of the hand: the palm lies in the picture plane, fingers sit side by side,
+// and flexing a finger folds it away from the viewer (it foreshortens) instead of bending sideways.
 const FING = {
-  pinky: { b: [27, 5.2], L: [10, 7.5, 6.5], w: [7.2, 6.4, 5.8], z: 3, a: 0.08 },
-  ring: { b: [29.5, 2.6], L: [12.5, 9, 7.5], w: [8.2, 7.3, 6.5], z: 2, a: 0.03 },
-  middle: { b: [31, -0.4], L: [14, 10, 8], w: [8.6, 7.6, 6.8], z: 1, a: 0 },
-  index: { b: [30, -3.4], L: [13, 9, 7.5], w: [8.4, 7.4, 6.6], z: 0, a: -0.04 },
+  index: { b: [30, -10.5], L: [16.5, 10.5, 8.5], w: [8.0, 7.2, 6.4], a: -0.06, sh: 0 },
+  middle: { b: [31.5, -3.4], L: [18.5, 11.5, 9], w: [8.3, 7.5, 6.6], a: 0, sh: -0.04 },
+  ring: { b: [30.5, 3.6], L: [17, 10.5, 8.5], w: [7.9, 7.1, 6.3], a: 0.05, sh: -0.08 },
+  pinky: { b: [28, 10.2], L: [13, 8.5, 7.5], w: [6.9, 6.2, 5.6], a: 0.13, sh: -0.12 },
 };
+// finger flexion per joint; thumb: [in-plane angle, flex, aim at index tip, aim at middle tip]
 const HPOSE = {
-  relax: { index: [0.22, 0.3, 0.2], middle: [0.36, 0.42, 0.3], ring: [0.48, 0.5, 0.36], pinky: [0.58, 0.55, 0.38], thumb: [0.55, 0.2, 0.15] },
-  perch: { index: [0.0, 0.03, 0.03], middle: [1.6, 1.75, 1.2], ring: [1.65, 1.75, 1.2], pinky: [1.7, 1.75, 1.2], thumb: [0.3, 0.95, 0.7] },
-  pinch: { index: [0.5, 0.55, 0.42], middle: [0.95, 0.9, 0.6], ring: [1.15, 1.0, 0.7], pinky: [1.25, 1.1, 0.7], thumb: [0.25, -0.1, 0.25] },
-  pet: { index: [0.05, 0.12, 0.1], middle: [0.08, 0.14, 0.1], ring: [0.45, 0.5, 0.32], pinky: [0.62, 0.6, 0.4], thumb: [0.7, 0.3, 0.2] },
-  snapA: { index: [0.7, 0.6, 0.4], middle: [0.35, 0.2, 0.1], ring: [1.1, 1.0, 0.7], pinky: [1.2, 1.1, 0.7], thumb: [0.05, -0.15, 0.1] },
-  snapB: { index: [0.7, 0.6, 0.4], middle: [1.55, 1.5, 1.0], ring: [1.1, 1.0, 0.7], pinky: [1.2, 1.1, 0.7], thumb: [-0.1, -0.2, 0.05] },
+  relax: { index: [0.15, 0.22, 0.15], middle: [0.2, 0.25, 0.18], ring: [0.26, 0.3, 0.2], pinky: [0.32, 0.32, 0.22], thumb: [-0.45, 0.3, 0, 0], spread: [0.8] },
+  perch: { index: [0.0, 0.04, 0.04], middle: [1.5, 1.45, 0.9], ring: [1.52, 1.45, 0.9], pinky: [1.55, 1.45, 0.9], thumb: [-0.12, 0.35, 0, 0], spread: [0.55] },
+  pinch: { index: [0.55, 0.6, 0.45], middle: [1.1, 1.1, 0.8], ring: [1.35, 1.3, 0.9], pinky: [1.45, 1.3, 0.9], thumb: [-0.3, 0.2, 1, 0], spread: [0.7] },
+  pet: { index: [0.08, 0.12, 0.1], middle: [0.1, 0.14, 0.1], ring: [0.55, 0.55, 0.4], pinky: [0.75, 0.65, 0.45], thumb: [-0.5, 0.25, 0, 0], spread: [0.8] },
+  snapA: { index: [0.9, 0.9, 0.6], middle: [0.45, 0.4, 0.25], ring: [1.3, 1.25, 0.9], pinky: [1.4, 1.3, 0.9], thumb: [-0.2, 0.2, 0, 1], spread: [0.7] },
+  snapB: { index: [0.9, 0.9, 0.6], middle: [1.55, 1.5, 0.9], ring: [1.3, 1.25, 0.9], pinky: [1.4, 1.3, 0.9], thumb: [-0.35, 0.2, 0, 0], spread: [0.7] },
 };
-const HSC = 1.3;
-const SKIN = { base: '#dfae8e', lit: '#f2cdb2', dk: '#ae7a5e', crease: 'rgba(120,70,50,0.45)', nail: '#f0d3c8' };
+const HSC = 1.12;
+const SKIN = { base: '#e2b293', lit: '#f4d3bd', dk: '#b98266', line: 'rgba(120,72,52,0.55)', nail: '#f1d6cc' };
 const Hand = {
   present: false, vis: 0, x: 1100, y: 1300, tx: 1100, ty: 1300, vx: 0, vy: 0, speed: 0, acc: 0, holding: null, pose: 'relax', cur: null,
   stillT: 0, idleT: 0, lastInput: -99, drag: false, reach: null, surf: null, th: -PI / 2, sy: 1, snapT: -1, flip: 1, petT: 0, touchCD: 0, anchor: [0, 0], wr: [0, 0],
@@ -108,24 +111,31 @@ const Hand = {
   },
   // forward kinematics in hand-local frame, then to world; contact point = index tip (or pinch)
   fk() {
-    const c = this.cur, L = {};
+    const c = this.cur, L = {}, spr = c.spread[0];
     for (const f in FING) {
-      const F = FING[f]; let x = F.b[0], y = F.b[1], a = F.a; const pts = [[x, y]];
-      for (let i = 0; i < 3; i++) { a += c[f][i]; x += Math.cos(a) * F.L[i]; y += Math.sin(a) * F.L[i]; pts.push([x, y]); }
-      L[f] = pts;
+      const F = FING[f]; let x = F.b[0], y = F.b[1], ph = 0; const a = F.a * spr; const pts = [[x, y]], cs = [];
+      for (let i = 0; i < 3; i++) { ph += c[f][i]; const k = Math.cos(ph); cs.push(k); x += Math.cos(a) * F.L[i] * k; y += Math.sin(a) * F.L[i] * k; pts.push([x, y]); }
+      pts.cs = cs; L[f] = pts;
     }
-    { const t = c.thumb; let x = 9, y = 6, a = 0.62 + t[0]; const pts = [[x, y]]; const Ls = [12, 11, 9]; for (let i = 0; i < 3; i++) { if (i) a += t[i] * 0.9 - (i === 1 ? 0.25 : 0); x += Math.cos(a) * Ls[i]; y += Math.sin(a) * Ls[i]; pts.push([x, y]); } L.thumb = pts; }
-    const it = L.index[3], tt = L.thumb[3];
+    { // thumb: lies along the side of the hand; can reach across to meet a fingertip
+      const t = c.thumb, bx = 6, by = -12; const a = t[0], k1 = Math.cos(t[1]), k2 = Math.cos(t[1] * 1.4);
+      const m = [bx + Math.cos(a) * 13 * k1, by + Math.sin(a) * 13 * k1]; let tip = [m[0] + Math.cos(a + 0.3) * 11 * k2, m[1] + Math.sin(a + 0.3) * 11 * k2];
+      const aimI = t[2], aimM = t[3];
+      if (aimI > 0.01 || aimM > 0.01) { const it = L.index[3], mt = L.middle[3]; const tg = [lerp(it[0], mt[0], aimM / (aimI + aimM + 1e-6)) - 1.5, lerp(it[1], mt[1], aimM / (aimI + aimM + 1e-6)) - 3.5]; const k = Math.min(1, aimI + aimM); tip = [lerp(tip[0], tg[0], k), lerp(tip[1], tg[1], k)]; }
+      const mid = [lerp(bx, tip[0], 0.5) - 1, Math.min(lerp(by, tip[1], 0.5), by) - 4];
+      L.thumb = [[bx, by], mid, tip];
+    }
+    const it = L.index[3], tt = L.thumb[2];
     const pk = this.holding || this.pose === 'pinch' ? 1 : 0;
     const cl = pk ? [(it[0] + tt[0]) / 2, (it[1] + tt[1]) / 2] : it;
     this.local = L;
-    // wrist so that contact point lands on (x,y)
     const ca = Math.cos(this.th), sa = Math.sin(this.th), sy = this.sy;
     const K = HSC; const toW = (p) => [(p[0] * ca - p[1] * sy * sa) * K, (p[0] * sa + p[1] * sy * ca) * K];
     const c0 = toW(cl); this.wr = [this.x - c0[0], this.y - c0[1]];
     this.toWorldL = (p) => { const q = toW(p); return [this.wr[0] + q[0], this.wr[1] + q[1]]; };
     this.pinch = this.toWorldL(cl);
-    this.indexTop = [this.toWorldL([L.index[0][0] + 2, L.index[0][1] - 4]), this.toWorldL([L.index[3][0] - 1, L.index[3][1] - 3.6])];
+    const iw = FING.index.w;
+    this.indexTop = [this.toWorldL([L.index[0][0] + 3, L.index[0][1] - iw[0] / 2]), this.toWorldL([L.index[3][0] - 2, L.index[3][1] - iw[2] / 2])];
   },
   contacts(dt) {
     const b = bird; if (!b) return;
@@ -167,59 +177,46 @@ const Hand = {
     ctx.globalAlpha = this.vis; ctx.drawImage(this.oc, 0, 0, size, size, cx - R, cy - R, 2 * R, 2 * R); ctx.globalAlpha = 1;
   },
   drawParts(ctx) {
-    const L = this.local; const W_ = this.toWorldL;
-    const ca = Math.cos(this.th), sa = Math.sin(this.th);
-    // short wrist and knit cuff that fade into nothing: a disembodied hand
-    ctx.save();
-    const wx = this.wr[0], wy = this.wr[1], K = HSC;
-    const ax = -ca, ay = -sa, nx = -sa * this.sy, ny = ca * this.sy;
-    const P = (u, v) => [wx + ax * u * K + nx * v * K, wy + ay * u * K + ny * v * K];
-    const fade = (c0, u0, u1, a0) => { const g = ctx.createLinearGradient(...P(u0, 0), ...P(u1, 0)); g.addColorStop(0, c0); g.addColorStop(1, 'rgba(0,0,0,0)'); return g; };
-    // forearm
-    { const q = [P(-2, -8.5), P(46, -10.5), P(46, 10.5), P(-2, 9)]; ctx.beginPath(); ctx.moveTo(...q[0]); ctx.lineTo(...q[1]); ctx.lineTo(...q[2]); ctx.lineTo(...q[3]); ctx.closePath();
-      const g = ctx.createLinearGradient(...P(0, -9), ...P(0, 9)); g.addColorStop(0, SKIN.lit); g.addColorStop(0.5, SKIN.base); g.addColorStop(1, SKIN.dk); ctx.fillStyle = g; ctx.fill(); }
-    // cuff
-    { const q = [P(22, -12.5), P(58, -13.5), P(58, 13.5), P(22, 12.5)]; ctx.beginPath(); ctx.moveTo(...q[0]); ctx.quadraticCurveTo(...P(20, 0), ...q[3]); ctx.lineTo(...q[2]); ctx.lineTo(...q[1]); ctx.closePath();
-      const g = ctx.createLinearGradient(...P(0, -13), ...P(0, 13)); g.addColorStop(0, '#8b9a6c'); g.addColorStop(0.5, '#5d6c4b'); g.addColorStop(1, '#353f2c'); ctx.fillStyle = g; ctx.fill();
-      ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(25,30,18,0.35)'; ctx.lineWidth = 1.3; for (let i = -6; i <= 6; i++) { ctx.beginPath(); ctx.moveTo(...P(18, i * 2.1)); ctx.lineTo(...P(60, i * 2.1)); ctx.stroke(); } ctx.restore();
-      ctx.strokeStyle = '#a2ae82'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(...q[0]); ctx.quadraticCurveTo(...P(20, 0), ...q[3]); ctx.stroke(); }
-    ctx.restore();
-    // fingers behind palm (pinky → middle), then palm, then index & thumb
-    const finger = (f, dk) => {
-      const P = L[f].map(W_), F = FING[f]; const ws = F.w;
-      for (let i = 0; i < 3; i++) {
-        const a = P[i], b = P[i + 1]; const dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; const nx = -dy / l, ny = dx / l;
-        const w0 = ws[i] / 2, w1 = (i < 2 ? ws[i + 1] : ws[i] * 0.85) / 2;
-        ctx.beginPath(); ctx.moveTo(a[0] + nx * w0, a[1] + ny * w0); ctx.lineTo(b[0] + nx * w1, b[1] + ny * w1);
-        if (i === 2) ctx.arc(b[0], b[1], w1, Math.atan2(ny, nx), Math.atan2(ny, nx) + PI * (this.sy > 0 ? -1 : 1), this.sy > 0); else ctx.lineTo(b[0] - nx * w1, b[1] - ny * w1);
-        ctx.lineTo(a[0] - nx * w0, a[1] - ny * w0); ctx.closePath();
-        const gr = ctx.createLinearGradient(a[0] + nx * w0 * this.sy, a[1] + ny * w0 * this.sy, a[0] - nx * w0 * this.sy, a[1] - ny * w0 * this.sy);
-        gr.addColorStop(0, shade(SKIN.lit, dk)); gr.addColorStop(0.55, shade(SKIN.base, dk)); gr.addColorStop(1, shade(SKIN.dk, dk)); ctx.fillStyle = gr; ctx.fill();
-        if (i < 2) { ctx.fillStyle = shade(SKIN.base, dk); ctx.beginPath(); ctx.arc(b[0], b[1], w1 * 1.02, 0, TAU); ctx.fill(); ctx.strokeStyle = SKIN.crease; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(b[0] + nx * w1 * 0.6, b[1] + ny * w1 * 0.6); ctx.lineTo(b[0] + dx / l * 1.5 + nx * w1 * 0.1, b[1] + dy / l * 1.5 + ny * w1 * 0.1); ctx.stroke(); }
-        if (i === 2) { // nail on the back of the fingertip
-          const sx = -this.sy; const nxp = b[0] - dx / l * 4.2 + nx * w1 * 0.35 * sx, nyp = b[1] - dy / l * 4.2 + ny * w1 * 0.35 * sx;
-          ctx.fillStyle = shade(SKIN.nail, dk); ctx.beginPath(); ctx.ellipse(nxp, nyp, 3.2, w1 * 0.55, Math.atan2(dy, dx), 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.ellipse(nxp + dx / l, nyp + dy / l, 1.2, 0.7, Math.atan2(dy, dx), 0, TAU); ctx.fill();
-        }
-      }
+    const L = this.local, W_ = this.toWorldL, K = HSC;
+    const up = (() => { const a = W_([0, 0]), b = W_([0, -1]); return [(b[0] - a[0]) / K, (b[1] - a[1]) / K]; })(); // world direction of the hand's top edge
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const chain = (pts) => { ctx.beginPath(); const P = pts.map(W_); ctx.moveTo(P[0][0], P[0][1]); for (let i = 1; i < P.length; i++) ctx.lineTo(P[i][0], P[i][1]); return P; };
+    const seg = (a, b, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = w * K; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); };
+    const fingerOutline = (f) => { const F = FING[f], P = L[f].map(W_); for (let i = 0; i < 3; i++) seg(P[i], P[i + 1], F.w[i] + 1.5, SKIN.line); };
+    const fingerFill = (f) => {
+      const F = FING[f], P = L[f].map(W_), cs = L[f].cs;
+      for (let i = 0; i < 3; i++) seg(P[i], P[i + 1], F.w[i], shade(SKIN.base, F.sh - (1 - Math.abs(cs[i])) * 0.12));
+      // soft light along the upper edge of the parts that face us
+      for (let i = 0; i < 3; i++) { if (cs[i] < 0.5) continue; const o = F.w[i] * 0.22 * K; seg([P[i][0] + up[0] * o, P[i][1] + up[1] * o], [P[i + 1][0] + up[0] * o, P[i + 1][1] + up[1] * o], F.w[i] * 0.3, `rgba(255,236,222,${0.35 * cs[i]})`); }
+      // nail, when the fingertip points at us side-on
+      if (cs[2] > 0.55) { const a = P[2], b = P[3]; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; const nx = b[0] - dx / l * 3.2 * K, ny = b[1] - dy / l * 3.2 * K;
+        ctx.fillStyle = `rgba(242,214,200,${0.6 * cs[2]})`; ctx.beginPath(); ctx.ellipse(nx, ny, 2.6 * K * cs[2], F.w[2] * 0.3 * K, Math.atan2(dy, dx), 0, TAU); ctx.fill(); }
+      // a faint crease at the middle joint of straighter fingers
     };
-    ctx.save();
-    finger('pinky', -0.32); finger('ring', -0.22); finger('middle', -0.12);
-    // palm
-    const palm = [[0, -7.5], [16, -8.5], [31, -6.5], [33, 1], [29, 8.5], [14, 9.5], [0, 8]].map(W_);
-    ctx.beginPath(); pathClosed(ctx, palm, 0.8);
-    const pa = W_([16, -9]), pb = W_([16, 10]); const g = ctx.createLinearGradient(pa[0], pa[1], pb[0], pb[1]); g.addColorStop(0, SKIN.lit); g.addColorStop(0.5, SKIN.base); g.addColorStop(1, SKIN.dk); ctx.fillStyle = g; ctx.fill();
-    // knuckle highlights & tendons
-    ctx.strokeStyle = 'rgba(255,235,215,0.35)'; ctx.lineWidth = 1; for (const f of ['index', 'middle']) { const p = W_([L[f][0][0] - 2, L[f][0][1] - 3]); ctx.beginPath(); ctx.arc(p[0], p[1], 2.4, 0, TAU); ctx.stroke(); }
-    ctx.strokeStyle = 'rgba(150,95,70,0.18)'; ctx.lineWidth = 1.2; for (const o of [-4, -1, 2]) { const p1 = W_([6, o]), p2 = W_([27, o * 1.2]); ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke(); }
-    finger('index', 0);
-    // thumb
-    { const P = L.thumb.map(W_); const ws = [12, 9.5, 8, 7];
-      for (let i = 0; i < 3; i++) { const a = P[i], b = P[i + 1]; const dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; const nx = -dy / l, ny = dx / l; const w0 = ws[i] / 2, w1 = ws[i + 1] / 2;
-        ctx.beginPath(); ctx.moveTo(a[0] + nx * w0, a[1] + ny * w0); ctx.lineTo(b[0] + nx * w1, b[1] + ny * w1); if (i === 2) ctx.arc(b[0], b[1], w1, Math.atan2(ny, nx), Math.atan2(ny, nx) + PI * (this.sy > 0 ? -1 : 1), this.sy > 0); else ctx.lineTo(b[0] - nx * w1, b[1] - ny * w1); ctx.lineTo(a[0] - nx * w0, a[1] - ny * w0); ctx.closePath();
-        const gr = ctx.createLinearGradient(a[0] + nx * w0 * this.sy, a[1] + ny * w0 * this.sy, a[0] - nx * w0 * this.sy, a[1] - ny * w0 * this.sy); gr.addColorStop(0, SKIN.lit); gr.addColorStop(0.6, SKIN.base); gr.addColorStop(1, SKIN.dk); ctx.fillStyle = gr; ctx.fill();
-        if (i === 2) { const sx = -this.sy; const nxp = b[0] - dx / l * 4 + nx * w1 * 0.35 * sx, nyp = b[1] - dy / l * 4 + ny * w1 * 0.35 * sx; ctx.fillStyle = SKIN.nail; ctx.beginPath(); ctx.ellipse(nxp, nyp, 3.4, w1 * 0.55, Math.atan2(dy, dx), 0, TAU); ctx.fill(); }
-      }
-    }
+    const palmPts = [[0, -12.5], [17, -14.5], [31, -14], [34, -6], [34, 4], [31, 13.5], [18, 14.5], [0, 12.5]];
+    const palmPath = () => { ctx.beginPath(); pathClosed(ctx, palmPts.map(W_), 0.9); };
+    // forearm (fades out in the offscreen pass)
+    { const P = [[-60, -12], [2, -12], [2, 12], [-60, 13]].map(W_); ctx.beginPath(); ctx.moveTo(...P[0]); ctx.lineTo(...P[1]); ctx.lineTo(...P[2]); ctx.lineTo(...P[3]); ctx.closePath(); ctx.fillStyle = shade(SKIN.base, -0.04); ctx.fill(); ctx.strokeStyle = SKIN.line; ctx.lineWidth = 1.2; ctx.stroke(); }
+    // cuff
+    { const P = [[-50, -15], [-24, -14.5], [-24, 14.5], [-50, 15.5]].map(W_); ctx.beginPath(); ctx.moveTo(...P[0]); ctx.quadraticCurveTo(...W_([-21, 0]), ...P[1]); ctx.lineTo(...P[2]); ctx.quadraticCurveTo(...W_([-21, 0]), ...P[2]); ctx.lineTo(...P[3]); ctx.closePath();
+      ctx.fillStyle = '#56654a'; ctx.fill(); ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(30,38,24,0.3)'; ctx.lineWidth = 1.2; for (let i = -6; i <= 6; i++) { ctx.beginPath(); ctx.moveTo(...W_([-55, i * 2.4])); ctx.lineTo(...W_([-20, i * 2.4])); ctx.stroke(); } ctx.restore();
+      ctx.strokeStyle = '#8e9c74'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(...P[1]); ctx.lineTo(...P[2]); ctx.stroke(); }
+    // outlines of everything first, then fills on top: separate shapes read as one hand
+    const order = ['pinky', 'ring', 'middle', 'index'];
+    for (const f of order) fingerOutline(f);
+    palmPath(); ctx.strokeStyle = SKIN.line; ctx.lineWidth = 1.5; ctx.stroke();
+    for (const f of order) fingerFill(f);
+    palmPath(); const pa = W_([16, -15]), pb = W_([16, 15]); const g = ctx.createLinearGradient(pa[0], pa[1], pb[0], pb[1]); g.addColorStop(0, SKIN.lit); g.addColorStop(0.35, SKIN.base); g.addColorStop(1, shade(SKIN.base, -0.1)); ctx.fillStyle = g; ctx.fill();
+    // knuckles: small soft bumps; bent fingers show as a row of knuckles
+    for (const f of order) { const F = FING[f], k = L[f][0], bent = 1 - Math.max(0, L[f].cs[0]); const q = W_([k[0] - 1, k[1]]);
+      if (bent < 0.3) continue; ctx.fillStyle = `rgba(250,226,208,${bent * 0.3})`; ctx.beginPath(); ctx.ellipse(q[0], q[1], F.w[0] * 0.42 * K, F.w[0] * 0.36 * K, this.th, 0, TAU); ctx.fill();
+      if (bent > 0.5) { ctx.strokeStyle = 'rgba(140,88,64,0.35)'; ctx.lineWidth = 0.8; ctx.beginPath(); const e = W_([k[0] + 2.5, k[1]]); ctx.arc(e[0], e[1], F.w[0] * 0.45 * K, this.th - 1.2 * this.sy, this.th + 1.2 * this.sy, this.sy < 0); ctx.stroke(); } }
+    // thumb, lying along the top edge
+    { const T = L.thumb, P = T.map(W_); const ws = [10, 8.2, 7];
+      seg(P[0], P[1], ws[0] + 1.5, SKIN.line); seg(P[1], P[2], ws[1] + 1.5, SKIN.line);
+      seg(P[0], P[1], ws[0], SKIN.base); seg(P[1], P[2], ws[1], shade(SKIN.base, 0.03));
+      const o = 2.2 * K; seg([P[1][0] + up[0] * o, P[1][1] + up[1] * o], [P[2][0] + up[0] * o, P[2][1] + up[1] * o], 2.6, 'rgba(255,236,222,0.4)');
+      const dx = P[2][0] - P[1][0], dy = P[2][1] - P[1][1], l = Math.hypot(dx, dy) || 1; ctx.fillStyle = 'rgba(242,214,200,0.6)'; ctx.beginPath(); ctx.ellipse(P[2][0] - dx / l * 2.8 * K, P[2][1] - dy / l * 2.8 * K, 2.8 * K, 2.2 * K, Math.atan2(dy, dx), 0, TAU); ctx.fill(); }
     ctx.restore();
   },
 };
