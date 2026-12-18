@@ -375,6 +375,17 @@ function drawShafts(ctx) {
   ctx.globalCompositeOperation = 'source-over';
 }
 let vignetteC = null, vignetteKey = '';
+// a fixed (non-animated) film-grain texture, laid over the frame at device-pixel scale
+let grainPat = null;
+function drawGrain(ctx) {
+  if (!grainPat) {
+    const n = 256, c = makeCanvas(n, n), g = c.getContext('2d'), im = g.createImageData(n, n), rng = mulberry32(1234);
+    for (let i = 0; i < n * n; i++) { const v = 128 + (rng() + rng() + rng() - 1.5) * 120; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = clamp(v, 0, 255); im.data[i * 4 + 3] = 255; }
+    g.putImageData(im, 0, 0); grainPat = ctx.createPattern(c, 'repeat');
+  }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.07;
+  ctx.fillStyle = grainPat; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore();
+}
 function drawGrade(ctx) {
   const v = View, s = W.sky || skyAt(W.dayT);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
@@ -391,9 +402,10 @@ function drawGrade(ctx) {
   const key = v.sw + 'x' + v.sh;
   if (key !== vignetteKey) {
     vignetteKey = key; vignetteC = makeCanvas(256, 256); const vg = vignetteC.getContext('2d');
-    const gr = vg.createRadialGradient(128, 120, 40, 128, 128, 182); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.65, 'rgba(5,8,10,0.12)'); gr.addColorStop(1, 'rgba(5,8,10,0.6)'); vg.fillStyle = gr; vg.fillRect(0, 0, 256, 256);
+    const gr = vg.createRadialGradient(128, 120, 40, 128, 128, 182); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.7, 'rgba(5,8,10,0.05)'); gr.addColorStop(1, 'rgba(5,8,10,0.26)'); vg.fillStyle = gr; vg.fillRect(0, 0, 256, 256);
   }
   ctx.drawImage(vignetteC, 0, 0, v.sw, v.sh);
+  drawGrain(ctx);
 }
 function drawMist(ctx) {
   const k = clamp(smoothstep(0.22, 0.28, W.dayT) * smoothstep(0.42, 0.3, W.dayT) * 0.9 + W.rain * 0.4 + W.night * 0.25);
