@@ -372,17 +372,21 @@ function drawShafts(ctx) {
   const warm = smoothstep(0.55, 0.2, W.sunEl), col = [255, lerp(240, 214, warm), lerp(205, 160, warm)];
   for (const [gx, gy, w] of GAPS) {
     const flick = 0.55 + 0.45 * vnoise(W.t * 0.7 + gx * 0.1) * (0.6 + W.wind) ;
-    const a = 0.2 * k * clamp(flick, 0.15, 1);
+    const a = 0.17 * k * clamp(flick, 0.15, 1);
     if (a < 0.01) continue;
     const ex = gx + slope * (groundAt(gx) - gy), ey = groundAt(ex);
     const len = Math.hypot(ex - gx, ey - gy), nx = -(ey - gy) / len, ny = (ex - gx) / len;
     const w0 = w * 0.5, w1 = w * 1.9;
-    const g = ctx.createLinearGradient(gx, gy, ex, ey);
-    g.addColorStop(0, rgbStr(col, 0)); g.addColorStop(0.08, rgbStr(col, a)); g.addColorStop(0.55, rgbStr(col, a * 0.55)); g.addColorStop(1, rgbStr(col, 0));
-    ctx.fillStyle = g; ctx.beginPath();
-    ctx.moveTo(gx + nx * w0, gy + ny * w0); ctx.lineTo(ex + nx * w1, ey + ny * w1); ctx.lineTo(ex - nx * w1, ey - ny * w1); ctx.lineTo(gx - nx * w0, gy - ny * w0); ctx.closePath(); ctx.fill();
+    // three nested layers give the beam soft, feathered sides
+    for (const [m, f] of [[1.35, 0.3], [0.9, 0.35], [0.5, 0.35]]) {
+      const aa = a * f, u0 = w0 * m, u1 = w1 * m;
+      const g = ctx.createLinearGradient(gx, gy, ex, ey);
+      g.addColorStop(0, rgbStr(col, 0)); g.addColorStop(0.12, rgbStr(col, aa)); g.addColorStop(0.55, rgbStr(col, aa * 0.5)); g.addColorStop(1, rgbStr(col, 0));
+      ctx.fillStyle = g; ctx.beginPath();
+      ctx.moveTo(gx + nx * u0, gy + ny * u0); ctx.lineTo(ex + nx * u1, ey + ny * u1); ctx.lineTo(ex - nx * u1, ey - ny * u1); ctx.lineTo(gx - nx * u0, gy - ny * u0); ctx.closePath(); ctx.fill();
+    }
     // a soft dapple where the beam lands
-    const pg = ctx.createRadialGradient(ex, ey, 0, ex, ey, w1 * 1.4); pg.addColorStop(0, rgbStr(col, a * 0.9)); pg.addColorStop(1, rgbStr(col, 0));
+    const pg = ctx.createRadialGradient(ex, ey, 0, ex, ey, w1 * 1.4); pg.addColorStop(0, rgbStr(col, a * 0.6)); pg.addColorStop(1, rgbStr(col, 0));
     ctx.fillStyle = pg; ctx.save(); ctx.translate(ex, ey); ctx.scale(1, 0.22); ctx.beginPath(); ctx.arc(0, 0, w1 * 1.4, 0, TAU); ctx.restore(); ctx.fill();
   }
   ctx.restore();
