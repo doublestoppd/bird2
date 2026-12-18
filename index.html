@@ -1258,8 +1258,8 @@ function drawRoots(g) {
   }
 }
 function drawStump(g) {
-  const s = SCN.stump, x = s.x, w = s.w, gy = groundAt(x) + 2.5, top = s.top; const rng = mulberry32(61);
-  g.beginPath(); g.moveTo(x - w / 2, top); g.lineTo(x - w / 2 - 6, gy); g.quadraticCurveTo(x, gy + 2, x + w / 2 + 7, gy); g.lineTo(x + w / 2, top); g.closePath();
+  const s = SCN.stump, x = s.x, w = s.w, gy = groundAt(x) + 1.5, top = s.top; const rng = mulberry32(61);
+  g.beginPath(); g.moveTo(x - w / 2, top); g.lineTo(x - w / 2 - 6, gy); g.quadraticCurveTo(x, gy + 1.5, x + w / 2 + 7, gy); g.lineTo(x + w / 2, top); g.closePath();
   const gr = g.createLinearGradient(x - w / 2, 0, x + w / 2, 0); gr.addColorStop(0, PAL.barkDk); gr.addColorStop(0.6, PAL.bark); gr.addColorStop(1, PAL.barkLit); g.fillStyle = gr; g.fill();
   g.save(); g.clip(); g.strokeStyle = 'rgba(25,18,12,0.5)'; g.lineWidth = 1.2;
   for (let i = 0; i < 12; i++) { const xx = x - w / 2 + rng() * w; g.beginPath(); g.moveTo(xx, top); g.bezierCurveTo(xx + (rng() - 0.5) * 6, top + 25, xx + (rng() - 0.5) * 6, gy - 20, xx + (rng() - 0.5) * 8, gy); g.stroke(); }
@@ -1281,7 +1281,7 @@ function drawBushBody(g) {
 }
 function drawAnvil(g) {
   const rng = mulberry32(73); const x = SCN.anvil.x, gy = groundAt(x) + 3;
-  rockBody(g, [[1416, gy], [1418, 1068], [1426, 1056], [1444, 1048], [1478, 1044], [1514, 1046], [1532, 1054], [1542, 1072], [1544, gy + 2], [1480, gy + 6]], rng, { moss: 5 });
+  rockBody(g, [[1416, groundAt(1416) + 1.5], [1418, 1068], [1426, 1056], [1444, 1048], [1478, 1044], [1514, 1046], [1532, 1054], [1542, 1072], [1544, groundAt(1544) + 1.5], [1510, groundAt(1510) + 2.5], [1450, groundAt(1450) + 2.5]], rng, { moss: 5 });
   g.fillStyle = 'rgba(230,220,195,0.25)'; g.beginPath(); g.ellipse(1478, 1048, 40, 4, 0, 0, TAU); g.fill();
 }
 function drawPondRocks(g) {
@@ -1290,8 +1290,8 @@ function drawPondRocks(g) {
   rockBody(g, [[1640, groundAt(1640) + 6], [1646, 1102], [1662, 1094], [1680, 1098], [1690, 1112], [1692, 1130]], rng, { moss: 3 });
   // spring outcrop on the right bank: a boulder seated on the ground, a step stone half in the water,
   // and a cleft in the boulder's face where the spring wells out
-  rockBody(g, [[2384, 1108], [2381, 1086], [2387, 1063], [2400, 1047], [2420, 1038], [2446, 1035], [2468, 1040], [2484, 1054], [2494, 1078], [2497, 1101], [2470, 1105], [2420, 1107]], rng, { moss: 7, base: '#848072' });
-  rockBody(g, [[2475, 1104], [2478, 1090], [2490, 1082], [2506, 1084], [2514, 1096], [2512, 1105]], rng, { moss: 2 });
+  rockBody(g, [[2384, groundAt(2384) + 1.5], [2381, 1086], [2387, 1063], [2400, 1047], [2420, 1038], [2446, 1035], [2468, 1040], [2484, 1054], [2494, 1078], [2497, groundAt(2497) + 1.5], [2470, groundAt(2470) + 2.5], [2420, groundAt(2420) + 2.5]], rng, { moss: 7, base: '#848072' });
+  rockBody(g, [[2475, groundAt(2475) + 2], [2478, 1090], [2490, 1082], [2506, 1084], [2514, 1094], [2512, groundAt(2512) + 2]], rng, { moss: 2 });
   rockBody(g, [[2354, 1132], [2357, 1114], [2366, 1104], [2380, 1100], [2393, 1103], [2399, 1112], [2397, 1124], [2378, 1130]], rng, { moss: 3, base: '#7c7a70' });
   // the cleft
   { const st = g.createRadialGradient(2391, 1066, 0, 2391, 1066, 14); st.addColorStop(0, 'rgba(30,34,30,0.45)'); st.addColorStop(1, 'rgba(30,34,30,0)'); g.fillStyle = st; g.beginPath(); g.ellipse(2390, 1070, 9, 15, 0.15, 0, TAU); g.fill(); }
@@ -1305,7 +1305,7 @@ function drawPondRocks(g) {
 }
 function drawLog(g) {
   const l = SCN.log, rng = mulberry32(75), r = l.r;
-  const top = x => logTop(x), bot = x => groundAt(x) + 2;
+  const top = x => logTop(x), bot = x => groundAt(x) + 1.5;
   g.beginPath(); g.moveTo(l.x0, bot(l.x0)); g.lineTo(l.x0 - 4, top(l.x0 + 14) + 10); g.lineTo(l.x0 + 6, top(l.x0 + 14) - 4); g.lineTo(l.x0 + 14, top(l.x0 + 14));
   for (let x = l.x0 + 14; x <= l.x1 - 6; x += 10) g.lineTo(x, top(x));
   g.lineTo(l.x1, top(l.x1 - 6) + 4); g.lineTo(l.x1 + 4, bot(l.x1) - 10); g.lineTo(l.x1, bot(l.x1));
@@ -1328,7 +1328,7 @@ function drawLog(g) {
   for (const mx of [2790, 2803, 3120, 3172]) { const my = groundAt(mx); g.fillStyle = '#e8dcc6'; g.fillRect(mx - 1.3, my - 10, 2.6, 10); g.fillStyle = '#b8553a'; g.beginPath(); g.ellipse(mx, my - 10, 7, 5, 0, PI, TAU); g.fill(); g.fillStyle = '#f3e7d2'; g.beginPath(); g.arc(mx - 2, my - 12.5, 1, 0, TAU); g.arc(mx + 2.5, my - 11.5, 0.8, 0, TAU); g.fill(); }
 }
 function drawPost(g) {
-  const x = SCN.post.x, top = SCN.post.top, gy = groundAt(x) + 2.5;
+  const x = SCN.post.x, top = SCN.post.top, gy = groundAt(x) + 1.5;
   g.beginPath(); g.moveTo(x - 12, top + 3); g.lineTo(x - 14, gy); g.lineTo(x + 13, gy); g.lineTo(x + 12, top + 3); g.lineTo(x, top - 1); g.closePath();
   const gr = g.createLinearGradient(x - 14, 0, x + 14, 0); gr.addColorStop(0, '#3a3028'); gr.addColorStop(0.6, '#6d5d4a'); gr.addColorStop(1, '#9a8668'); g.fillStyle = gr; g.fill();
   g.strokeStyle = 'rgba(20,15,10,0.45)'; g.lineWidth = 1; const rng = mulberry32(76);
@@ -1342,8 +1342,8 @@ function drawWall(g) {
     let x = SCN.wall.x0 + (row % 2) * 12;
     while (x < SCN.wall.x1) {
       const w = 26 + rng() * 22; const xm = Math.min(SCN.wall.x1, x + w); const yt = topAt((x + xm) / 2) + row * 19; const gy = groundAt((x + xm) / 2);
-      if (yt > gy + 4) { x = xm + 2; continue; }
-      const h = Math.min(19, gy + 6 - yt);
+      if (yt > gy - 3) { x = xm + 2; continue; }
+      const h = Math.min(19, gy + 2 - yt);
       const pts2 = [[x + 1, yt + 2], [xm - 1, yt + 1], [xm, yt + h - 1], [x, yt + h]];
       const sh = 0.85 + rng() * 0.3; rockBody(g, pts2, rng, { lit: shade('#bdb6a3', (sh - 1) * 0.5), base: shade('#8c877a', sh - 1), dk: '#4b4740', moss: row === 0 ? 2 : (rng() < 0.2 ? 1 : 0) });
       x = xm + 2;
@@ -1495,7 +1495,7 @@ function initGrass() {
   }
   // short tufts growing where stone and wood meet the soil (drawn in front of the props)
   const r2 = mulberry32(23);
-  for (const [a, b] of PROP_FEET) for (let x = a - 3; x < b + 3; x += 1.2 + r2() * 2.4) { if (isWater(x)) continue; const edge = Math.min(x - a, b - x) < 10; if (r2() < 0.25) continue; GRASS.base.push({ x, h: (3.5 + r2() * (edge ? 9 : 6)), lean: (r2() - 0.5) * 0.9, c: (r2() * 4) | 0, ph: r2() * TAU, dy: 2.2 + r2() * 1.6, b: 0 }); }
+  for (const [a, b] of PROP_FEET) for (let x = a - 4; x < b + 4; x += 0.8 + r2() * 1.5) { if (isWater(x)) continue; const edge = Math.min(x - a, b - x) < 10; GRASS.base.push({ x, h: (3 + r2() * (edge ? 9 : 6)), lean: (r2() - 0.5) * 0.9, c: (r2() * 4) | 0, ph: r2() * TAU, dy: 4.5 + r2() * 2, b: 0 }); } // rooted below every prop's bottom edge
   GRASS.base.sort((p, q) => p.x - q.x);
 }
 const GRASS_COLS = ['#5d7a30', '#7f9640', '#a3a94f', '#45632a'];

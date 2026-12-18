@@ -103,7 +103,7 @@ function initGrass() {
   }
   // short tufts growing where stone and wood meet the soil (drawn in front of the props)
   const r2 = mulberry32(23);
-  for (const [a, b] of PROP_FEET) for (let x = a - 3; x < b + 3; x += 1.2 + r2() * 2.4) { if (isWater(x)) continue; const edge = Math.min(x - a, b - x) < 10; if (r2() < 0.25) continue; GRASS.base.push({ x, h: (3.5 + r2() * (edge ? 9 : 6)), lean: (r2() - 0.5) * 0.9, c: (r2() * 4) | 0, ph: r2() * TAU, dy: 2.2 + r2() * 1.6, b: 0 }); }
+  for (const [a, b] of PROP_FEET) for (let x = a - 4; x < b + 4; x += 0.8 + r2() * 1.5) { if (isWater(x)) continue; const edge = Math.min(x - a, b - x) < 10; GRASS.base.push({ x, h: (3 + r2() * (edge ? 9 : 6)), lean: (r2() - 0.5) * 0.9, c: (r2() * 4) | 0, ph: r2() * TAU, dy: 4.5 + r2() * 2, b: 0 }); } // rooted below every prop's bottom edge
   GRASS.base.sort((p, q) => p.x - q.x);
 }
 const GRASS_COLS = ['#5d7a30', '#7f9640', '#a3a94f', '#45632a'];
