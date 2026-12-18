@@ -84,7 +84,7 @@ class Bird {
     T.fluff = clamp(0.12 + 0.55 * m.cold + 0.45 * m.sleepy + 0.25 * m.content - 0.35 * m.fear - 0.15 * m.alert + this.wet * 0.2);
     T.tailA = 0.18 + 0.05 * m.sleepy; T.tailSp = 0.04; T.foldN = 1; T.foldF = 1; T.sweep = 0; T.droop = 0; T.out = 0; T.flapN = null; T.flapF = null;
     T.beak = 0; T.lid = 0; T.yaw = 0; T.lean = 0; T.pupil = clamp(0.3 + 0.4 * m.aro + 0.3 * W.night - 0.2 * (W.sunUp ? W.sunEl : 0)); T.curl = 0.9; T.hipLift = 0;
-    T.headReach = this.reach; T.headWorld = null; T.haOver = null; T.hfOver = null;
+    T.headReach = this.reach; T.headWorld = null; T.haOver = null; T.hfOver = null; T.tuck = 0;
     return T;
   }
   idleStance(dt, T) {
@@ -126,7 +126,7 @@ class Bird {
   computeBody(dt, snap) {
     const s = this.sp; const ba = s.ba.y;
     if (this.mode === 'fly' || this.mode === 'hop') return; // flight/hop set cx,cy directly
-    const hipH = lerp(25, 12, s.crouch.y) + s.bob.y * 0.05;
+    const hipH = lerp(22.5, 11.5, s.crouch.y) + s.bob.y * 0.05;
     const fx = (this.feet[0].x + this.feet[1].x) / 2, fy = Math.min(this.feet[0].y, this.feet[1].y);
     const sway = (vnoise(this.t * 0.35) * 1.2 + s.lean.y) * BS;
     const hipX = lerp(this.x, fx, 0.5) + sway * this.F, hipY = this.y - hipH * BS + s.bob.y * 0.06;
@@ -211,7 +211,7 @@ class Bird {
     p.fluff = clamp(s.fluff.y + this.shake * 0.4); p.breath = Math.sin(this.breathPh); p.sheen = this.sheen; p.rim = (1 - W.night) * (1 - W.rain * 0.7);
     const [hlx, hly] = this.W2L(this.hx, this.hy); p.head.x = hlx; p.head.y = hly;
     p.ha = s.ha.y + Math.sin(this.t * 37) * this.shake * 0.25; p.hf = this.hf; p.yaw = clamp(s.yaw.y, 0, 0.65);
-    p.crest = clamp(s.crest.y) ; p.crestWob = s.crestWob.y; p.beak = clamp(s.beak.y); p.lid = clamp(s.lid.y); p.pupil = clamp(s.pupil.y); p.look = this.look || [0, 0]; p.nict = this.nict;
+    p.crest = clamp(s.crest.y); this.tuckS = damp(this.tuckS || 0, T.tuck || 0, 5, 0.016); p.tuck = this.tuckS; p.crestWob = s.crestWob.y; p.beak = clamp(s.beak.y); p.lid = clamp(s.lid.y); p.pupil = clamp(s.pupil.y); p.look = this.look || [0, 0]; p.nict = this.nict;
     p.tail.a = s.tailA.y + Math.sin(this.t * 31) * this.shake * 0.3; p.tail.spread = clamp(s.tailSp.y, 0, 1); p.tail.len = 1;
     const qv = this.quiver ? Math.sin(this.t * 55) * this.quiver * 0.12 : 0;
     const fn = T.flapN !== null && T.flapN !== undefined ? T.flapN : -PI / 2 + 0.12, ff = T.flapF !== null && T.flapF !== undefined ? T.flapF : fn;

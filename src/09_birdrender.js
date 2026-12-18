@@ -269,7 +269,7 @@ function drawHead(ctx, p, R, k, wet) {
   p.eyeW = eW;
 }
 function drawBeak(ctx, p, yaw) {
-  const o = clamp(p.beak), L = 1 - yaw * 0.72;
+  const o = clamp(p.beak), L = (1 - yaw * 0.72) * (1 - (p.tuck || 0) * 0.75);
   const hx = 8.4, hy = 0.5;
   ctx.save(); ctx.translate(hx, hy);
   // mouth interior

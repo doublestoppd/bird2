@@ -242,7 +242,7 @@ BEH({ name: 'sleep', pri: 2, lock: 20, score: m => {
   yield* m.wait(rnd(1, 2)); yield* m.preenBout(1); yield* m.doG(G.hunch(rnd(2, 4)));
   while (W.night > 0.2 || m.d.energy < 0.85) {
     b.sleeping = 1;
-    const g = b.gesture('sleep', rnd(25, 70), (b, u, T) => { const k = smoothstep(0, 0.03, u); T.headWorld = b.bodyToW(-3, -16.5); T.hfOver = -1; T.haOver = 1.05; T.lid = 1; T.fluff = 0.85 * k + 0.2; T.crouch = 0.95; T.neck = 0; T.crest = 0; b.sleeping = 1; });
+    const g = b.gesture('sleep', rnd(25, 70), (b, u, T) => { const k = smoothstep(0, 0.03, u); T.headWorld = b.bodyToW(-1, -13.5); T.hfOver = -1; T.haOver = -0.55; T.tuck = k; T.lid = 1; T.fluff = 0.85 * k + 0.2; T.crouch = 0.95; T.neck = 0; T.crest = 0; b.sleeping = 1; });
     while (!g.done) { if (m.e.fear > 0.4 || m.e.surprise > 0.6) { b.clearGestures(); break; } yield; }
     b.sleeping = 0;
     m.lockGaze({ x: b.x + rnd(-200, 200), y: b.y + rnd(-50, 100) }, 1.5, 1); yield* m.wait(rnd(1.5, 4));

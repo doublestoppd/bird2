@@ -7,7 +7,7 @@ const G = {
     return { name: 'preen', dur, fn(b, u, T, dt) {
       const ramp = smoothstep(0, 0.12, u) * smoothstep(1, 0.85, u);
       const p = b.bodyToW(s[0] + Math.sin(b.t * 7) * 2, s[1] + Math.cos(b.t * 5) * 1.5);
-      if (ramp > 0.3) { T.headWorld = [lerp(b.hx, p[0], 0.9), lerp(b.hy, p[1] - (s[2] < 0 ? 8 : 4), 0.9)]; T.hfOver = s[2]; T.haOver = s[2] > 0 ? 1.15 : 0.9; }
+      if (ramp > 0.3) { T.headWorld = [lerp(b.hx, p[0], 0.9), lerp(b.hy, p[1] - (s[2] < 0 ? 8 : 4), 0.9)]; T.hfOver = s[2]; T.haOver = s[2] > 0 ? 1.15 : -0.65; T.tuck = 0.4 * ramp; }
       nibT -= dt; if (nibT < 0) { nibT = rnd(0.06, 0.18); b.sp.beak.kick(rnd(3, 7)); if (chance(0.2)) Snd.burst(p[0], p[1], 4200, 1.5, 0.04, 0.03); }
       T.fluff = Math.max(T.fluff, 0.45 * ramp + 0.2); T.lid = Math.max(T.lid, 0.35 * ramp);
       if (spot === 'under') { T.out = 0.6 * ramp; T.foldN = 1 - 0.5 * ramp; T.flapN = lerp(-PI / 2 + 0.12, -0.6, ramp); }

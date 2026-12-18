@@ -166,6 +166,23 @@ const Indicator = {
     c.globalAlpha = 1;
   },
 };
+// ---------- sparse, one-time hints ----------
+const Hint = {
+  el: null, t: 0, shown: null,
+  show(key, text, delay = 0) {
+    if (!MEM) return; MEM.hints = MEM.hints || {}; if (MEM.hints[key]) return; MEM.hints[key] = 1;
+    setTimeout(() => { this.el = this.el || document.getElementById('note'); this.el.textContent = text; this.el.style.color = 'rgba(235,240,230,0.85)'; this.t = 5; }, delay);
+  },
+  update(dt) { if (this.t > 0) { this.t -= dt; if (this.t <= 0 && this.el) this.el.style.color = 'rgba(235,240,230,0)'; } },
+  watch() {
+    if (!started) return;
+    if (Hand.present && Hand.vis > 0.8) this.show('hand', 'it is watching your hand');
+    if (Hand.holding && Hand.holding.def.edible) this.show('food', 'hold it out, and wait', 1500);
+    if (mind.task && mind.task.name === 'flee' && Hand.present) this.show('flee', 'slower', 600);
+    if (bird.surf && bird.surf.kind === 'hand') this.show('perch', 'it trusts you a little', 1200);
+    if (mind.task && mind.task.name === 'jar' && Hand.present === false) this.show('jar', 'it is thinking', 2500);
+  },
+};
 // ---------- quality ----------
 const Q = { dprCap: 2, ft: 16, lowT: 0 };
 function adaptQuality(dt) {
@@ -251,7 +268,7 @@ function frame(ts) {
     for (let i = 0; i < n; i++) step(dt);
     saveT += dt; if (saveT > 15) { saveT = 0; saveMem(); }
   } else { updateWorld(dt * 0.3); Water.update(dt); Hand.update(dt); bird.update(dt); }
-  inputUpdate(); updateCam(dt); Indicator.update(dt);
+  inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch();
   render();
   if (DEBUG) debugPanel();
 }
