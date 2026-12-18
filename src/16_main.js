@@ -269,7 +269,7 @@ function frame(ts) {
     const n = timeScale > 1 ? Math.round(timeScale) : 1;
     for (let i = 0; i < n; i++) step(dt);
     saveT += dt; if (saveT > 15) { saveT = 0; saveMem(); }
-  } else { updateWorld(dt * 0.3); Water.update(dt); Hand.update(dt); bird.update(dt); }
+  } else { updateWorld(dt * 0.3); Water.update(dt); }
   inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch();
   render();
   if (DEBUG) debugPanel();
@@ -300,6 +300,7 @@ function boot() {
   const fresh = MEM.sessions <= 1;
   if (fresh) { bird.place(1000, TREE.perches[1]); bird.cx = -120; bird.cy = 520; bird.mode = 'fly'; bird.surf = null; bird.F = 1; bird.action = new Fly(bird, 965, TREE.perches[1], { air: true, speed: 260 }); }
   else { const s = MEM.bird && SURFMAP[MEM.bird.s]; if (s && standable(MEM.bird.x, s)) bird.place(MEM.bird.x, s); else bird.place(900, TREE.perches[1]); }
+  bird.update(1 / 60); Hand.update(1 / 60);
   View.cx = (fresh ? 965 : bird.x) + 60; View.cy = Math.min(900, (fresh ? 720 : bird.y) + 140);
   resize();
   document.getElementById('sub').textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
