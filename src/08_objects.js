@@ -49,12 +49,13 @@ const Jar = {
 };
 // ---------- berry bush ----------
 const Bush = { anchors: [], timer: 20 };
-{
-  const b = SCN.bush, rng = mulberry32(14);
-  for (let i = 0; i < 18; i++) {
-    const a = -PI * (0.08 + rng() * 0.84), rr = 0.55 + rng() * 0.45; const cx = b.x + Math.cos(a) * b.rx * rr * 1.05, cy = b.y - 70 + Math.sin(a) * b.ry * rr;
-    for (let k = 0; k < 2 + (rng() * 2 | 0); k++) Bush.anchors.push({ x: cx + (rng() - 0.5) * 9, y: cy + rng() * 7, berry: null, grow: rng() });
-  }
+// berry clusters hung on the bush's leaf masses (offsets from the foot of the bush)
+const BERRY_SPOTS = [[[-57, -76], [-51, -70], [-63, -66]], [[-29, -110], [-22, -105]], [[7, -134], [14, -129], [1, -126]], [[41, -116], [48, -110]], [[67, -76], [74, -70], [63, -66]],
+  [[83, -40], [90, -35]], [[-79, -44], [-85, -38]], [[-15, -76], [-8, -71], [-19, -66]], [[27, -66], [33, -60]], [[-41, -40], [-34, -34], [-46, -32]], [[51, -38], [57, -32]],
+  [[-75, -102], [-69, -97]], [[17, -94], [23, -88], [11, -86]], [[91, -66], [97, -60]], [[-5, -46], [2, -40]], [[-95, -18], [-89, -14]]];
+const BERRY_GROW = [0.1, 0.55, 0.3, 0.8, 0.45, 0.95, 0.2, 0.65, 0.05, 0.75];
+{ const b = SCN.bush; let i = 0;
+  for (const cl of BERRY_SPOTS) for (const [dx, dy] of cl) Bush.anchors.push({ x: b.x + dx, y: b.y + dy, berry: null, grow: BERRY_GROW[i++ % BERRY_GROW.length] });
 }
 function bushUpdate(dt) {
   Bush.timer -= dt;

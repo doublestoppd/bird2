@@ -216,7 +216,7 @@ function drawFar(ctx) {
   if (!farC || farC.width !== w || farC.height !== h) { farC = makeCanvas(w, h); farG = farC.getContext('2d'); }
   const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * v.z + v.sh / 2) * v.dpr * k); // highest mountain
   if (top >= h) return;
-  const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, top, w, h - top);
+  const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); // clear it all: stale rows above 'top' would bleed into the copy as a faint line
   BG.hills.draw(g, k); BG.ridge.draw(g, k);
   const s = W.sky || skyAt(W.dayT); const t = clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3);
   g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.85); g.fillRect(0, top, w, h - top);

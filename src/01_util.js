@@ -57,6 +57,14 @@ function shade(h, k, al = 1) { const c = hexToRgb(h); return rgbStr(k >= 0 ? mix
 
 function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; }
 
+// y on a smooth curve through authored [x, y] knots (x ascending): cubic Hermite with Catmull-Rom tangents
+function knotY(K, x) {
+  const n = K.length; if (x <= K[0][0]) return K[0][1]; if (x >= K[n - 1][0]) return K[n - 1][1];
+  let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (K[m][0] <= x) lo = m; else hi = m; }
+  const p0 = K[Math.max(0, lo - 1)], p1 = K[lo], p2 = K[hi], p3 = K[Math.min(n - 1, hi + 1)], h = p2[0] - p1[0], t = (x - p1[0]) / h;
+  const m1 = (p2[1] - p0[1]) / (p2[0] - p0[0] || 1) * h, m2 = (p3[1] - p1[1]) / (p3[0] - p1[0] || 1) * h, t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * p1[1] + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * p2[1] + (t3 - t2) * m2;
+}
 // smooth closed curve through points (Catmull-Rom -> bezier)
 function pathClosed(ctx, pts, tension = 1) {
   const n = pts.length; if (n < 3) return;

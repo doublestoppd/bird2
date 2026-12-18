@@ -6,32 +6,44 @@ function softSprite(w, h, blur, drawFn) {
   drawFn(g, blur > 0);
   return c;
 }
-// clouds
+// clouds: four authored cumulus shapes, each a list of puffs [x, y, r] over a flat base at y 150
+const CLOUD_SHAPES = [
+  [[130, 132, 22], [160, 118, 30], [200, 104, 38], [245, 92, 44], [290, 84, 50], [340, 90, 46], [385, 100, 40], [425, 112, 34], [465, 124, 26], [500, 134, 20], [220, 128, 30],
+    [300, 120, 36], [380, 126, 30], [260, 70, 30], [320, 62, 28], [350, 76, 26], [190, 94, 24], [440, 104, 22]],
+  [[210, 134, 20], [240, 120, 28], [280, 104, 38], [320, 92, 46], [360, 100, 40], [400, 114, 32], [440, 128, 22], [300, 64, 34], [336, 52, 30], [280, 80, 30], [350, 72, 32],
+    [260, 128, 30], [330, 124, 34], [400, 132, 24], [316, 34, 22]],
+  [[90, 140, 14], [130, 134, 20], [180, 128, 24], [230, 124, 28], [280, 120, 30], [330, 122, 28], [380, 126, 26], [430, 130, 22], [480, 134, 18], [530, 140, 14], [250, 108, 22],
+    [310, 104, 24], [370, 110, 20]],
+  [[150, 136, 18], [185, 122, 28], [220, 104, 36], [255, 96, 34], [290, 110, 30], [325, 116, 28], [360, 104, 36], [400, 96, 40], [440, 110, 32], [480, 128, 22], [230, 72, 24],
+    [395, 64, 28], [420, 80, 24], [205, 128, 26], [300, 130, 26], [410, 130, 28]]];
+// [shape, x, height in the sky, size, drift speed]
+const CLOUD_PLACES = [[0, -380, 0.14, 1.1, 4], [1, 120, 0.3, 0.9, 6], [2, 560, 0.09, 1.4, 3], [3, 1010, 0.24, 1.2, 5], [0, 1520, 0.33, 0.85, 6.5], [1, 1880, 0.12, 1.3, 3.5]];
 const CLOUDS = [];
-function makeCloud(seed) {
-  // a soft, flat-bottomed cumulus: many faint overlapping puffs, lit from above, shaded underneath
-  const rng = mulberry32(seed); const w = 640, h = 220, base = 150, len = 300 + rng() * 200, x0 = (w - len) / 2;
+function makeCloud(puffs) {
+  // a soft, flat-bottomed cumulus: overlapping puffs, lit from above, shaded underneath
+  const w = 640, h = 220, base = 150;
   const c = makeCanvas(w, h), g = c.getContext('2d');
-  const puffs = [];
-  for (let i = 0; i < 46; i++) { const u = rng(), env = Math.sin(u * PI) ** 0.7; const r = (14 + rng() * 30) * (0.45 + env * 0.75); puffs.push([x0 + u * len, base - r * 0.6 - env * rng() * 46, r]); }
-  puffs.sort((p, q) => q[1] - p[1]);
-  for (const [x, y, r] of puffs) {
+  for (const [x, y, r] of puffs.slice().sort((p, q) => q[1] - p[1])) {
     const gr = g.createRadialGradient(x - r * 0.15, y - r * 0.35, r * 0.1, x, y, r);
-    gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.55, 'rgba(244,246,250,0.35)'); gr.addColorStop(1, 'rgba(230,236,244,0)');
+    gr.addColorStop(0, 'rgba(255,255,255,0.6)'); gr.addColorStop(0.55, 'rgba(244,246,250,0.38)'); gr.addColorStop(1, 'rgba(230,236,244,0)');
     g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
   }
-  // shade the underside, then trim a soft flat base
   g.globalCompositeOperation = 'source-atop';
   const sh = g.createLinearGradient(0, base - 60, 0, base + 10); sh.addColorStop(0, 'rgba(150,162,186,0)'); sh.addColorStop(1, 'rgba(140,152,178,0.55)'); g.fillStyle = sh; g.fillRect(0, 0, w, h);
   g.globalCompositeOperation = 'destination-out';
   const cut = g.createLinearGradient(0, base - 6, 0, base + 14); cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(1, 'rgba(0,0,0,1)'); g.fillStyle = cut; g.fillRect(0, base - 6, w, h);
   return c;
 }
-const STARS = [];
+// the night sky: a fixed star chart [x 0-999, height 0-750, size]
+const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199 37 5,223 248 10,246 610 4,268 140 6,291 377 8,315 22 4,338 205 5,359 466 11,383 89 6,404 318 4,' +
+  '428 555 5,451 171 9,470 41 5,493 262 6,517 690 4,539 128 7,560 401 5,584 9 10,606 233 4,627 506 6,649 77 5,672 351 13,694 160 4,716 598 6,739 28 7,760 286 5,783 441 4,' +
+  '805 111 9,826 640 5,848 215 6,871 58 4,893 372 8,914 176 5,937 532 6,958 13 11,981 297 4,12 330 6,46 612 4,88 266 5,117 18 6,140 486 4,164 213 7,210 120 4,233 431 5,' +
+  '257 57 8,280 539 4,304 288 6,327 133 4,349 640 5,372 31 7,395 238 4,417 379 6,440 97 5,462 498 4,482 199 12,505 362 5,528 64 4,551 291 6,573 577 4,595 148 5,617 42 7,' +
+  '638 268 4,661 455 6,683 99 5,705 220 4,727 380 8,750 154 4,772 67 6,794 520 5,816 247 4,838 16 6,859 330 5,882 123 4,904 466 7,925 84 5,947 252 4,969 404 6,990 144 5,' +
+  '62 160 4,191 345 5,362 166 4,545 205 4,703 48 5,866 278 4,412 6 5,650 182 6,300 80 4,820 395 4,140 600 5,975 600 4';
+const STARS = STAR_CHART.split(',').map((t, i) => { const [x, y, r] = t.split(' ').map(Number); return [x / 1000, y / 1000, r / 10, (i * 2.39996) % TAU]; });
 function initDynamic() {
-  for (let i = 0; i < 6; i++) CLOUDS.push({ spr: makeCloud(400 + i), x: -400 + i * 480 + rnd(-120, 120), y: rnd(0.08, 0.34), s: rnd(0.8, 1.5), v: rnd(3, 7) });
-  const rng = mulberry32(3);
-  for (let i = 0; i < 220; i++) STARS.push([rng(), Math.pow(rng(), 1.6) * 0.75, 0.3 + rng() * 1.1, rng() * TAU]);
+  for (const [k, x, y, sc, v] of CLOUD_PLACES) CLOUDS.push({ spr: makeCloud(CLOUD_SHAPES[k]), x, y, s: sc, v });
   initGrass(); initReeds(); initFlowers(); initFoliageSprites(); initForeground(); Water.init();
 }
 function horizonY() { return (1000 - W.cy0 * (1 - 0.1) - View.cy * 0.1) * View.z + View.sh / 2; }
@@ -90,20 +102,31 @@ function drawSky(ctx) {
 // ---------- grass, reeds, flowers ----------
 const GRASS = { back: [], front: [], base: [] }, REEDS = [], FLOWERS = [];
 const pushers = []; // {x,y,r,s}
+// blades come from authored swatches laid end to end; alternate swatches are mirrored and each takes
+// its height and lean from a fixed sequence, so the meadow never shows an obvious repeat
+const BACK_SW = [[0, 14, -0.1, 0], [2.6, 19, 0.08, 1], [5.4, 11, -0.2, 2], [8.1, 22, 0.12, 0], [11.3, 15, -0.05, 3], [14, 18, 0.2, 1], [16.9, 12, -0.15, 0], [19.8, 24, 0.05, 2],
+  [22.4, 16, -0.22, 1], [25.6, 20, 0.14, 3], [28.3, 13, -0.08, 0], [31.1, 17, 0.18, 2], [34.2, 21, -0.12, 1], [37, 12, 0.1, 0], [40.1, 18, -0.18, 3], [43.3, 15, 0.22, 1], [45.9, 20, -0.02, 2]];
+const FRONT_SW = [[1.5, 9, -0.15, 1, 5], [6.8, 13, 0.1, 0, 7], [12.2, 8, 0.25, 2, 4.5], [17.5, 15, -0.05, 3, 8], [23.1, 10, -0.25, 1, 6], [28.4, 12, 0.15, 0, 5], [33.6, 7, -0.1, 2, 7.5],
+  [39, 14, 0.2, 1, 4.8], [44.2, 9, -0.2, 3, 6.5]];
+const SW_VAR = [[1, 0], [0.88, 0.06], [1.12, -0.05], [0.95, 0.1], [1.05, -0.1], [0.9, 0], [1.18, 0.04], [0.97, -0.07], [1.08, 0.08]];
+const BASE_SW = [[0, 5, -0.3, 0, 5.2], [1.3, 9, 0.1, 1, 4.6], [2.4, 4, 0.35, 2, 6.1], [3.8, 7, -0.15, 3, 5.5], [5.1, 10, 0.2, 0, 4.8], [6.3, 5, -0.4, 1, 6.4], [7.6, 8, 0.05, 2, 5],
+  [8.9, 4, 0.3, 3, 5.8], [10.2, 7, -0.2, 0, 4.5], [11.2, 6, 0.15, 1, 6]];
 function initGrass() {
-  const rng = mulberry32(17);
-  for (let x = 2; x < W.w; x += 2.6 + rng() * 2.6) {
-    if (isWater(x + 4) || isWater(x - 4)) continue;
-    if ((x > 1632 && x < 1700) || (x > 2352 && x < 2402)) continue; // bank stones half in the water
-    const atProp = PROP_FEET.some(([a, b]) => x > a - 2 && x < b + 2);
-    const tall = (x < 420 || x > 3350 || (x > 2650 && x < 2760)) ? 1.5 : 1;
-    GRASS.back.push({ x, h: (10 + rng() * 16) * tall, lean: (rng() - 0.5) * 0.5, c: (rng() * 4) | 0, ph: rng() * TAU, b: 0 });
-    if (atProp) continue; // the near row would hang in front of the stone
-    if (rng() < 0.55) GRASS.front.push({ x: x + rng() * 2, h: (6 + rng() * 10) * tall, lean: (rng() - 0.5) * 0.6, c: (rng() * 4) | 0, ph: rng() * TAU, dy: 4 + rng() * 5, b: 0 });
+  const tallAt = x => (x < 420 || x > 3350 || (x > 2650 && x < 2760)) ? 1.5 : 1;
+  const skip = x => isWater(x + 4) || isWater(x - 4) || (x > 1632 && x < 1700) || (x > 2352 && x < 2402); // bank stones half in the water
+  for (let si = 0; si * 48 < W.w; si++) {
+    const [hs, lb] = SW_VAR[si % SW_VAR.length], m = si % 2, x0 = si * 48;
+    for (const [dx, h, lean, c] of BACK_SW) { const x = x0 + (m ? 48 - dx : dx) + 1; if (x > W.w || skip(x)) continue; GRASS.back.push({ x, h: h * hs * tallAt(x), lean: (m ? -lean : lean) + lb, c, ph: x * 0.37 % TAU, b: 0 }); }
+    for (const [dx, h, lean, c, dy] of FRONT_SW) {
+      const x = x0 + (m ? 48 - dx : dx); if (x > W.w || skip(x) || PROP_FEET.some(([a, b]) => x > a - 2 && x < b + 2)) continue; // the near row would hang in front of the stone
+      GRASS.front.push({ x, h: h * hs * tallAt(x), lean: (m ? -lean : lean) + lb, c, ph: x * 0.53 % TAU, dy, b: 0 });
+    }
   }
-  // short tufts growing where stone and wood meet the soil (drawn in front of the props)
-  const r2 = mulberry32(23);
-  for (const [a, b] of PROP_FEET) for (let x = a - 4; x < b + 4; x += 0.8 + r2() * 1.5) { if (isWater(x)) continue; const edge = Math.min(x - a, b - x) < 10; GRASS.base.push({ x, h: (3 + r2() * (edge ? 9 : 6)), lean: (r2() - 0.5) * 0.9, c: (r2() * 4) | 0, ph: r2() * TAU, dy: 4.5 + r2() * 2, b: 0 }); } // rooted below every prop's bottom edge
+  GRASS.back.sort((p, q) => p.x - q.x); GRASS.front.sort((p, q) => p.x - q.x);
+  // short tufts growing where stone and wood meet the soil, rooted below every prop's bottom edge
+  for (const [a, b] of PROP_FEET) for (let si = 0, x0 = a - 4; x0 < b + 4; si++, x0 += 12) {
+    for (const [dx, h, lean, c, dy] of BASE_SW) { const x = x0 + (si % 2 ? 12 - dx : dx); if (x >= b + 4 || isWater(x)) continue; const edge = Math.min(x - a, b - x) < 10; GRASS.base.push({ x, h: h * (edge ? 1.35 : 0.85) * SW_VAR[si % 9][0], lean: lean + SW_VAR[si % 9][1], c, ph: x * 0.71 % TAU, dy, b: 0 }); }
+  }
   GRASS.base.sort((p, q) => p.x - q.x);
 }
 const GRASS_COLS = ['#5d7a30', '#7f9640', '#a3a94f', '#45632a'];
@@ -125,13 +148,13 @@ function drawGrass(ctx, list, front) {
   }
   for (let k = 0; k < 4; k++) { ctx.fillStyle = front ? shade(GRASS_COLS[k], -0.25) : GRASS_COLS[k]; ctx.fill(paths[k]); }
 }
-function initReeds() {
-  const rng = mulberry32(23);
-  const add = (x) => REEDS.push({ x, h: 60 + rng() * 70, lean: (rng() - 0.5) * 0.2, ph: rng() * TAU, cat: rng() < 0.35, w: 1.6 + rng() });
-  for (let i = 0; i < 14; i++) add(W.wx0 - 10 + rng() * 60);
-  for (let i = 0; i < 12; i++) add(W.wx1 - 50 + rng() * 40);
-  for (let i = 0; i < 8; i++) add(1700 + rng() * 80);
-}
+// reeds along both banks: [x, height, lean, has a cattail, stem width]
+const REED_LIST = [[1686, 96, -0.08, 1, 2.2], [1690, 72, 0.05, 0, 1.8], [1695, 118, -0.02, 1, 2.4], [1699, 84, 0.09, 0, 1.7], [1703, 64, -0.12, 0, 2], [1707, 104, 0.04, 1, 2.3],
+  [1712, 90, -0.06, 0, 1.9], [1717, 126, 0.07, 1, 2.5], [1722, 70, -0.1, 0, 1.7], [1727, 98, 0.02, 0, 2.1], [1733, 80, 0.1, 1, 2], [1739, 110, -0.04, 0, 2.3], [1745, 66, 0.08, 0, 1.8],
+  [1752, 88, -0.07, 0, 2], [1760, 74, 0.05, 1, 1.9], [1768, 94, -0.03, 0, 2.2], [1776, 62, 0.09, 0, 1.7],
+  [2318, 82, 0.06, 0, 1.9], [2324, 108, -0.05, 1, 2.3], [2329, 70, 0.1, 0, 1.8], [2334, 120, -0.02, 1, 2.5], [2339, 90, 0.07, 0, 2], [2343, 64, -0.1, 0, 1.7], [2347, 100, 0.03, 1, 2.2],
+  [2351, 76, -0.06, 0, 1.9], [2355, 114, 0.05, 0, 2.4], [2359, 86, -0.08, 1, 2], [2362, 68, 0.04, 0, 1.8]];
+function initReeds() { REED_LIST.forEach(([x, h, lean, cat, w], i) => REEDS.push({ x, h, lean, ph: i * 1.7 % TAU, cat: !!cat, w })); }
 function reedGeom(r) {
   const by = Math.min(groundAt(r.x), W.waterY + 6) + 2; const a = r.lean + windAt(r.x) * 0.22 * (0.7 + 0.3 * Math.sin(W.t * 1.7 + r.ph)) + r.b * 0.5;
   return [by, a, r.x + Math.sin(a) * r.h, by - Math.cos(a) * r.h];
@@ -150,13 +173,15 @@ function drawReeds(ctx, mirror) {
     if (!mirror) { ctx.fillStyle = '#4d6a2c'; ctx.beginPath(); ctx.moveTo(r.x - 1, by); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3 - 3, by - r.h * 0.35, r.x + Math.sin(a + 0.5) * r.h * 0.6, by - r.h * 0.55); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3, by - r.h * 0.3, r.x + 2, by); ctx.fill(); }
   }
 }
+// wildflowers: [x, stem height, kind 0 daisy / 1 buttercup / 2 violet, lean]
+const FLOWER_LIST = [[1056, 18, 0, 0.05], [1068, 26, 1, -0.1], [1081, 15, 2, 0.08], [1097, 30, 0, -0.04], [1110, 22, 1, 0.12], [1128, 17, 0, -0.08], [1146, 28, 2, 0.02], [1163, 20, 0, 0.1],
+  [1189, 24, 1, -0.12], [1214, 16, 0, 0.06], [1238, 31, 0, -0.02], [1262, 19, 2, 0.09], [1287, 25, 1, -0.07], [1311, 14, 0, 0.04], [1336, 27, 0, -0.1], [1358, 21, 1, 0.11], [1377, 33, 0, -0.05],
+  [1394, 18, 2, 0.07], [1552, 24, 0, -0.06], [1561, 17, 1, 0.1], [1621, 22, 0, 0.03], [1628, 29, 2, -0.09],
+  [2526, 20, 0, 0.06], [2568, 27, 1, -0.08], [2584, 16, 0, 0.1], [2603, 31, 0, -0.03], [2621, 19, 2, 0.07], [2642, 24, 1, -0.11], [2660, 15, 0, 0.05], [2681, 28, 0, -0.06], [2699, 21, 1, 0.09],
+  [2718, 34, 0, -0.02], [2734, 18, 2, 0.08], [2748, 25, 0, -0.1], [3156, 23, 0, 0.04], [3168, 30, 1, -0.07], [3180, 18, 0, 0.1], [3232, 26, 2, -0.05], [3247, 20, 0, 0.08], [3261, 32, 1, -0.03],
+  [3276, 17, 0, 0.06], [3286, 24, 0, -0.09]];
 function initFlowers() {
-  const rng = mulberry32(29);
-  for (let i = 0; i < 70; i++) {
-    const x = rng() < 0.5 ? 1050 + rng() * 600 : rng() < 0.5 ? 2500 + rng() * 300 : 3150 + rng() * 300;
-    if (isWater(x) || (x > 1570 && x < 1615) || PROP_FEET.some(([a, b]) => x > a - 6 && x < b + 6)) continue;
-    const k = rng(); FLOWERS.push({ x, h: 14 + rng() * 22, kind: k < 0.45 ? 'daisy' : k < 0.75 ? 'butter' : 'violet', ph: rng() * TAU, b: 0, lean: (rng() - 0.5) * 0.3 });
-  }
+  FLOWER_LIST.forEach(([x, h, k, lean], i) => FLOWERS.push({ x, h, kind: ['daisy', 'butter', 'violet'][k], ph: i * 2.3 % TAU, b: 0, lean }));
   FLOWERS.sort((a, b) => a.x - b.x);
 }
 function drawFlowers(ctx) {
@@ -171,18 +196,21 @@ function drawFlowers(ctx) {
     else { ctx.fillStyle = '#8a6cc4'; for (let k = 0; k < 5; k++) { const aa = k / 5 * TAU; ctx.beginPath(); ctx.arc(tx + Math.cos(aa) * 1.8, ty + Math.sin(aa) * 1.4, 1.6, 0, TAU); ctx.fill(); } ctx.fillStyle = '#f0e070'; ctx.beginPath(); ctx.arc(tx, ty, 0.8, 0, TAU); ctx.fill(); }
   }
 }
-// front foliage sprites that sway
 const FSPR = [];
+// front foliage sprays that sway: [x, y, rx, ry, template]
+const SPRAY_T = [
+  [[0, 0.1, 0.62, 2], [-0.55, 0.22, 0.45, 1], [0.55, 0.12, 0.48, 3], [-0.2, -0.36, 0.42, 3], [0.3, -0.34, 0.4, 3]],
+  [[-0.3, 0.1, 0.55, 1], [0.32, 0.05, 0.58, 2], [0, -0.38, 0.45, 3], [0.7, 0.25, 0.34, 2], [-0.72, 0.28, 0.3, 1]],
+  [[0, 0, 0.66, 2], [-0.6, 0.15, 0.4, 1], [0.6, 0.2, 0.38, 2], [0.18, -0.42, 0.36, 3]]];
 function initFoliageSprites() {
-  const list = [[400, 655, 50, 32], [990, 672, 55, 34], [330, 520, 46, 32], [1040, 528, 50, 32], [520, 430, 60, 36], [830, 405, 60, 36], [700, 250, 70, 40], [270, 690, 40, 26], [1100, 690, 40, 26], [600, 610, 36, 24], [760, 600, 36, 24]];
-  const pal = PAL;
-  let s = 1;
-  for (let [x, y, rx, ry] of list) {
+  const list = [[400, 655, 50, 32, 0], [990, 672, 55, 34, 1], [330, 520, 46, 32, 2], [1040, 528, 50, 32, 0], [520, 430, 60, 36, 1], [830, 405, 60, 36, 2], [700, 250, 70, 40, 0],
+    [270, 690, 40, 26, 1], [1100, 690, 40, 26, 2], [600, 610, 36, 24, 0], [760, 600, 36, 24, 1]];
+  list.forEach(([x, y, rx, ry, t], i) => {
     rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
     const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    foliage(g, w / 2, h / 2, rx, ry, (rx * ry / 7) | 0, 3000 + s++, pal, 10);
-    FSPR.push({ c, x, y, w, h, ph: rnd(TAU), b: 0 });
-  }
+    leafMass(g, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 });
+    FSPR.push({ c, x, y, w, h, ph: i * 1.9 % TAU, b: 0 });
+  });
 }
 function drawFoliageSprites(ctx) {
   for (const f of FSPR) {
@@ -194,18 +222,24 @@ function drawFoliageSprites(ctx) {
 }
 // foreground (parallax 1.3) blurred grasses
 const FG = [];
+// three authored clumps of tall blades [x, height, lean]; some carry a fern frond
+const FG_DESIGNS = [
+  { blades: [[34, 120, -0.2], [44, 170, 0.1], [52, 90, -0.25], [63, 200, 0.18], [71, 140, -0.08], [82, 110, 0.28], [90, 185, -0.15], [101, 150, 0.05], [110, 95, 0.3], [121, 205, -0.1],
+    [130, 130, 0.22], [141, 165, -0.24], [150, 100, 0.12], [160, 190, -0.05], [171, 125, 0.26], [180, 155, -0.18], [192, 105, 0.08], [203, 175, -0.28], [212, 135, 0.16], [224, 90, -0.1]], fern: 1 },
+  { blades: [[40, 150, 0.15], [58, 210, -0.1], [77, 120, 0.25], [96, 185, -0.2], [118, 140, 0.05], [135, 215, 0.12], [152, 110, -0.26], [170, 175, 0.2], [188, 130, -0.08], [206, 195, 0.18],
+    [222, 100, -0.22]], fern: 0 },
+  { blades: [[60, 80, -0.3], [70, 110, -0.12], [80, 95, 0.05], [90, 130, -0.2], [100, 120, 0.18], [110, 150, -0.05], [120, 105, 0.26], [130, 140, 0.1], [140, 90, -0.16], [150, 125, 0.22],
+    [160, 100, -0.25], [170, 115, 0.14], [180, 85, 0.3]], fern: 1 }];
+// [design, x, size, opacity]
+const FG_PLACES = [[0, -300, 0.95, 0.55], [1, 320, 1.1, 0.6], [2, 940, 0.9, 0.5], [0, 1560, 1.05, 0.62], [2, 2180, 1.15, 0.56], [1, 2800, 0.92, 0.6], [0, 3420, 1.2, 0.52], [2, 4040, 1, 0.64], [1, 4660, 1.08, 0.58]];
 function initForeground() {
-  const rng = mulberry32(41);
-  for (let i = 0; i < 9; i++) {
-    const w = 260, h = 220;
-    const c = softSprite(w, h, 5, (g) => {
-      g.fillStyle = '#000';
-      // blades start well below the sprite's bottom edge so they stay solid right down to the screen edge
-      for (let k = 0; k < 34; k++) { const x = 30 + rng() * 200, hh = 60 + rng() * 150, a = (rng() - 0.5) * 0.6, b0 = h + 40; g.beginPath(); g.moveTo(x - 3.5, b0); g.lineTo(x - 3, h); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5, h - hh * 0.6, x + Math.sin(a) * hh, h - hh); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5 + 2, h - hh * 0.55, x + 3, h); g.lineTo(x + 3.5, b0); g.fill(); }
-      if (rng() < 0.6) fern(g, 130, h + 4, 140, -PI / 2 - 0.6, (rng() * 1e5) | 0, '#000', '#000');
-    });
-    FG.push({ c, x: -300 + i * 620 + rng() * 300, w, h, ph: rng() * TAU, a: 0.5 + rng() * 0.2, s: 0.85 + rng() * 0.35 });
-  }
+  const sprites = FG_DESIGNS.map(d => softSprite(260, 220, 5, (g) => {
+    const h = 220; g.fillStyle = '#000';
+    // blades start well below the sprite's bottom edge so they stay solid right down to the screen edge
+    for (const [x, hh, a] of d.blades) { const b0 = h + 40; g.beginPath(); g.moveTo(x - 3.5, b0); g.lineTo(x - 3, h); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5, h - hh * 0.6, x + Math.sin(a) * hh, h - hh); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5 + 2, h - hh * 0.55, x + 3, h); g.lineTo(x + 3.5, b0); g.fill(); }
+    if (d.fern) fern(g, 130, h + 4, 140, -PI / 2 - 0.6, 1, '#000', '#000');
+  }));
+  FG_PLACES.forEach(([d, x, sc, a], i) => FG.push({ c: sprites[d], x, w: 260, h: 220, ph: i * 2.1 % TAU, a, s: sc }));
 }
 // near, out-of-focus grass in front of everything: scrolls faster than the world (parallax 1.3)
 // and is anchored to the bottom edge of the screen
@@ -230,7 +264,7 @@ const Water = {
   dx: 5, n: 0, h: null, v: null, ripples: [], pads: [],
   init() {
     this.n = Math.ceil((W.wx1 - W.wx0) / this.dx) + 1; this.h = new Float32Array(this.n); this.v = new Float32Array(this.n);
-    const rng = mulberry32(5); for (let i = 0; i < 7; i++) this.pads.push({ x: lerp(W.wx0 + 60, W.wx1 - 90, rng()), r: 9 + rng() * 6, a: rng() * TAU, flower: rng() < 0.3, vx: 0 });
+    for (const [x, r, a, flower] of [[1800, 12, 0.4, 0], [1862, 10, 2.1, 1], [1990, 14, 4, 0], [2060, 9, 1.2, 0], [2150, 13, 5.2, 1], [2230, 11, 3.1, 0], [2268, 10, 0.9, 0]]) this.pads.push({ x, r, a, flower: !!flower, vx: 0 });
   },
   hAt(x) { const u = (x - W.wx0) / this.dx; if (u < 0 || u >= this.n - 1) return 0; const i = u | 0, f = u - i; return lerp(this.h[i], this.h[i + 1], f) + this.ambient(x); },
   ambient(x) { return Math.sin(x * 0.05 + W.t * 2.2) * 0.4 * W.wind + Math.sin(x * 0.11 - W.t * 3.1) * 0.25; },
