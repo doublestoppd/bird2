@@ -249,6 +249,7 @@ function render() {
   Hand.draw(ctx); if (Hand.holding) drawObj(ctx, Hand.holding);
   M('hand');
   Parts.draw(ctx, false);
+  drawShafts(ctx);
   M('parts');
   drawMist(ctx);
   M('mist');
@@ -256,7 +257,6 @@ function render() {
   M('fg');
   Rain.draw(ctx);
   M('rain');
-  drawShafts(ctx);
   M('shafts');
   drawGrade(ctx);
   M('grade');

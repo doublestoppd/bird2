@@ -360,19 +360,32 @@ const Rain = { drops: [], draw(ctx) {
 } };
 
 // ---------- light shafts & grade ----------
+// sunbeams through gaps in the walnut tree's canopy: they start among the leaves,
+// slant away from the sun, widen and fade toward the ground, and shimmer as the leaves move
+const GAPS = [[480, 520, 22], [575, 445, 16], [700, 470, 26], [820, 430, 18], [925, 515, 22], [1005, 615, 14], [375, 612, 14], [770, 560, 12]];
 function drawShafts(ctx) {
-  const k = (1 - W.night) * (1 - W.rain) * (W.sunUp ? 1 : 0) * smoothstep(0, 0.35, W.sunEl);
-  if (k < 0.02) return; const v = View;
-  ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); ctx.globalCompositeOperation = 'screen';
-  const sx = W.sunScreen ? W.sunScreen[0] : v.sw * 0.7;
-  for (let i = 0; i < 5; i++) {
-    const a = 0.05 * k * (0.5 + 0.5 * Math.sin(W.t * 0.23 + i * 1.7)) * (0.6 + 0.4 * vnoise(W.t * 0.1 + i * 5));
-    const x = ((i * 0.23 + 0.1) * v.sw * 1.4 - (v.cx * v.z * 0.4) % (v.sw * 1.4) + v.sw * 1.4) % (v.sw * 1.4) - v.sw * 0.2;
-    const lean = (x - sx) * 0.45 + 60, w = 40 + i * 18;
-    const g = ctx.createLinearGradient(x, 0, x + lean, v.sh); g.addColorStop(0, `rgba(255,236,190,${a})`); g.addColorStop(1, 'rgba(255,236,190,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - w * 0.3, 0); ctx.lineTo(x + w * 0.3, 0); ctx.lineTo(x + lean + w, v.sh); ctx.lineTo(x + lean - w, v.sh); ctx.fill();
+  const k = (1 - W.night) * (1 - W.rain * 0.9) * (W.sunUp ? 1 : 0) * smoothstep(0.05, 0.35, W.sunEl);
+  if (k < 0.02 || View.cx - View.hw > 1250 || View.cx + View.hw < 200) return;
+  worldXform(ctx, 1); ctx.save(); ctx.globalCompositeOperation = 'screen';
+  // the sun is to the right in the morning and to the left in the evening; lower sun = longer slant
+  const slope = clamp(-(W.sunX - 0.5) * 1.6 / Math.max(0.35, W.sunEl), -1.4, 1.4);
+  const warm = smoothstep(0.55, 0.2, W.sunEl), col = [255, lerp(240, 214, warm), lerp(205, 160, warm)];
+  for (const [gx, gy, w] of GAPS) {
+    const flick = 0.55 + 0.45 * vnoise(W.t * 0.7 + gx * 0.1) * (0.6 + W.wind) ;
+    const a = 0.2 * k * clamp(flick, 0.15, 1);
+    if (a < 0.01) continue;
+    const ex = gx + slope * (groundAt(gx) - gy), ey = groundAt(ex);
+    const len = Math.hypot(ex - gx, ey - gy), nx = -(ey - gy) / len, ny = (ex - gx) / len;
+    const w0 = w * 0.5, w1 = w * 1.9;
+    const g = ctx.createLinearGradient(gx, gy, ex, ey);
+    g.addColorStop(0, rgbStr(col, 0)); g.addColorStop(0.08, rgbStr(col, a)); g.addColorStop(0.55, rgbStr(col, a * 0.55)); g.addColorStop(1, rgbStr(col, 0));
+    ctx.fillStyle = g; ctx.beginPath();
+    ctx.moveTo(gx + nx * w0, gy + ny * w0); ctx.lineTo(ex + nx * w1, ey + ny * w1); ctx.lineTo(ex - nx * w1, ey - ny * w1); ctx.lineTo(gx - nx * w0, gy - ny * w0); ctx.closePath(); ctx.fill();
+    // a soft dapple where the beam lands
+    const pg = ctx.createRadialGradient(ex, ey, 0, ex, ey, w1 * 1.4); pg.addColorStop(0, rgbStr(col, a * 0.9)); pg.addColorStop(1, rgbStr(col, 0));
+    ctx.fillStyle = pg; ctx.save(); ctx.translate(ex, ey); ctx.scale(1, 0.22); ctx.beginPath(); ctx.arc(0, 0, w1 * 1.4, 0, TAU); ctx.restore(); ctx.fill();
   }
-  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
 }
 let vignetteC = null, vignetteKey = '';
 // a fixed (non-animated) film-grain texture, laid over the frame at device-pixel scale
