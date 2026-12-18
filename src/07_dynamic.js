@@ -297,6 +297,27 @@ const Water = {
     gr.addColorStop(0, rgbStr(mixRgb(refl, [40, 90, 90], 0.35), 0.92)); gr.addColorStop(0.12, rgbStr(mixRgb(refl, [30, 70, 75], 0.65), 0.85)); gr.addColorStop(0.5, 'rgba(22,52,52,0.85)'); gr.addColorStop(1, 'rgba(14,32,30,0.9)');
     ctx.fillStyle = gr; ctx.fill();
   },
+  // the scene above the water, mirrored into the pond. The pond is drawn as a side-on cutaway, so the mirrored view is
+  // squeezed vertically (as on water seen at a low angle) to bring the trees, hills and sky into it. It wobbles with the
+  // ripples and fades with depth.
+  reflC: null,
+  drawReflection(ctx) {
+    const v = View, cv = ctx.canvas, dpr = v.dpr, z = v.z;
+    const syW = Math.round(((W.waterY - v.cy) * z + v.sh / 2) * dpr);
+    const sx0 = Math.max(0, Math.floor(((W.wx0 - v.cx) * z + v.sw / 2) * dpr)), sx1 = Math.min(cv.width, Math.ceil(((W.wx1 - v.cx) * z + v.sw / 2) * dpr));
+    if (sx1 - sx0 < 4 || syW <= 4 || syW >= cv.height) return;
+    const D = Math.ceil(96 * z * dpr), S = Math.min(Math.ceil(D * 2.8), syW), w = sx1 - sx0;
+    if (!this.reflC || this.reflC.width < w || this.reflC.height < D) this.reflC = makeCanvas(Math.max(w, this.reflC ? this.reflC.width : 0), Math.max(D, this.reflC ? this.reflC.height : 0));
+    const rg = this.reflC.getContext('2d'); rg.setTransform(1, 0, 0, 1, 0, 0); rg.clearRect(0, 0, w, D); rg.drawImage(cv, sx0, syW - S, w, S, 0, 0, w, D);
+    ctx.save(); worldXform(ctx, 1); this.path(ctx); ctx.clip(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const h = Math.max(2, Math.round(dpr * 1.5)), t = W.t, calm = 1 - W.rain * 0.6, sc = z * dpr;
+    for (let j = 0; j < D; j += h) {
+      const k = j / D, a = 0.6 * Math.pow(1 - k, 1.1) * calm; if (a < 0.01) break;
+      const jw = j / sc, wx = (Math.sin(jw * 0.45 + t * 2.1) * (0.5 + W.wind * 1.5) + Math.sin(jw * 1.3 - t * 3.4) * 0.35 + W.rain * Math.sin(jw * 2.7 + t * 9) * 1.2) * sc * (0.5 + k * 1.2);
+      ctx.globalAlpha = a; ctx.drawImage(this.reflC, 0, D - j - h, w, h, sx0 + wx, syW + j, w, h);
+    }
+    ctx.globalAlpha = 1; ctx.restore(); worldXform(ctx, 1);
+  },
   drawSurface(ctx) {
     // surface line highlights
     ctx.save(); this.path(ctx); ctx.clip();

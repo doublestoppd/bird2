@@ -237,6 +237,7 @@ function render() {
   Ambient.drawSky(ctx);
   drawStatic(ctx);
   M('bg');
+  if (!SK.crown) drawCrown(ctx);
   M('main');
   worldXform(ctx, 1);
   drawGrass(ctx, GRASS.back, false);
@@ -244,6 +245,7 @@ function render() {
   M('grassb');
   // pond with reflections
   Water.drawBody(ctx);
+  if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(ctx);
   if (bird.cx > W.wx0 - 80 && bird.cx < W.wx1 + 80 && bird.cy > W.waterY - 260) {
     ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = bird.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; drawBird(ctx, p, { mirror: true }); p.cy = save; ctx.restore();
   }
@@ -283,7 +285,7 @@ function render() {
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   Indicator.draw(ctx);
-  if (Q.ft < 24 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); }
+  if (Q.ft < 24 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); LIMBS.prefetch(260); }
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
@@ -360,6 +362,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G };
+  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown };
 }
 boot();

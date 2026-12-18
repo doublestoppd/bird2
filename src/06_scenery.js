@@ -576,34 +576,107 @@ function drawGroundTile(g, r) {
   g.beginPath(); for (let x = x0; x <= x1; x += 3) { const y = groundAt(x) + 3.5; x === x0 ? g.moveTo(x, y) : g.lineTo(x, y); }
   g.strokeStyle = 'rgba(22,34,12,0.16)'; g.lineWidth = 6; g.stroke(); g.strokeStyle = 'rgba(22,34,12,0.12)'; g.lineWidth = 2.5; g.stroke();
 }
-function drawTreeTile(g, r) {
-  // crown: shaded interior, then sprays, all behind the limbs
+// The crown moves with the wind, so it is not baked into the static tiles. The static layer keeps only the shaded
+// interior and the trunk; the sprays are cached as separate sprites drawn each frame with their own sway, and the
+// rigid limbs (the bird's perches) sit in their own tile layer drawn between them.
+function drawTreeBack(g, r) {
   if (r.y0 < 760) leafMass(g, CANOPY_BACK, CANOPY_BACK_C, { n: 10, leaf: 8.5 });
-  for (let i = 0; i < CANOPY.length; i++) { const b = CANOPY_BOX[i]; if (b[2] < r.x0 || b[0] > r.x1 || b[3] < r.y0 || b[1] > r.y1) continue; leafMass(g, CANOPY[i], CANOPY_C, { n: 10, leaf: 9 }); }
-  // limbs behind the trunk, twigs, then the trunk
-  const limbs = TREE.limbs;
-  for (let i = 1; i < limbs.length; i++) barkFill(g, limbs[i].pts, limbs[i].w, i, 1);
-  for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); }
-  barkFill(g, limbs[0].pts, limbs[0].w, 0, 0.12);
-  // knot hollow
-  g.fillStyle = '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill();
+  drawTrunk(g);
+}
+function drawTrunk(g) {
+  barkFill(g, TREE.limbs[0].pts, TREE.limbs[0].w, 0, 0.12);
+  g.fillStyle = '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill(); // knot hollow
   g.strokeStyle = 'rgba(160,130,95,0.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(653, 905, 11, 16, 0.05, 0, TAU); g.stroke();
-  // leaf sprays along the twigs, and a small mass at each tip
+}
+const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1060],
+  draw(g, r) {
+    g.save(); g.beginPath(); g.rect(r.x0, r.y0, r.x1 - r.x0, Math.min(r.y1, 1060) - r.y0); g.clip(); // the trunk's foot stays in the static layer, under the soil line
+    const limbs = TREE.limbs;
+    for (let i = 1; i < limbs.length; i++) barkFill(g, limbs[i].pts, limbs[i].w, i, 1);
+    for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); }
+    drawTrunk(g); g.restore();
+  } });
+// leaves along one twig, and a small mass at its tip
+function drawSpray(g, t) {
+  const n = t.pts.length, e = t.pts[n - 1], q = t.pts[n - 2], a = Math.atan2(e[1] - q[1], e[0] - q[0]);
   const P = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
-  for (const t of TREE.twigs) {
-    const n = t.pts.length, e = t.pts[n - 1], q = t.pts[n - 2], a = Math.atan2(e[1] - q[1], e[0] - q[0]);
-    if (e[0] + 40 < r.x0 || e[0] - 80 > r.x1 || e[1] + 40 < r.y0 || e[1] - 80 > r.y1) continue;
-    SPRAY.forEach(([u, side, len, tone], i) => {
-      const k = Math.min(n - 2, Math.floor(u * (n - 1))), f = u * (n - 1) - k, x = lerp(t.pts[k][0], t.pts[k + 1][0], f), y = lerp(t.pts[k][1], t.pts[k + 1][1], f);
-      leafShape(P[tone], x, y, len, len * 0.32, a + side * (0.7 + (i % 3) * 0.18));
-    });
+  SPRAY.forEach(([u, side, len, tone], i) => {
+    const k = Math.min(n - 2, Math.floor(u * (n - 1))), f = u * (n - 1) - k, x = lerp(t.pts[k][0], t.pts[k + 1][0], f), y = lerp(t.pts[k][1], t.pts[k + 1][1], f);
+    leafShape(P[tone], x, y, len, len * 0.32, a + side * (0.7 + (i % 3) * 0.18));
+  });
+  g.fillStyle = CANOPY_C.lit; g.fill(P[1]); g.fillStyle = CANOPY_C.sun; g.fill(P[2]); g.fillStyle = CANOPY_C.hi; g.fill(P[3]);
+  const cx = e[0] + Math.cos(a) * 6, cy = e[1] + Math.sin(a) * 6 - 2;
+  leafMass(g, [[cx - 4, cy + 3, 7, 1], [cx + 2, cy - 1, 9, 3]], CANOPY_C, { n: 8, leaf: 6 });
+}
+// sprites: one per leaf cluster (behind the limbs) and one per twig spray (in front). Each pivots near where it is held,
+// and has a damped spring so a landing bird or a passing wingbeat can set it shaking.
+const CROWN = { spr: [], cache: new Map(), px: 0, renders: 0 };
+{
+  const core = [660, 560];
+  CANOPY.forEach((c, i) => { const b = CANOPY_BOX[i], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    CROWN.spr.push({ id: 'm' + i, front: false, box: [b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4], piv: [lerp(cx, core[0], 0.45), lerp(cy, core[1], 0.45)], amp: 1, ph: i * 1.7, f: 1.15 + (i % 4) * 0.17, j: 0, jv: 0, draw: g => leafMass(g, c, CANOPY_C, { n: 10, leaf: 9 }) }); });
+  TREE.twigs.forEach((t, i) => { let a = 1e9, b = -1e9, d = 1e9, e = -1e9; for (const [x, y] of t.pts) { a = Math.min(a, x); b = Math.max(b, x); d = Math.min(d, y); e = Math.max(e, y); }
+    CROWN.spr.push({ id: 't' + i, front: true, box: [a - 24, d - 24, b + 24, e + 24], piv: t.pts[0], amp: 2.3, ph: i * 2.3 + 0.5, f: 1.8 + (i % 3) * 0.23, j: 0, jv: 0, draw: g => drawSpray(g, t) }); });
+}
+function crownSprite(sp, res) {
+  const key = sp.id + ',' + res; let e = CROWN.cache.get(key);
+  if (!e) {
+    if (CROWN.renders > 2) { for (const r of RES_STEPS) { const f = CROWN.cache.get(sp.id + ',' + r); if (f && (!e || Math.abs(r - res) < Math.abs(e.r - res))) e = f; } if (e) { e.last = View.frame; return e; } }
+    CROWN.renders++; const [x0, y0, x1, y1] = sp.box, c = makeCanvas((x1 - x0) * res, (y1 - y0) * res), g = c.getContext('2d');
+    g.scale(c.width / (x1 - x0), c.height / (y1 - y0)); g.translate(-x0, -y0); sp.draw(g);
+    e = { c, r: res, last: View.frame, key }; CROWN.cache.set(key, e); CROWN.px += c.width * c.height;
+    if (CROWN.px > 24e6) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; } }
   }
-  g.fillStyle = CANOPY_C.mid; g.fill(P[0]); g.fillStyle = CANOPY_C.lit; g.fill(P[1]); g.fillStyle = CANOPY_C.sun; g.fill(P[2]); g.fillStyle = CANOPY_C.hi; g.fill(P[3]);
-  for (const t of TREE.twigs) {
-    const n = t.pts.length, e = t.pts[n - 1], q = t.pts[n - 2], a = Math.atan2(e[1] - q[1], e[0] - q[0]);
-    const cx = e[0] + Math.cos(a) * 6, cy = e[1] + Math.sin(a) * 6 - 2; if (cx + 30 < r.x0 || cx - 30 > r.x1 || cy + 30 < r.y0 || cy - 30 > r.y1) continue;
-    leafMass(g, [[cx - 4, cy + 3, 7, 1], [cx + 2, cy - 1, 9, 3]], CANOPY_C, { n: 8, leaf: 6 });
+  e.last = View.frame; return e;
+}
+// shake the leaves near (x, y): a bird landing on or leaving a branch, or brushing through
+function jostleCrown(x, y, s) {
+  for (const sp of CROWN.spr) { const [x0, y0, x1, y1] = sp.box, d = Math.hypot(clamp(x, x0, x1) - x, clamp(y, y0, y1) - y); if (d < 40) sp.jv += s * (1 - d / 40) * (sp.front ? 1.6 : 1) * (sp.id.length % 2 ? 1 : -1) * 0.06; }
+}
+// the crown is composited (back sprays, limbs, front sprays) into one buffer covering it on screen. The buffer is
+// rebuilt when the camera moves, when a tile or sprite is still loading, and otherwise every second or third frame
+// (the sway is slow), so most frames cost a single blit.
+const CROWN_BOX = [228, 168, 1172, 1062];
+let crownC = null, crownG = null, crownKey = '', crownN = 0, crownPend = false;
+function drawCrown(ctx) {
+  const v = View, cv = ctx.canvas; if (v.cx - v.hw > 1180 || v.cx + v.hw < 220 || v.cy - v.hh > 1070) return;
+  const t = W.t, w = windAt(660), gu = W.gust, dt = 0.016;
+  for (const sp of CROWN.spr) { // springs for knocks: a landing bird, or wingbeats brushing through
+    const [x0, y0, x1, y1] = sp.box;
+    for (const p of pushers) if (p.x > x0 - p.r && p.x < x1 + p.r && p.y > y0 - p.r && p.y < y1 + p.r) sp.jv += p.s * 0.0006 * (p.x < sp.piv[0] ? 1 : -1);
+    sp.jv += (-sp.j * 60 - sp.jv * 5) * dt; sp.j += sp.jv * dt;
   }
+  const D = v.dpr, X = x => ((x - v.cx) * v.z + v.sw / 2) * D, Y = y => ((y - v.cy) * v.z + v.sh / 2) * D;
+  const bx0 = Math.max(0, Math.floor(X(CROWN_BOX[0]))), by0 = Math.max(0, Math.floor(Y(CROWN_BOX[1]))), bx1 = Math.min(cv.width, Math.ceil(X(CROWN_BOX[2]))), by1 = Math.min(cv.height, Math.ceil(Y(CROWN_BOX[3])));
+  if (bx1 <= bx0 || by1 <= by0) return;
+  const bw = bx1 - bx0, bh = by1 - by0;
+  if (!crownC || crownC.width < bw || crownC.height < bh) { crownC = makeCanvas(Math.max(bw, crownC ? crownC.width : 0), Math.max(bh, crownC ? crownC.height : 0)); crownG = crownC.getContext('2d'); crownKey = ''; }
+  const key = v.cx.toFixed(2) + ',' + v.cy.toFixed(2) + ',' + v.z.toFixed(4) + ',' + D + ',' + bx0 + ',' + by0 + ',' + bw + ',' + bh;
+  const every = typeof Q !== 'undefined' && Q.ft > 15 ? 3 : 2;
+  if (key !== crownKey || crownPend || ++crownN >= every) {
+    crownN = 0; crownKey = key; crownPend = false;
+    const g = crownG, res = quantRes(v.z * D, 4.2), k = v.z * D; CROWN.renders = v.frame < 3 ? -99 : 0;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, bw, bh);
+    const pass = (front) => {
+      g.setTransform(1, 0, 0, 1, -bx0, -by0);
+      for (const sp of CROWN.spr) {
+        if (sp.front !== front) continue; const [x0, y0, x1, y1] = sp.box;
+        if (x1 < v.cx - v.hw - 10 || x0 > v.cx + v.hw + 10 || y1 < v.cy - v.hh - 10 || y0 > v.cy + v.hh + 10) continue;
+        // wind sway: a slow lean plus a quicker flutter, each spray on its own rhythm, plus any knock
+        const a = sp.amp * ((0.006 + 0.028 * w) * Math.sin(t * sp.f + sp.ph) + 0.008 * w * Math.sin(t * sp.f * 2.7 + sp.ph * 1.3) + 0.018 * gu * Math.sin(t * 3.1 + sp.ph * 2) + 0.012 * w) + sp.j;
+        // the swing about the pivot, applied as a shift of the whole spray, snapped to device pixels (a plain blit is far cheaper than a rotated one)
+        const e = crownSprite(sp, res), [px, py] = sp.piv, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        if (e.r !== res) crownPend = true;
+        g.drawImage(e.c, Math.round(X(x0 - a * (cy - py))), Math.round(Y(y0 + a * (cx - px))), Math.round((x1 - x0) * k), Math.round((y1 - y0) * k));
+      }
+    };
+    const SK = window.__skip || {}, tp = tilePending; tilePending = false;
+    if (!SK.cback) pass(false);
+    if (!SK.limbs) { LIMBS.offX = bx0; LIMBS.offY = by0; LIMBS.draw(g); LIMBS.offX = LIMBS.offY = 0; }
+    if (!SK.cfront) pass(true);
+    if (tilePending) crownPend = true; tilePending = tp || tilePending;
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(crownC, 0, 0, bw, bh, bx0, by0, bw, bh); worldXform(ctx, 1);
 }
 // the walnut's root flare: [polyline, widths]
 const ROOTS = [
@@ -765,7 +838,7 @@ const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90,
   boxes: [[0, 200, 1200, 1500], [0, 860, 3800, 1500], [3330, 520, 3800, 1500]],
   draw(g, r) {
     drawEdges(g, r);
-    if (r.x0 < 1200 && r.y0 < 1150) drawTreeTile(g, r);
+    if (r.x0 < 1200 && r.y0 < 1150) drawTreeBack(g, r);
     if (r.x1 > 1080 && r.x0 < 1420) drawBushBody(g);
     drawGroundTile(g, r);
     if (r.x0 < 760 && r.x1 > 520) drawRoots(g);

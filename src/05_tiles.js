@@ -29,7 +29,7 @@ class TileLayer {
     const b = this.b; const bx0 = b[0], bx1 = b[2], by0 = b[1] + this.yoff, by1 = b[3] + this.yoff;
     const tx0 = Math.floor(Math.max(lx0, bx0) / T), tx1 = Math.floor(Math.min(lx1, bx1 - 0.01) / T);
     const ty0 = Math.floor(Math.max(ly0, by0) / T), ty1 = Math.floor(Math.min(ly1, by1 - 0.01) / T);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, -(this.offX || 0), -(this.offY || 0)); // offset: drawing into a buffer that starts there
     const ox = v.sw / 2 - lcx * z, oy = v.sh / 2 - lcy * z;
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       if (this.empty(tx, ty)) continue;

@@ -79,14 +79,14 @@ function drawWing(ctx, g, isFar, wet, fold) {
     const base = dorsal ? (isP ? BC.prim : f.kind === 't' ? BC.covert : BC.sec) : BC.under;
     ctx.beginPath(); featherPath(ctx, f);
     ctx.fillStyle = col(base, isP ? 0 : (f.k % 2) * 0.04); ctx.fill();
-    ctx.strokeStyle = col('#0a1028', 0.0); ctx.globalAlpha = dorsal ? 0.2 : 0.32; ctx.lineWidth = 0.5; ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = col('#0a1028', 0.0); ctx.globalAlpha = (dorsal ? 0.2 : 0.32) * BA; ctx.lineWidth = 0.5; ctx.stroke(); ctx.globalAlpha = BA;
     if (!dorsal) {
       // underside: grey vanes that darken toward the tips, with faint barring showing through
       const a = lerp2(f.lb, f.lt, isP ? 0.62 : 0.72), b = lerp2(f.rb, f.rt, isP ? 0.62 : 0.72);
-      ctx.fillStyle = col('#4f5d78'); ctx.globalAlpha = isP ? 0.55 : 0.3; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(f.lt[0], f.lt[1], f.t[0], f.t[1]); ctx.quadraticCurveTo(f.rt[0], f.rt[1], b[0], b[1]); ctx.fill();
-      ctx.fillStyle = col('#2a3550'); ctx.globalAlpha = 0.22;
+      ctx.fillStyle = col('#4f5d78'); ctx.globalAlpha = (isP ? 0.55 : 0.3) * BA; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(f.lt[0], f.lt[1], f.t[0], f.t[1]); ctx.quadraticCurveTo(f.rt[0], f.rt[1], b[0], b[1]); ctx.fill();
+      ctx.fillStyle = col('#2a3550'); ctx.globalAlpha = (0.22) * BA;
       for (let q = 0; q < (isP ? 3 : 4); q++) { const tt = 0.22 + q * 0.14, a1 = lerp2(f.lb, f.lt, tt), a2 = lerp2(f.lb, f.lt, tt + 0.04), b1 = lerp2(f.rb, f.rt, tt), b2 = lerp2(f.rb, f.rt, tt + 0.04); ctx.beginPath(); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(a2[0], a2[1]); ctx.lineTo(b2[0], b2[1]); ctx.lineTo(b1[0], b1[1]); ctx.fill(); }
-      ctx.globalAlpha = 0.3; ctx.strokeStyle = col('#e4ecfa'); ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.globalAlpha = (0.3) * BA; ctx.strokeStyle = col('#e4ecfa'); ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = BA;
     }
     if (dorsal) {
       // black barring + white tips on secondaries
@@ -98,27 +98,27 @@ function drawWing(ctx, g, isFar, wet, fold) {
       }
       if (f.kind === 's' || f.kind === 't') { ctx.fillStyle = shade(BC.tip, dk - wet * 0.2); ctx.beginPath(); const a = lerp2(f.lb, f.lt, 0.84), b = lerp2(f.rb, f.rt, 0.84); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(f.lt[0], f.lt[1], f.t[0], f.t[1]); ctx.quadraticCurveTo(f.rt[0], f.rt[1], b[0], b[1]); ctx.fill(); }
       // rachis
-      ctx.strokeStyle = col('#9bb4f0', 0); ctx.globalAlpha = 0.25; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = col('#9bb4f0', 0); ctx.globalAlpha = (0.25) * BA; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = BA;
     }
   }
   if (dorsal) {
     // greater coverts
-    for (const c of g.gcov) { ctx.beginPath(); ctx.moveTo(c.b[0], c.b[1]); ctx.quadraticCurveTo(c.l[0], c.l[1], c.t[0], c.t[1]); ctx.quadraticCurveTo(c.r[0], c.r[1], c.b[0], c.b[1]); ctx.fillStyle = col(BC.covert, 0.04); ctx.fill(); ctx.fillStyle = col(BC.bar); ctx.globalAlpha = 0.8; const m = lerp2(c.b, c.t, 0.7); ctx.beginPath(); ctx.arc(m[0], m[1], 1.1, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
+    for (const c of g.gcov) { ctx.beginPath(); ctx.moveTo(c.b[0], c.b[1]); ctx.quadraticCurveTo(c.l[0], c.l[1], c.t[0], c.t[1]); ctx.quadraticCurveTo(c.r[0], c.r[1], c.b[0], c.b[1]); ctx.fillStyle = col(BC.covert, 0.04); ctx.fill(); ctx.fillStyle = col(BC.bar); ctx.globalAlpha = (0.8) * BA; const m = lerp2(c.b, c.t, 0.7); ctx.beginPath(); ctx.arc(m[0], m[1], 1.1, 0, TAU); ctx.fill(); ctx.globalAlpha = BA; }
     // lesser coverts band
     ctx.beginPath(); pathClosed(ctx, g.band, 0.7); const gr = ctx.createLinearGradient(g.S[0], g.S[1], g.Wr[0], g.Wr[1]);
     gr.addColorStop(0, col(BC.covert, -0.1)); gr.addColorStop(0.6, col(BC.covert, 0.08)); gr.addColorStop(1, col(BC.covLit)); ctx.fillStyle = gr; ctx.fill();
     // scallop texture on coverts
-    ctx.strokeStyle = col('#0b1840'); ctx.globalAlpha = 0.28; ctx.lineWidth = 0.6;
+    ctx.strokeStyle = col('#0b1840'); ctx.globalAlpha = (0.28) * BA; ctx.lineWidth = 0.6;
     for (let i = 0; i < 7; i++) { const p = lerp2(lerp2(g.S, g.Wr, i / 7), g.E, 0.25); ctx.beginPath(); ctx.arc(p[0], p[1] + 2, 2, 0.3, 2.8); ctx.stroke(); }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = BA;
     // light catching the wing's leading edge
-    if (!isFar && fold < 0.75) { ctx.strokeStyle = col('#b4d2ff'); ctx.globalAlpha = 0.45 * (1 - fold / 0.75); ctx.lineWidth = 0.8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(g.S[0], g.S[1]); ctx.quadraticCurveTo(g.E[0], g.E[1], g.Wr[0], g.Wr[1]); ctx.stroke(); ctx.globalAlpha = 1; }
+    if (!isFar && fold < 0.75) { ctx.strokeStyle = col('#b4d2ff'); ctx.globalAlpha = (0.45 * (1 - fold / 0.75)) * BA; ctx.lineWidth = 0.8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(g.S[0], g.S[1]); ctx.quadraticCurveTo(g.E[0], g.E[1], g.Wr[0], g.Wr[1]); ctx.stroke(); ctx.globalAlpha = BA; }
   } else {
     // underwing coverts: pale, softly mottled, with a darker trailing row
     ctx.beginPath(); pathClosed(ctx, g.band, 0.7); const ug = ctx.createLinearGradient(g.S[0], g.S[1], g.Wr[0], g.Wr[1]); ug.addColorStop(0, col('#b7c4de')); ug.addColorStop(1, col('#97a7c6')); ctx.fillStyle = ug; ctx.fill();
-    ctx.strokeStyle = col('#6c7a96'); ctx.globalAlpha = 0.35; ctx.lineWidth = 0.55;
+    ctx.strokeStyle = col('#6c7a96'); ctx.globalAlpha = (0.35) * BA; ctx.lineWidth = 0.55;
     for (let i = 0; i < 9; i++) { const q = lerp2(lerp2(g.S, g.Wr, i / 9), g.E, 0.3); ctx.beginPath(); ctx.arc(q[0], q[1] + 2.5, 2.2, 0.3, 2.8); ctx.stroke(); }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = BA;
   }
 }
 function drawTail(ctx, p, wet) {
@@ -197,8 +197,9 @@ function wingShadow(ctx, g, body, a) {
   ctx.restore();
 }
 // main draw
+let BA = 1; // the alpha the whole bird is drawn at (lower for its reflection in the pond)
 function drawBird(ctx, p, o = {}) {
-  ctx.save();
+  ctx.save(); const base = ctx.globalAlpha; BA = base;
   ctx.translate(p.cx, p.cy);
   if (o.mirror) ctx.scale(1, -1);
   ctx.scale(p.F * p.squash * B_SCALE, B_SCALE);
@@ -207,7 +208,16 @@ function drawBird(ctx, p, o = {}) {
   const R = (x, y) => [x * cb - y * sb, x * sb + y * cb];
   p.tailB = R(-23, -1);
   const gN = wingGeom(p.wings[0], 1, p.ba), gF = wingGeom(p.wings[1], -1, p.ba);
+  // fast wingbeats leave a faint smear: ghosts of the wing where it was a moment ago
+  const ghosts = (k, side, isFar) => {
+    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror) return; const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
+    const s = Math.min(1, (d - 0.12) / 0.3);
+    for (const [u, al] of [[0.15, 0.07], [0.4, 0.1], [0.65, 0.15]]) { const w = {}; for (const key in b) w[key] = typeof b[key] === 'number' && typeof a[key] === 'number' ? lerp(a[key], b[key], u) : b[key];
+      BA = base * al * s; ctx.globalAlpha = BA; drawWing(ctx, wingGeom(w, side, p.ba), isFar, wet, w.fold); }
+    BA = base; ctx.globalAlpha = base;
+  };
   // far wing
+  ghosts(1, -1, true);
   drawWing(ctx, gF, true, wet, p.wings[1].fold);
   drawLeg(ctx, p, p.legs[0], true, wet);
   drawTail(ctx, p, wet);
@@ -243,6 +253,7 @@ function drawBird(ctx, p, o = {}) {
   // the folded wing casts a soft shadow onto the body
   if (p.wings[0].fold > 0.45 && !o.mirror) wingShadow(ctx, gN, pts, (p.wings[0].fold - 0.45) / 0.55);
   // near wing
+  ghosts(0, 1, false);
   drawWing(ctx, gN, false, wet, p.wings[0].fold);
   // scapulars: the mantle feathers drape over the top of the folded wing, fading out
   if (p.wings[0].fold > 0.6) {
@@ -253,7 +264,7 @@ function drawBird(ctx, p, o = {}) {
   }
   // neck & head
   drawHead(ctx, p, R, k, wet);
-  ctx.restore();
+  ctx.restore(); BA = 1;
 }
 function drawHead(ctx, p, R, k, wet) {
   const H = p.head, ha = p.ha, hf = p.hf, yaw = p.yaw || 0;
@@ -318,7 +329,7 @@ function drawHead(ctx, p, R, k, wet) {
   }
   ctx.restore();
   // far eye (when glancing toward viewer)
-  if (yaw > 0.25) { const a = smoothstep(0.25, 0.55, yaw); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(150,175,215,0.9)'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.9, 0, TAU); ctx.fill(); ctx.fillStyle = '#140c08'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.45, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
+  if (yaw > 0.25) { const a = smoothstep(0.25, 0.55, yaw); ctx.globalAlpha = (a) * BA; ctx.fillStyle = 'rgba(150,175,215,0.9)'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.9, 0, TAU); ctx.fill(); ctx.fillStyle = '#140c08'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.45, 0, TAU); ctx.fill(); ctx.globalAlpha = BA; }
   // beak
   drawBeak(ctx, p, yaw);
   ctx.restore();

@@ -822,7 +822,7 @@ class TileLayer {
     const b = this.b; const bx0 = b[0], bx1 = b[2], by0 = b[1] + this.yoff, by1 = b[3] + this.yoff;
     const tx0 = Math.floor(Math.max(lx0, bx0) / T), tx1 = Math.floor(Math.min(lx1, bx1 - 0.01) / T);
     const ty0 = Math.floor(Math.max(ly0, by0) / T), ty1 = Math.floor(Math.min(ly1, by1 - 0.01) / T);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, -(this.offX || 0), -(this.offY || 0)); // offset: drawing into a buffer that starts there
     const ox = v.sw / 2 - lcx * z, oy = v.sh / 2 - lcy * z;
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       if (this.empty(tx, ty)) continue;
@@ -1446,34 +1446,107 @@ function drawGroundTile(g, r) {
   g.beginPath(); for (let x = x0; x <= x1; x += 3) { const y = groundAt(x) + 3.5; x === x0 ? g.moveTo(x, y) : g.lineTo(x, y); }
   g.strokeStyle = 'rgba(22,34,12,0.16)'; g.lineWidth = 6; g.stroke(); g.strokeStyle = 'rgba(22,34,12,0.12)'; g.lineWidth = 2.5; g.stroke();
 }
-function drawTreeTile(g, r) {
-  // crown: shaded interior, then sprays, all behind the limbs
+// The crown moves with the wind, so it is not baked into the static tiles. The static layer keeps only the shaded
+// interior and the trunk; the sprays are cached as separate sprites drawn each frame with their own sway, and the
+// rigid limbs (the bird's perches) sit in their own tile layer drawn between them.
+function drawTreeBack(g, r) {
   if (r.y0 < 760) leafMass(g, CANOPY_BACK, CANOPY_BACK_C, { n: 10, leaf: 8.5 });
-  for (let i = 0; i < CANOPY.length; i++) { const b = CANOPY_BOX[i]; if (b[2] < r.x0 || b[0] > r.x1 || b[3] < r.y0 || b[1] > r.y1) continue; leafMass(g, CANOPY[i], CANOPY_C, { n: 10, leaf: 9 }); }
-  // limbs behind the trunk, twigs, then the trunk
-  const limbs = TREE.limbs;
-  for (let i = 1; i < limbs.length; i++) barkFill(g, limbs[i].pts, limbs[i].w, i, 1);
-  for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); }
-  barkFill(g, limbs[0].pts, limbs[0].w, 0, 0.12);
-  // knot hollow
-  g.fillStyle = '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill();
+  drawTrunk(g);
+}
+function drawTrunk(g) {
+  barkFill(g, TREE.limbs[0].pts, TREE.limbs[0].w, 0, 0.12);
+  g.fillStyle = '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill(); // knot hollow
   g.strokeStyle = 'rgba(160,130,95,0.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(653, 905, 11, 16, 0.05, 0, TAU); g.stroke();
-  // leaf sprays along the twigs, and a small mass at each tip
+}
+const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1060],
+  draw(g, r) {
+    g.save(); g.beginPath(); g.rect(r.x0, r.y0, r.x1 - r.x0, Math.min(r.y1, 1060) - r.y0); g.clip(); // the trunk's foot stays in the static layer, under the soil line
+    const limbs = TREE.limbs;
+    for (let i = 1; i < limbs.length; i++) barkFill(g, limbs[i].pts, limbs[i].w, i, 1);
+    for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); }
+    drawTrunk(g); g.restore();
+  } });
+// leaves along one twig, and a small mass at its tip
+function drawSpray(g, t) {
+  const n = t.pts.length, e = t.pts[n - 1], q = t.pts[n - 2], a = Math.atan2(e[1] - q[1], e[0] - q[0]);
   const P = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
-  for (const t of TREE.twigs) {
-    const n = t.pts.length, e = t.pts[n - 1], q = t.pts[n - 2], a = Math.atan2(e[1] - q[1], e[0] - q[0]);
-    if (e[0] + 40 < r.x0 || e[0] - 80 > r.x1 || e[1] + 40 < r.y0 || e[1] - 80 > r.y1) continue;
-    SPRAY.forEach(([u, side, len, tone], i) => {
-      const k = Math.min(n - 2, Math.floor(u * (n - 1))), f = u * (n - 1) - k, x = lerp(t.pts[k][0], t.pts[k + 1][0], f), y = lerp(t.pts[k][1], t.pts[k + 1][1], f);
-      leafShape(P[tone], x, y, len, len * 0.32, a + side * (0.7 + (i % 3) * 0.18));
-    });
+  SPRAY.forEach(([u, side, len, tone], i) => {
+    const k = Math.min(n - 2, Math.floor(u * (n - 1))), f = u * (n - 1) - k, x = lerp(t.pts[k][0], t.pts[k + 1][0], f), y = lerp(t.pts[k][1], t.pts[k + 1][1], f);
+    leafShape(P[tone], x, y, len, len * 0.32, a + side * (0.7 + (i % 3) * 0.18));
+  });
+  g.fillStyle = CANOPY_C.lit; g.fill(P[1]); g.fillStyle = CANOPY_C.sun; g.fill(P[2]); g.fillStyle = CANOPY_C.hi; g.fill(P[3]);
+  const cx = e[0] + Math.cos(a) * 6, cy = e[1] + Math.sin(a) * 6 - 2;
+  leafMass(g, [[cx - 4, cy + 3, 7, 1], [cx + 2, cy - 1, 9, 3]], CANOPY_C, { n: 8, leaf: 6 });
+}
+// sprites: one per leaf cluster (behind the limbs) and one per twig spray (in front). Each pivots near where it is held,
+// and has a damped spring so a landing bird or a passing wingbeat can set it shaking.
+const CROWN = { spr: [], cache: new Map(), px: 0, renders: 0 };
+{
+  const core = [660, 560];
+  CANOPY.forEach((c, i) => { const b = CANOPY_BOX[i], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    CROWN.spr.push({ id: 'm' + i, front: false, box: [b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4], piv: [lerp(cx, core[0], 0.45), lerp(cy, core[1], 0.45)], amp: 1, ph: i * 1.7, f: 1.15 + (i % 4) * 0.17, j: 0, jv: 0, draw: g => leafMass(g, c, CANOPY_C, { n: 10, leaf: 9 }) }); });
+  TREE.twigs.forEach((t, i) => { let a = 1e9, b = -1e9, d = 1e9, e = -1e9; for (const [x, y] of t.pts) { a = Math.min(a, x); b = Math.max(b, x); d = Math.min(d, y); e = Math.max(e, y); }
+    CROWN.spr.push({ id: 't' + i, front: true, box: [a - 24, d - 24, b + 24, e + 24], piv: t.pts[0], amp: 2.3, ph: i * 2.3 + 0.5, f: 1.8 + (i % 3) * 0.23, j: 0, jv: 0, draw: g => drawSpray(g, t) }); });
+}
+function crownSprite(sp, res) {
+  const key = sp.id + ',' + res; let e = CROWN.cache.get(key);
+  if (!e) {
+    if (CROWN.renders > 2) { for (const r of RES_STEPS) { const f = CROWN.cache.get(sp.id + ',' + r); if (f && (!e || Math.abs(r - res) < Math.abs(e.r - res))) e = f; } if (e) { e.last = View.frame; return e; } }
+    CROWN.renders++; const [x0, y0, x1, y1] = sp.box, c = makeCanvas((x1 - x0) * res, (y1 - y0) * res), g = c.getContext('2d');
+    g.scale(c.width / (x1 - x0), c.height / (y1 - y0)); g.translate(-x0, -y0); sp.draw(g);
+    e = { c, r: res, last: View.frame, key }; CROWN.cache.set(key, e); CROWN.px += c.width * c.height;
+    if (CROWN.px > 24e6) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; } }
   }
-  g.fillStyle = CANOPY_C.mid; g.fill(P[0]); g.fillStyle = CANOPY_C.lit; g.fill(P[1]); g.fillStyle = CANOPY_C.sun; g.fill(P[2]); g.fillStyle = CANOPY_C.hi; g.fill(P[3]);
-  for (const t of TREE.twigs) {
-    const n = t.pts.length, e = t.pts[n - 1], q = t.pts[n - 2], a = Math.atan2(e[1] - q[1], e[0] - q[0]);
-    const cx = e[0] + Math.cos(a) * 6, cy = e[1] + Math.sin(a) * 6 - 2; if (cx + 30 < r.x0 || cx - 30 > r.x1 || cy + 30 < r.y0 || cy - 30 > r.y1) continue;
-    leafMass(g, [[cx - 4, cy + 3, 7, 1], [cx + 2, cy - 1, 9, 3]], CANOPY_C, { n: 8, leaf: 6 });
+  e.last = View.frame; return e;
+}
+// shake the leaves near (x, y): a bird landing on or leaving a branch, or brushing through
+function jostleCrown(x, y, s) {
+  for (const sp of CROWN.spr) { const [x0, y0, x1, y1] = sp.box, d = Math.hypot(clamp(x, x0, x1) - x, clamp(y, y0, y1) - y); if (d < 40) sp.jv += s * (1 - d / 40) * (sp.front ? 1.6 : 1) * (sp.id.length % 2 ? 1 : -1) * 0.06; }
+}
+// the crown is composited (back sprays, limbs, front sprays) into one buffer covering it on screen. The buffer is
+// rebuilt when the camera moves, when a tile or sprite is still loading, and otherwise every second or third frame
+// (the sway is slow), so most frames cost a single blit.
+const CROWN_BOX = [228, 168, 1172, 1062];
+let crownC = null, crownG = null, crownKey = '', crownN = 0, crownPend = false;
+function drawCrown(ctx) {
+  const v = View, cv = ctx.canvas; if (v.cx - v.hw > 1180 || v.cx + v.hw < 220 || v.cy - v.hh > 1070) return;
+  const t = W.t, w = windAt(660), gu = W.gust, dt = 0.016;
+  for (const sp of CROWN.spr) { // springs for knocks: a landing bird, or wingbeats brushing through
+    const [x0, y0, x1, y1] = sp.box;
+    for (const p of pushers) if (p.x > x0 - p.r && p.x < x1 + p.r && p.y > y0 - p.r && p.y < y1 + p.r) sp.jv += p.s * 0.0006 * (p.x < sp.piv[0] ? 1 : -1);
+    sp.jv += (-sp.j * 60 - sp.jv * 5) * dt; sp.j += sp.jv * dt;
   }
+  const D = v.dpr, X = x => ((x - v.cx) * v.z + v.sw / 2) * D, Y = y => ((y - v.cy) * v.z + v.sh / 2) * D;
+  const bx0 = Math.max(0, Math.floor(X(CROWN_BOX[0]))), by0 = Math.max(0, Math.floor(Y(CROWN_BOX[1]))), bx1 = Math.min(cv.width, Math.ceil(X(CROWN_BOX[2]))), by1 = Math.min(cv.height, Math.ceil(Y(CROWN_BOX[3])));
+  if (bx1 <= bx0 || by1 <= by0) return;
+  const bw = bx1 - bx0, bh = by1 - by0;
+  if (!crownC || crownC.width < bw || crownC.height < bh) { crownC = makeCanvas(Math.max(bw, crownC ? crownC.width : 0), Math.max(bh, crownC ? crownC.height : 0)); crownG = crownC.getContext('2d'); crownKey = ''; }
+  const key = v.cx.toFixed(2) + ',' + v.cy.toFixed(2) + ',' + v.z.toFixed(4) + ',' + D + ',' + bx0 + ',' + by0 + ',' + bw + ',' + bh;
+  const every = typeof Q !== 'undefined' && Q.ft > 15 ? 3 : 2;
+  if (key !== crownKey || crownPend || ++crownN >= every) {
+    crownN = 0; crownKey = key; crownPend = false;
+    const g = crownG, res = quantRes(v.z * D, 4.2), k = v.z * D; CROWN.renders = v.frame < 3 ? -99 : 0;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, bw, bh);
+    const pass = (front) => {
+      g.setTransform(1, 0, 0, 1, -bx0, -by0);
+      for (const sp of CROWN.spr) {
+        if (sp.front !== front) continue; const [x0, y0, x1, y1] = sp.box;
+        if (x1 < v.cx - v.hw - 10 || x0 > v.cx + v.hw + 10 || y1 < v.cy - v.hh - 10 || y0 > v.cy + v.hh + 10) continue;
+        // wind sway: a slow lean plus a quicker flutter, each spray on its own rhythm, plus any knock
+        const a = sp.amp * ((0.006 + 0.028 * w) * Math.sin(t * sp.f + sp.ph) + 0.008 * w * Math.sin(t * sp.f * 2.7 + sp.ph * 1.3) + 0.018 * gu * Math.sin(t * 3.1 + sp.ph * 2) + 0.012 * w) + sp.j;
+        // the swing about the pivot, applied as a shift of the whole spray, snapped to device pixels (a plain blit is far cheaper than a rotated one)
+        const e = crownSprite(sp, res), [px, py] = sp.piv, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        if (e.r !== res) crownPend = true;
+        g.drawImage(e.c, Math.round(X(x0 - a * (cy - py))), Math.round(Y(y0 + a * (cx - px))), Math.round((x1 - x0) * k), Math.round((y1 - y0) * k));
+      }
+    };
+    const SK = window.__skip || {}, tp = tilePending; tilePending = false;
+    if (!SK.cback) pass(false);
+    if (!SK.limbs) { LIMBS.offX = bx0; LIMBS.offY = by0; LIMBS.draw(g); LIMBS.offX = LIMBS.offY = 0; }
+    if (!SK.cfront) pass(true);
+    if (tilePending) crownPend = true; tilePending = tp || tilePending;
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(crownC, 0, 0, bw, bh, bx0, by0, bw, bh); worldXform(ctx, 1);
 }
 // the walnut's root flare: [polyline, widths]
 const ROOTS = [
@@ -1635,7 +1708,7 @@ const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90,
   boxes: [[0, 200, 1200, 1500], [0, 860, 3800, 1500], [3330, 520, 3800, 1500]],
   draw(g, r) {
     drawEdges(g, r);
-    if (r.x0 < 1200 && r.y0 < 1150) drawTreeTile(g, r);
+    if (r.x0 < 1200 && r.y0 < 1150) drawTreeBack(g, r);
     if (r.x1 > 1080 && r.x0 < 1420) drawBushBody(g);
     drawGroundTile(g, r);
     if (r.x0 < 760 && r.x1 > 520) drawRoots(g);
@@ -1955,6 +2028,27 @@ const Water = {
     const refl = mixRgb(s.bot, s.top, 0.35);
     gr.addColorStop(0, rgbStr(mixRgb(refl, [40, 90, 90], 0.35), 0.92)); gr.addColorStop(0.12, rgbStr(mixRgb(refl, [30, 70, 75], 0.65), 0.85)); gr.addColorStop(0.5, 'rgba(22,52,52,0.85)'); gr.addColorStop(1, 'rgba(14,32,30,0.9)');
     ctx.fillStyle = gr; ctx.fill();
+  },
+  // the scene above the water, mirrored into the pond. The pond is drawn as a side-on cutaway, so the mirrored view is
+  // squeezed vertically (as on water seen at a low angle) to bring the trees, hills and sky into it. It wobbles with the
+  // ripples and fades with depth.
+  reflC: null,
+  drawReflection(ctx) {
+    const v = View, cv = ctx.canvas, dpr = v.dpr, z = v.z;
+    const syW = Math.round(((W.waterY - v.cy) * z + v.sh / 2) * dpr);
+    const sx0 = Math.max(0, Math.floor(((W.wx0 - v.cx) * z + v.sw / 2) * dpr)), sx1 = Math.min(cv.width, Math.ceil(((W.wx1 - v.cx) * z + v.sw / 2) * dpr));
+    if (sx1 - sx0 < 4 || syW <= 4 || syW >= cv.height) return;
+    const D = Math.ceil(96 * z * dpr), S = Math.min(Math.ceil(D * 2.8), syW), w = sx1 - sx0;
+    if (!this.reflC || this.reflC.width < w || this.reflC.height < D) this.reflC = makeCanvas(Math.max(w, this.reflC ? this.reflC.width : 0), Math.max(D, this.reflC ? this.reflC.height : 0));
+    const rg = this.reflC.getContext('2d'); rg.setTransform(1, 0, 0, 1, 0, 0); rg.clearRect(0, 0, w, D); rg.drawImage(cv, sx0, syW - S, w, S, 0, 0, w, D);
+    ctx.save(); worldXform(ctx, 1); this.path(ctx); ctx.clip(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const h = Math.max(2, Math.round(dpr * 1.5)), t = W.t, calm = 1 - W.rain * 0.6, sc = z * dpr;
+    for (let j = 0; j < D; j += h) {
+      const k = j / D, a = 0.6 * Math.pow(1 - k, 1.1) * calm; if (a < 0.01) break;
+      const jw = j / sc, wx = (Math.sin(jw * 0.45 + t * 2.1) * (0.5 + W.wind * 1.5) + Math.sin(jw * 1.3 - t * 3.4) * 0.35 + W.rain * Math.sin(jw * 2.7 + t * 9) * 1.2) * sc * (0.5 + k * 1.2);
+      ctx.globalAlpha = a; ctx.drawImage(this.reflC, 0, D - j - h, w, h, sx0 + wx, syW + j, w, h);
+    }
+    ctx.globalAlpha = 1; ctx.restore(); worldXform(ctx, 1);
   },
   drawSurface(ctx) {
     // surface line highlights
@@ -2647,14 +2741,14 @@ function drawWing(ctx, g, isFar, wet, fold) {
     const base = dorsal ? (isP ? BC.prim : f.kind === 't' ? BC.covert : BC.sec) : BC.under;
     ctx.beginPath(); featherPath(ctx, f);
     ctx.fillStyle = col(base, isP ? 0 : (f.k % 2) * 0.04); ctx.fill();
-    ctx.strokeStyle = col('#0a1028', 0.0); ctx.globalAlpha = dorsal ? 0.2 : 0.32; ctx.lineWidth = 0.5; ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = col('#0a1028', 0.0); ctx.globalAlpha = (dorsal ? 0.2 : 0.32) * BA; ctx.lineWidth = 0.5; ctx.stroke(); ctx.globalAlpha = BA;
     if (!dorsal) {
       // underside: grey vanes that darken toward the tips, with faint barring showing through
       const a = lerp2(f.lb, f.lt, isP ? 0.62 : 0.72), b = lerp2(f.rb, f.rt, isP ? 0.62 : 0.72);
-      ctx.fillStyle = col('#4f5d78'); ctx.globalAlpha = isP ? 0.55 : 0.3; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(f.lt[0], f.lt[1], f.t[0], f.t[1]); ctx.quadraticCurveTo(f.rt[0], f.rt[1], b[0], b[1]); ctx.fill();
-      ctx.fillStyle = col('#2a3550'); ctx.globalAlpha = 0.22;
+      ctx.fillStyle = col('#4f5d78'); ctx.globalAlpha = (isP ? 0.55 : 0.3) * BA; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(f.lt[0], f.lt[1], f.t[0], f.t[1]); ctx.quadraticCurveTo(f.rt[0], f.rt[1], b[0], b[1]); ctx.fill();
+      ctx.fillStyle = col('#2a3550'); ctx.globalAlpha = (0.22) * BA;
       for (let q = 0; q < (isP ? 3 : 4); q++) { const tt = 0.22 + q * 0.14, a1 = lerp2(f.lb, f.lt, tt), a2 = lerp2(f.lb, f.lt, tt + 0.04), b1 = lerp2(f.rb, f.rt, tt), b2 = lerp2(f.rb, f.rt, tt + 0.04); ctx.beginPath(); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(a2[0], a2[1]); ctx.lineTo(b2[0], b2[1]); ctx.lineTo(b1[0], b1[1]); ctx.fill(); }
-      ctx.globalAlpha = 0.3; ctx.strokeStyle = col('#e4ecfa'); ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.globalAlpha = (0.3) * BA; ctx.strokeStyle = col('#e4ecfa'); ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = BA;
     }
     if (dorsal) {
       // black barring + white tips on secondaries
@@ -2666,27 +2760,27 @@ function drawWing(ctx, g, isFar, wet, fold) {
       }
       if (f.kind === 's' || f.kind === 't') { ctx.fillStyle = shade(BC.tip, dk - wet * 0.2); ctx.beginPath(); const a = lerp2(f.lb, f.lt, 0.84), b = lerp2(f.rb, f.rt, 0.84); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(f.lt[0], f.lt[1], f.t[0], f.t[1]); ctx.quadraticCurveTo(f.rt[0], f.rt[1], b[0], b[1]); ctx.fill(); }
       // rachis
-      ctx.strokeStyle = col('#9bb4f0', 0); ctx.globalAlpha = 0.25; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = col('#9bb4f0', 0); ctx.globalAlpha = (0.25) * BA; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = BA;
     }
   }
   if (dorsal) {
     // greater coverts
-    for (const c of g.gcov) { ctx.beginPath(); ctx.moveTo(c.b[0], c.b[1]); ctx.quadraticCurveTo(c.l[0], c.l[1], c.t[0], c.t[1]); ctx.quadraticCurveTo(c.r[0], c.r[1], c.b[0], c.b[1]); ctx.fillStyle = col(BC.covert, 0.04); ctx.fill(); ctx.fillStyle = col(BC.bar); ctx.globalAlpha = 0.8; const m = lerp2(c.b, c.t, 0.7); ctx.beginPath(); ctx.arc(m[0], m[1], 1.1, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
+    for (const c of g.gcov) { ctx.beginPath(); ctx.moveTo(c.b[0], c.b[1]); ctx.quadraticCurveTo(c.l[0], c.l[1], c.t[0], c.t[1]); ctx.quadraticCurveTo(c.r[0], c.r[1], c.b[0], c.b[1]); ctx.fillStyle = col(BC.covert, 0.04); ctx.fill(); ctx.fillStyle = col(BC.bar); ctx.globalAlpha = (0.8) * BA; const m = lerp2(c.b, c.t, 0.7); ctx.beginPath(); ctx.arc(m[0], m[1], 1.1, 0, TAU); ctx.fill(); ctx.globalAlpha = BA; }
     // lesser coverts band
     ctx.beginPath(); pathClosed(ctx, g.band, 0.7); const gr = ctx.createLinearGradient(g.S[0], g.S[1], g.Wr[0], g.Wr[1]);
     gr.addColorStop(0, col(BC.covert, -0.1)); gr.addColorStop(0.6, col(BC.covert, 0.08)); gr.addColorStop(1, col(BC.covLit)); ctx.fillStyle = gr; ctx.fill();
     // scallop texture on coverts
-    ctx.strokeStyle = col('#0b1840'); ctx.globalAlpha = 0.28; ctx.lineWidth = 0.6;
+    ctx.strokeStyle = col('#0b1840'); ctx.globalAlpha = (0.28) * BA; ctx.lineWidth = 0.6;
     for (let i = 0; i < 7; i++) { const p = lerp2(lerp2(g.S, g.Wr, i / 7), g.E, 0.25); ctx.beginPath(); ctx.arc(p[0], p[1] + 2, 2, 0.3, 2.8); ctx.stroke(); }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = BA;
     // light catching the wing's leading edge
-    if (!isFar && fold < 0.75) { ctx.strokeStyle = col('#b4d2ff'); ctx.globalAlpha = 0.45 * (1 - fold / 0.75); ctx.lineWidth = 0.8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(g.S[0], g.S[1]); ctx.quadraticCurveTo(g.E[0], g.E[1], g.Wr[0], g.Wr[1]); ctx.stroke(); ctx.globalAlpha = 1; }
+    if (!isFar && fold < 0.75) { ctx.strokeStyle = col('#b4d2ff'); ctx.globalAlpha = (0.45 * (1 - fold / 0.75)) * BA; ctx.lineWidth = 0.8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(g.S[0], g.S[1]); ctx.quadraticCurveTo(g.E[0], g.E[1], g.Wr[0], g.Wr[1]); ctx.stroke(); ctx.globalAlpha = BA; }
   } else {
     // underwing coverts: pale, softly mottled, with a darker trailing row
     ctx.beginPath(); pathClosed(ctx, g.band, 0.7); const ug = ctx.createLinearGradient(g.S[0], g.S[1], g.Wr[0], g.Wr[1]); ug.addColorStop(0, col('#b7c4de')); ug.addColorStop(1, col('#97a7c6')); ctx.fillStyle = ug; ctx.fill();
-    ctx.strokeStyle = col('#6c7a96'); ctx.globalAlpha = 0.35; ctx.lineWidth = 0.55;
+    ctx.strokeStyle = col('#6c7a96'); ctx.globalAlpha = (0.35) * BA; ctx.lineWidth = 0.55;
     for (let i = 0; i < 9; i++) { const q = lerp2(lerp2(g.S, g.Wr, i / 9), g.E, 0.3); ctx.beginPath(); ctx.arc(q[0], q[1] + 2.5, 2.2, 0.3, 2.8); ctx.stroke(); }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = BA;
   }
 }
 function drawTail(ctx, p, wet) {
@@ -2765,8 +2859,9 @@ function wingShadow(ctx, g, body, a) {
   ctx.restore();
 }
 // main draw
+let BA = 1; // the alpha the whole bird is drawn at (lower for its reflection in the pond)
 function drawBird(ctx, p, o = {}) {
-  ctx.save();
+  ctx.save(); const base = ctx.globalAlpha; BA = base;
   ctx.translate(p.cx, p.cy);
   if (o.mirror) ctx.scale(1, -1);
   ctx.scale(p.F * p.squash * B_SCALE, B_SCALE);
@@ -2775,7 +2870,16 @@ function drawBird(ctx, p, o = {}) {
   const R = (x, y) => [x * cb - y * sb, x * sb + y * cb];
   p.tailB = R(-23, -1);
   const gN = wingGeom(p.wings[0], 1, p.ba), gF = wingGeom(p.wings[1], -1, p.ba);
+  // fast wingbeats leave a faint smear: ghosts of the wing where it was a moment ago
+  const ghosts = (k, side, isFar) => {
+    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror) return; const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
+    const s = Math.min(1, (d - 0.12) / 0.3);
+    for (const [u, al] of [[0.15, 0.07], [0.4, 0.1], [0.65, 0.15]]) { const w = {}; for (const key in b) w[key] = typeof b[key] === 'number' && typeof a[key] === 'number' ? lerp(a[key], b[key], u) : b[key];
+      BA = base * al * s; ctx.globalAlpha = BA; drawWing(ctx, wingGeom(w, side, p.ba), isFar, wet, w.fold); }
+    BA = base; ctx.globalAlpha = base;
+  };
   // far wing
+  ghosts(1, -1, true);
   drawWing(ctx, gF, true, wet, p.wings[1].fold);
   drawLeg(ctx, p, p.legs[0], true, wet);
   drawTail(ctx, p, wet);
@@ -2811,6 +2915,7 @@ function drawBird(ctx, p, o = {}) {
   // the folded wing casts a soft shadow onto the body
   if (p.wings[0].fold > 0.45 && !o.mirror) wingShadow(ctx, gN, pts, (p.wings[0].fold - 0.45) / 0.55);
   // near wing
+  ghosts(0, 1, false);
   drawWing(ctx, gN, false, wet, p.wings[0].fold);
   // scapulars: the mantle feathers drape over the top of the folded wing, fading out
   if (p.wings[0].fold > 0.6) {
@@ -2821,7 +2926,7 @@ function drawBird(ctx, p, o = {}) {
   }
   // neck & head
   drawHead(ctx, p, R, k, wet);
-  ctx.restore();
+  ctx.restore(); BA = 1;
 }
 function drawHead(ctx, p, R, k, wet) {
   const H = p.head, ha = p.ha, hf = p.hf, yaw = p.yaw || 0;
@@ -2886,7 +2991,7 @@ function drawHead(ctx, p, R, k, wet) {
   }
   ctx.restore();
   // far eye (when glancing toward viewer)
-  if (yaw > 0.25) { const a = smoothstep(0.25, 0.55, yaw); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(150,175,215,0.9)'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.9, 0, TAU); ctx.fill(); ctx.fillStyle = '#140c08'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.45, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
+  if (yaw > 0.25) { const a = smoothstep(0.25, 0.55, yaw); ctx.globalAlpha = (a) * BA; ctx.fillStyle = 'rgba(150,175,215,0.9)'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.9, 0, TAU); ctx.fill(); ctx.fillStyle = '#140c08'; ctx.beginPath(); ctx.arc(9.4, -1.8, 1.45, 0, TAU); ctx.fill(); ctx.globalAlpha = BA; }
   // beak
   drawBeak(ctx, p, yaw);
   ctx.restore();
@@ -3087,7 +3192,7 @@ class Bird {
     // walking head-hold (stabilisation & thrust)
     if (this.mode === 'walk') {
       const ddx = (tx - this.hold[0]) * this.F;
-      if (ddx > 4.5 * BS || Math.abs(ty - this.hold[1]) > 6) this.hold = [tx + this.F * 3 * BS, ty];
+      if (ddx > 6.5 * BS || Math.abs(ty - this.hold[1]) > 6) this.hold = [tx + this.F * 4.5 * BS, ty - 0.6];
     } else this.hold = [tx, ty];
     const k = this.mode === 'walk' ? 40 : T.headWorld || T.headReach ? 22 : 14;
     if (this.mode === 'fly' || this.mode === 'hop') { this.hx = tx; this.hy = ty; }
@@ -3148,6 +3253,7 @@ class Bird {
     p.tail.a = s.tailA.y + Math.sin(this.t * 31) * this.shake * 0.3; p.tail.spread = clamp(s.tailSp.y, 0, 1); p.tail.len = 1;
     const qv = this.quiver ? Math.sin(this.t * 55) * this.quiver * 0.12 : 0;
     const fn = T.flapN !== null && T.flapN !== undefined ? T.flapN : -PI / 2 + 0.12, ff = T.flapF !== null && T.flapF !== undefined ? T.flapF : fn;
+    p.wingsPrev = this.mode === 'fly' ? [p.wings[0], p.wings[1]] : null;
     p.wings[0] = { flap: fn + qv, fold: clamp(s.foldN.y), sweep: s.sweep.y, droop: s.droop.y, out: s.out.y + Math.abs(qv) * 2, spread: T.spreadN === undefined ? 1 : T.spreadN };
     p.wings[1] = { flap: ff - qv, fold: clamp(s.foldF.y), sweep: s.sweep.y, droop: s.droop.y, out: s.out.y, spread: 1 };
     p.wet = this.wet;
@@ -3263,7 +3369,7 @@ class Fly {
     this.P = [[x0, y0], [x0 + dx * 0.25, y0 - lift - Math.max(0, dy) * 0.1], [tx - dir * Math.min(60, d * 0.3), Math.min(ty - 30, ty - lift * 0.3)], [tx, ty]];
     this.len = d + lift * 0.8; this.dur = clamp(this.len / this.sp, 0.45, 6); this.dir = dir;
   }
-  launch(b) { this.ph = 'fly'; this.t = 0; const wasAir = b.mode === 'fly'; b.mode = 'fly'; b.surf = null; this.plan(b); Snd.flap(b.cx, b.cy, wasAir ? 0.6 : 1.0); this.u = 0; }
+  launch(b) { if (b.surf && b.surf.kind === 'branch') jostleCrown(b.x, b.y, 1.2); this.ph = 'fly'; this.t = 0; const wasAir = b.mode === 'fly'; b.mode = 'fly'; b.surf = null; this.plan(b); Snd.flap(b.cx, b.cy, wasAir ? 0.6 : 1.0); this.u = 0; }
   update(b, dt, T) {
     this.t += dt;
     if (this.ph === 'takeoff' && (this.o.air || b.mode === 'fly')) { this.launch(b); }
@@ -3311,6 +3417,7 @@ class Fly {
         Snd.land(this.tx, ty2, this.surf === GROUND ? groundMat(this.tx) : this.surf.mat, 0.9);
         if (this.surf === GROUND && isWater(this.tx)) { Snd.splash(this.tx, ty2, 0.4); Water.disturb(this.tx, 40); Water.ripple(this.tx, 0.8); }
         b.vx = 0; b.vy = 0; pushers.push({ x: this.tx, y: ty2, r: 24, s: 1.6 });
+        if (this.surf.kind === 'branch') jostleCrown(this.tx, ty2, 1.6);
         if (this.surf.onLand) this.surf.onLand(b);
       }
       return false;
@@ -5012,6 +5119,7 @@ function render() {
   Ambient.drawSky(ctx);
   drawStatic(ctx);
   M('bg');
+  if (!SK.crown) drawCrown(ctx);
   M('main');
   worldXform(ctx, 1);
   drawGrass(ctx, GRASS.back, false);
@@ -5019,6 +5127,7 @@ function render() {
   M('grassb');
   // pond with reflections
   Water.drawBody(ctx);
+  if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(ctx);
   if (bird.cx > W.wx0 - 80 && bird.cx < W.wx1 + 80 && bird.cy > W.waterY - 260) {
     ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = bird.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; drawBird(ctx, p, { mirror: true }); p.cy = save; ctx.restore();
   }
@@ -5058,7 +5167,7 @@ function render() {
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   Indicator.draw(ctx);
-  if (Q.ft < 24 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); }
+  if (Q.ft < 24 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); LIMBS.prefetch(260); }
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
@@ -5135,7 +5244,7 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G };
+  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown };
 }
 boot();
 

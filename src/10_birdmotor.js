@@ -154,7 +154,7 @@ class Bird {
     // walking head-hold (stabilisation & thrust)
     if (this.mode === 'walk') {
       const ddx = (tx - this.hold[0]) * this.F;
-      if (ddx > 4.5 * BS || Math.abs(ty - this.hold[1]) > 6) this.hold = [tx + this.F * 3 * BS, ty];
+      if (ddx > 6.5 * BS || Math.abs(ty - this.hold[1]) > 6) this.hold = [tx + this.F * 4.5 * BS, ty - 0.6];
     } else this.hold = [tx, ty];
     const k = this.mode === 'walk' ? 40 : T.headWorld || T.headReach ? 22 : 14;
     if (this.mode === 'fly' || this.mode === 'hop') { this.hx = tx; this.hy = ty; }
@@ -215,6 +215,7 @@ class Bird {
     p.tail.a = s.tailA.y + Math.sin(this.t * 31) * this.shake * 0.3; p.tail.spread = clamp(s.tailSp.y, 0, 1); p.tail.len = 1;
     const qv = this.quiver ? Math.sin(this.t * 55) * this.quiver * 0.12 : 0;
     const fn = T.flapN !== null && T.flapN !== undefined ? T.flapN : -PI / 2 + 0.12, ff = T.flapF !== null && T.flapF !== undefined ? T.flapF : fn;
+    p.wingsPrev = this.mode === 'fly' ? [p.wings[0], p.wings[1]] : null;
     p.wings[0] = { flap: fn + qv, fold: clamp(s.foldN.y), sweep: s.sweep.y, droop: s.droop.y, out: s.out.y + Math.abs(qv) * 2, spread: T.spreadN === undefined ? 1 : T.spreadN };
     p.wings[1] = { flap: ff - qv, fold: clamp(s.foldF.y), sweep: s.sweep.y, droop: s.droop.y, out: s.out.y, spread: 1 };
     p.wet = this.wet;
@@ -330,7 +331,7 @@ class Fly {
     this.P = [[x0, y0], [x0 + dx * 0.25, y0 - lift - Math.max(0, dy) * 0.1], [tx - dir * Math.min(60, d * 0.3), Math.min(ty - 30, ty - lift * 0.3)], [tx, ty]];
     this.len = d + lift * 0.8; this.dur = clamp(this.len / this.sp, 0.45, 6); this.dir = dir;
   }
-  launch(b) { this.ph = 'fly'; this.t = 0; const wasAir = b.mode === 'fly'; b.mode = 'fly'; b.surf = null; this.plan(b); Snd.flap(b.cx, b.cy, wasAir ? 0.6 : 1.0); this.u = 0; }
+  launch(b) { if (b.surf && b.surf.kind === 'branch') jostleCrown(b.x, b.y, 1.2); this.ph = 'fly'; this.t = 0; const wasAir = b.mode === 'fly'; b.mode = 'fly'; b.surf = null; this.plan(b); Snd.flap(b.cx, b.cy, wasAir ? 0.6 : 1.0); this.u = 0; }
   update(b, dt, T) {
     this.t += dt;
     if (this.ph === 'takeoff' && (this.o.air || b.mode === 'fly')) { this.launch(b); }
@@ -378,6 +379,7 @@ class Fly {
         Snd.land(this.tx, ty2, this.surf === GROUND ? groundMat(this.tx) : this.surf.mat, 0.9);
         if (this.surf === GROUND && isWater(this.tx)) { Snd.splash(this.tx, ty2, 0.4); Water.disturb(this.tx, 40); Water.ripple(this.tx, 0.8); }
         b.vx = 0; b.vy = 0; pushers.push({ x: this.tx, y: ty2, r: 24, s: 1.6 });
+        if (this.surf.kind === 'branch') jostleCrown(this.tx, ty2, 1.6);
         if (this.surf.onLand) this.surf.onLand(b);
       }
       return false;
