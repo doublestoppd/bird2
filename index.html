@@ -1854,9 +1854,10 @@ const Ambient = {
       if (b.st === 'fly') {
         if (b.t < 0) { if (chance(0.6) && FLOWERS.length) { const f = FLOWERS.reduce((a, q) => Math.abs(q.x - b.x) < Math.abs(a.x - b.x) && chance(0.7) ? q : a, pick(FLOWERS)); b.flower = f; b.tx = f.x; b.ty = groundAt(f.x) - f.h; } else { b.flower = null; b.tx = clamp(b.x + rnd(-140, 140), 1000, 3450); b.ty = groundAt(b.tx) - rnd(25, 110); } b.t = rnd(3, 7); }
         const dx = b.tx - b.x, dy = b.ty - b.y; b.vx = damp(b.vx, clamp(dx, -40, 40) + Math.sin(b.ph * 0.07) * 14, 2, dt); b.vy = damp(b.vy, clamp(dy, -30, 30) + Math.sin(b.ph * 0.31) * 30, 4, dt);
-        b.x += b.vx * dt; b.y += b.vy * dt; if (b.flower && Math.hypot(dx, dy) < 4) { b.st = 'rest'; b.t = rnd(3, 8); }
+        b.x += b.vx * dt; b.y += b.vy * dt;
         if (bird && dist(b.x, b.y, bird.hx, bird.hy) < 45) { b.flower = null; b.vy -= 40; b.t = 0; }
-      } else { const f = b.flower; b.x = f.x; b.y = groundAt(f.x) - f.h - 1.5; if (b.t < 0 || (bird && dist(b.x, b.y, bird.cx, bird.cy) < 50)) { b.st = 'fly'; b.flower = null; b.t = 0; b.vy = -30; } }
+        else if (b.flower && Math.hypot(dx, dy) < 4) { b.st = 'rest'; b.t = rnd(3, 8); }
+      } else { const f = b.flower; if (!f) { b.st = 'fly'; b.t = 0; continue; } b.x = f.x; b.y = groundAt(f.x) - f.h - 1.5; if (b.t < 0 || (bird && dist(b.x, b.y, bird.cx, bird.cy) < 50)) { b.st = 'fly'; b.flower = null; b.t = 0; b.vy = -30; } }
     }
     // dandelion seeds riding the wind
     if (day > 0.4 && this.seeds.length < 7 && chance(dt * 0.4)) this.seeds.push({ x: v.cx - v.hw - 20, y: v.cy + rnd(-v.hh, v.hh * 0.6), ph: rnd(TAU), r: rnd(0.8, 1.2) });
