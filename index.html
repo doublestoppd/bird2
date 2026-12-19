@@ -6337,6 +6337,7 @@ function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 
 // of the main plane) is rendered into one cached image, refreshed when the camera moves, every 1.2 s for
 // the slow changes of light, or when sharper tiles have finished loading
 const BGC = { c: null, g: null, key: '', t: -9, pending: false };
+const submerged = o => o.inWater && !o.held && !o.inJar && !o.cached && o.y - o.r * 0.5 > W.waterY + 1; // wholly under the surface
 function drawStatic(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
   if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
@@ -6382,6 +6383,8 @@ function render() {
   drawGrass(ctx, GRASS.back, false);
   PROPS.draw(ctx); worldXform(ctx, 1); drawGrass(ctx, GRASS.base, false);
   M('grassb');
+  // things lying under the water are drawn first, so the water itself tints them like the pond bed
+  for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o);
   // pond with reflections
   Water.drawBody(ctx);
   if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(ctx);
@@ -6389,7 +6392,7 @@ function render() {
     ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = bird.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; drawBird(ctx, p, { mirror: true }); p.cy = save; ctx.restore();
   }
   if (SQ.visible && SQ.x > W.wx0 - 70 && SQ.y > W.waterY - 120 && SQ.loc.k !== 'd') { ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; ctx.translate(0, 2 * W.waterY); ctx.scale(1, -1); drawSquirrel(ctx, SQ, { mirror: true }); ctx.restore(); }
-  ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.restore();
+  ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
   Water.drawSurface(ctx); Water.drawFall(ctx);
   M('water');
   drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); M('flowers');
@@ -6398,8 +6401,7 @@ function render() {
   M('objs');
   // cached items show as tiny mounds
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
-  for (const o of OBJS) { if (o.cached || o.inJar || o.held === bird || o.held === SQ || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
-  for (const o of OBJS) { if (!o.inWater || o.held || o.y + o.r < W.waterY + 1 || !onScreen(o.x, o.y)) continue; ctx.save(); ctx.beginPath(); ctx.rect(o.x - o.r - 3, W.waterY + 0.5, o.r * 2 + 6, o.r * 2 + 30); ctx.clip(); ctx.globalAlpha = 0.6; Water.drawBody(ctx); ctx.restore(); } // the water tints what lies in it
+  for (const o of OBJS) { if (o.cached || o.inJar || o.held === bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
   // squirrel
   if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(ctx, SQ); }
   M('squirrel');
