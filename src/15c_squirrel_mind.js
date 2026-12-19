@@ -7,7 +7,7 @@ function sqDefaultMemory() {
   return {
     v: 1, born: Date.now(), pers: { bold: 0.35 + r() * 0.4, curious: 0.5 + r() * 0.4, play: 0.45 + r() * 0.45, vocal: 0.4 + r() * 0.5, terr: 0.3 + r() * 0.5 },
     caches: [], know: {}, skills: { gnaw: 0, tin: 0 }, anvil: null,
-    bird: { fam: 0, val: 0, robbed: 0, stole: 0, chased: 0, mobbed: 0, played: 0, tails: 0 },
+    bird: { fam: 0, val: 0, robbed: 0, stole: 0, chased: 0, mobbed: 0, played: 0, tails: 0 }, handTrust: 0,
     birdCaches: [], counts: { nuts: 0, cached: 0, recovered: 0, pilfered: 0, lost: 0, fakes: 0, kernels: 0 }, drives: null, pos: null,
   };
 }
@@ -65,6 +65,20 @@ class SqMind {
     th *= 1 - clamp(this.rel.val, 0, 1) * 0.5 - this.rel.fam * 0.15; if (mobbing && d < 220) th = Math.max(th, 0.4); if (mobbing && flying && d < 130) th = Math.max(th, 0.75 - this.rel.fam * 0.15);
     if (startle > 0.4 && this.t - this.lastStartle > 2) { this.lastStartle = this.t; this.e.surprise = 0.7; q.flick(0.8); q.sp.hip.kick(-40); this.e.fear = clamp(this.e.fear + startle * 0.15); }
     B.threat = th; this.rel.fam = Math.min(1, this.rel.fam + (B.seen && d < 400 ? dt * 0.0015 : 0));
+  }
+  // the hand: a big, strange thing. It keeps its distance, bolts if it comes fast or close, and slowly gets used to a calm one
+  perceiveHand(dt) {
+    const q = this.q, h = this.hand || (this.hand = { d: 999, appr: 0, prevD: 999, calmT: 0 });
+    if (typeof Hand === 'undefined' || !Hand.present || Hand.vis < 0.3 || (q.inDen && q.peek < 0.3)) { h.d = 999; h.appr = 0; return; }
+    const d = dist(Hand.x, Hand.y, q.headW[0], q.headW[1]); h.appr = damp(h.appr, (h.prevD - d) / Math.max(dt, 1e-3), 8, dt); h.prevD = d; h.d = d;
+    const tr = clamp(this.mem.handTrust || 0), tol = lerp(230, 60, tr) * (1.2 - this.P.bold * 0.4) * (1 + this.e.fear * 0.6);
+    const fast = Hand.speed > 170 - tr * 80 || h.appr > 90 - tr * 40;
+    if (d < tol && (fast || d < tol * 0.45) && !(this.task && this.task.pri >= 9) && this.t - (this.handStartle || -9) > 1.5) {
+      this.handStartle = this.t; this.e.fear = clamp(this.e.fear + 0.5); this.e.surprise = 1; q.flick(1.3);
+      this.mem.handTrust = clamp(tr - 0.03, -1, 1); if (q.held && chance(0.6)) q.drop(0, -40); this.flee(Hand.x, Hand.y, fast ? 0.8 : 0.6); return;
+    }
+    if (d < 420 && Hand.speed < 60 && this.e.fear < 0.3) { h.calmT += dt; this.mem.handTrust = clamp(tr + dt * 0.0015, -1, 0.8); } else h.calmT = 0;
+    if (d < tol * 1.6) this.e.wary = clamp(this.e.wary + dt * 0.1);
   }
   hearSound(kind, x, y, s, o) {
     const q = this.q, d = dist(x, y, q.x, q.y); if (d > 900) return;
@@ -136,6 +150,7 @@ class SqMind {
   attention(dt) {
     const q = this.q, B = this.bird; let g = null; this.att = null;
     if (this.gazeLock && this.gazeLock.until > this.t) g = this.resolve(this.gazeLock.target); else this.gazeLock = null;
+    const hd = this.hand ? this.hand.d : 999; if (!g && hd < 380 && (Hand.speed > 40 || hd < 200)) { g = { x: Hand.x, y: Hand.y }; this.att = 'hand'; }
     if (!g && B.seen) { const s = (0.3 + clamp(Math.hypot(bird.vx || 0, bird.vy || 0) / 250) * 0.5) * (1 - B.d / 750) * (1 + this.e.wary + (1 - this.rel.fam) * 0.5); if (s > 0.35) { g = { x: bird.hx, y: bird.hy }; this.att = 'bird'; } }
     if (!g) {
       this.scanT -= dt;
@@ -346,7 +361,7 @@ class SqMind {
   // ---- main update ----
   update(dt) {
     this.t += dt; const q = this.q;
-    this.updateDrives(dt); this.perceive(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
+    this.updateDrives(dt); this.perceive(dt); this.perceiveHand(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
     q.peek = damp(q.peek, q.inDen ? (q.peekT || 0) : 0, 3, dt);
     // slowly, a quiet life side by side makes the bird familiar and less of a threat
     if (this.bird.seen && this.bird.d < 300 && this.e.fear < 0.2 && this.e.anger < 0.2) this.rel.val = clamp(this.rel.val + dt * 0.0004, -1, 0.6);

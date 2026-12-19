@@ -90,8 +90,8 @@ function updateCam(dt) {
 }
 function glideTo(x, y) { Cam.glide = { x0: View.cx, y0: View.cy, x, y: clamp(y, 160 + View.hh, 1340 - View.hh), t: 0, dur: clamp(Math.abs(x - View.cx) / 900, 0.6, 1.8) }; }
 // ---------- switches ----------
-// Temporarily switched off: the opening screen and the player's hand. Add ?intro or ?hand to the URL to bring either back.
-const SHOW_INTRO = SEARCH.has('intro'), HAND_ON = SEARCH.has('hand');
+// The opening screen is switched off for now (?intro brings it back); the hand is on (?nohand turns it off).
+const SHOW_INTRO = SEARCH.has('intro'), HAND_ON = !SEARCH.has('nohand');
 // ---------- input ----------
 const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
 function onDown(e) {
