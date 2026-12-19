@@ -35,7 +35,7 @@ function saveMem() {
   MEM.objects = OBJS.filter(o => !o.bush && !o.def.alive && o.type !== 'shell').map(o => ({ id: o.id, t: o.type, x: Math.round(o.x), y: Math.round(o.y), c: o.cached, ow: o.cacheOwner || undefined, col: o.col, j: o.inJar ? 1 : 0 }));
   if (bird.surf && bird.surf.kind !== 'hand') MEM.bird = { x: bird.x, s: bird.surf.id };
   if (sqMind) { MEM.sq = sqMind.mem; MEM.sq.drives = sqMind.d; MEM.sq.pos = SQ.loc.k === 's' ? { k: 's', s: SQ.loc.s.id, x: Math.round(SQ.x) } : SQ.loc.k === 't' ? { k: 't', y: Math.round(SQ.y) } : { k: 'd' }; }
-  MEM.drives = mind.d; MEM.dayT = W.dayT;
+  MEM.drives = mind.d; MEM.dayT = W.dayT; MEM.family = famSave();
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(MEM)); } catch (e) { }
 }
 function defaultObjects() {
@@ -198,8 +198,9 @@ function tapWorld(sx, sy) {
   if (Hand.holding) { Hand.reachTo(wx, wy, () => { if (onJar && Hand.holding) { Hand.x = Jar.x; } }); return; }
   if (best) { Hand.reachTo(best.x, best.y, () => { if (!best.held && !best.removed && dist(Hand.x, Hand.y, best.x, best.y) < 30) { Hand.grabObj(best); if (best.bush) Snd.pluck(best.x, best.y); } }); return; }
   if (onTin) { Hand.reachTo(Tin.x, Tin.y - 26, () => Hand.tapSelf()); return; }
-  if (dist(wx, wy, bird.cx, bird.cy) < 70) { // tapping the bird itself: offer the hand nearby rather than lunging at it
-    const side = sign((Hand.present ? Hand.x : wx) - bird.cx) || 1, tx = bird.cx + side * 110, ty = Math.min(bird.cy + 40, supportBelow(tx, bird.cy).y - 4);
+  const tb = FLOCK.map(f => f.b).find(b => dist(wx, wy, b.cx, b.cy) < 70);
+  if (tb) { // tapping a bird itself: offer the hand nearby rather than lunging at it
+    const side = sign((Hand.present ? Hand.x : wx) - tb.cx) || 1, tx = tb.cx + side * 110, ty = Math.min(tb.cy + 40, supportBelow(tx, tb.cy).y - 4);
     Hand.reachTo(tx, ty, null); if (Hand.reach) Hand.reach.dur = Math.max(Hand.reach.dur, 1.1); return;
   }
   Hand.reachTo(wx, wy, null);
@@ -256,6 +257,7 @@ function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 
 // of the main plane) is rendered into one cached image, refreshed when the camera moves, every 1.2 s for
 // the slow changes of light, or when sharper tiles have finished loading
 const BGC = { c: null, g: null, key: '', t: -9, pending: false };
+const submerged = o => o.inWater && !o.held && !o.inJar && !o.cached && o.y - o.r * 0.5 > W.waterY + 1; // wholly under the surface
 function drawStatic(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
   if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
@@ -301,14 +303,16 @@ function render() {
   drawGrass(ctx, GRASS.back, false);
   PROPS.draw(ctx); worldXform(ctx, 1); drawGrass(ctx, GRASS.base, false);
   M('grassb');
+  // things lying under the water are drawn first, so the water itself tints them like the pond bed
+  for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o);
   // pond with reflections
   Water.drawBody(ctx);
   if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(ctx);
-  if (bird.cx > W.wx0 - 80 && bird.cx < W.wx1 + 80 && bird.cy > W.waterY - 260) {
-    ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = bird.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; drawBird(ctx, p, { mirror: true }); p.cy = save; ctx.restore();
-  }
+  for (const f of FLOCK) { const b = f.b; if (b.cx > W.wx0 - 80 && b.cx < W.wx1 + 80 && b.cy > W.waterY - 260) {
+    ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = b.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; withBird(b, () => drawBird(ctx, p, { mirror: true })); p.cy = save; ctx.restore();
+  } }
   if (SQ.visible && SQ.x > W.wx0 - 70 && SQ.y > W.waterY - 120 && SQ.loc.k !== 'd') { ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; ctx.translate(0, 2 * W.waterY); ctx.scale(1, -1); drawSquirrel(ctx, SQ, { mirror: true }); ctx.restore(); }
-  ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.restore();
+  ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
   Water.drawSurface(ctx); Water.drawFall(ctx);
   M('water');
   drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); M('flowers');
@@ -317,17 +321,22 @@ function render() {
   M('objs');
   // cached items show as tiny mounds
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
-  for (const o of OBJS) { if (o.cached || o.inJar || o.held === bird || o.held === SQ || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
-  for (const o of OBJS) { if (!o.inWater || o.held || o.y + o.r < W.waterY + 1 || !onScreen(o.x, o.y)) continue; ctx.save(); ctx.beginPath(); ctx.rect(o.x - o.r - 3, W.waterY + 0.5, o.r * 2 + 6, o.r * 2 + 30); ctx.clip(); ctx.globalAlpha = 0.6; Water.drawBody(ctx); ctx.restore(); } // the water tints what lies in it
+  for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
   // squirrel
   if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(ctx, SQ); }
   M('squirrel');
-  // bird
-  const sup = bird.grounded ? { y: bird.y } : supportBelow(bird.cx, bird.cy); drawBirdShadow(ctx, bird.grounded ? bird.x : bird.cx, sup.y, bird.grounded ? 0 : sup.y - bird.cy - 20, 1);
-  drawBird(ctx, bird.pose);
+  // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
+  drawNestBack(ctx); drawVisitors(ctx);
+  for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
+    const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
+    const down = sitsIn(b) ? 7 : 0; if (down) { ctx.save(); ctx.translate(0, down); } // settled down into the cup
+    withBird(b, () => drawBird(ctx, b.pose));
+    if (down) ctx.restore();
+    if (b.held) drawObj(ctx, b.held);
+    if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
+  }
+  drawNestFront(ctx);
   M('bird');
-  if (bird.held) drawObj(ctx, bird.held);
-  if (bird.inWater || (bird.grounded && bird.surf === GROUND && isWater(bird.x))) { ctx.save(); ctx.beginPath(); ctx.rect(bird.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
   drawGrass(ctx, GRASS.front, true);
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx);
@@ -350,13 +359,20 @@ function render() {
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
+let sqFocus = null;
 function step(dt) {
   pushers.length = 0;
   updateWorld(dt);
   Hand.update(dt);
-  mind.update(dt);
-  bird.update(dt);
-  sqMind.update(dt); SQ.update(dt);
+  for (let i = FLOCK.length - 1; i >= 0; i--) { const f = FLOCK[i];
+    if (f.role === 'leaver') { const gone = leaverUpdate(f, dt); withBird(f.b, () => f.b.update(dt)); if (gone) { if (f.b.held) f.b.drop(); FLOCK.splice(i, 1); } continue; }
+    withBird(f.b, () => { f.m.update(dt); f.b.update(dt); });
+  }
+  famUpdate(dt); Visits.update(dt);
+  // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
+  { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
+    if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
+    const pb = bird, pm = mind; bird = best.b; mind = best.m; try { sqMind.update(dt); SQ.update(dt); } finally { bird = pb; mind = pm; } }
   physics(dt); bushUpdate(dt); Tin.update(dt); Jar.tipping = Math.max(0, Jar.tipping - dt);
   Water.update(dt); Parts.update(dt); Parts.ambient(dt); Ambient.update(dt); Spawner.update(dt);
   Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });
@@ -429,6 +445,8 @@ function debugPanel() {
     `trust ${m.trust.toFixed(2)} fam ${m.fam.toFixed(2)} expect ${mind.expect.toFixed(2)} tol ${mind.tolerance().toFixed(0)} skills nut ${m.skills.nut.toFixed(2)} jar ${m.skills.jar.toFixed(2)} tin ${m.skills.tin.toFixed(2)}\n` +
     `day ${W.dayT.toFixed(3)} rain ${W.rain.toFixed(2)} fps ${(1000 / Q.ft).toFixed(0)} dpr ${View.dpr} objs ${OBJS.length}\n` +
     (mind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + mind.notes.join('\n') +
+    `\nVISITORS ${VISITORS.map(v => v.kind + ':' + v.taskName).join(' ') || '-'}` +
+    `\nFAMILY bond ${FAM.bond.toFixed(2)} nest ${FAM.nest ? FAM.nest.stage + ' sticks ' + FAM.nest.sticks + '/' + FAM.nest.need + ' eggs ' + FAM.nest.eggs + ' inc ' + FAM.nest.inc.toFixed(0) + ' chicks ' + FAM.nest.chicks.map(c => c.g.toFixed(2) + '/' + c.h.toFixed(1)).join(',') : '-'} | ` + FLOCK.map(f => f.role + ':' + (f.m && f.m.task ? f.m.task.name : '-')).join(' ') +
     `\nSQUIRREL task ${sqMind.task ? sqMind.task.name : '-'} loc ${SQ.loc.k} hunger ${sqMind.d.hunger.toFixed(2)} hoard ${sqMind.d.hoard.toFixed(2)} fear ${sqMind.e.fear.toFixed(2)} anger ${sqMind.e.anger.toFixed(2)} rel ${sqMind.rel.val.toFixed(2)}/${MEM.sqRel ? MEM.sqRel.val.toFixed(2) : '-'} caches ${sqMind.mem.caches.length}\n` + (sqMind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + sqMind.notes.join('\n');
 }
 // ---------- boot ----------
@@ -437,16 +455,16 @@ function boot() {
   if (MEM.sessions > 1 && MEM.trust < 0) MEM.trust *= 0.7; // time apart softens a bad impression
   initDynamic(); Ambient.init(); Hand.init();
   bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
-  bird.mindHook = (dt) => mind.petBody(dt);
+  const home = flockAdd('main', bird, mind);
   // the squirrel in the walnut tree
   SQ = new Squirrel(); MEM.sq = MEM.sq && MEM.sq.v === 1 ? sanitize(sqDefaultMemory(), MEM.sq) : sqDefaultMemory(); sqMind = new SqMind(SQ, MEM.sq);
   Object.assign(sqMind.d, finiteDrives(MEM.sq.drives));
   { const p0 = MEM.sq.pos, p = p0 && typeof p0 === 'object' && (p0.k === 'd' || Number.isFinite(p0.k === 't' ? p0.y : p0.x)) ? p0 : null, sf = p && p.k === 's' ? (p.s === 'ground' ? GROUND : SQNAV.limbs.find(l => l.id === p.s) || SURFMAP[p.s]) : null;
     if (sf && sqStandable(p.x, sf)) SQ.place({ k: 's', s: sf }, p.x); else if (p && p.k === 't') SQ.place({ k: 't' }, clamp(p.y, SQNAV.top, SQNAV.base - 10)); else { SQ.place({ k: 'd' }); SQ.peekT = 1; } }
   SQ.update(1 / 60);
-  World_onSound = (kind, x, y, s, o) => { mind.hearSound(kind, x, y, s, o); sqMind.hearSound(kind, x, y, s, o); };
+  World_onSound = (kind, x, y, s, o) => { for (const m of flockMinds()) m.hearSound(kind, x, y, s, o); sqMind.hearSound(kind, x, y, s, o); Visits.hearSound(kind, x, y, s); };
   World_onCache = (who, o, x) => { if (who === 'bird') sqMind.sawCache('bird', o, x); else mind.sawSqCache(who, o, x); };
-  { const say = bird.voice.say.bind(bird.voice); bird.voice.say = (type, x, y, emo, o) => { sqMind.hearBird(type, x, y); return say(type, x, y, emo, o); }; }
+  hookVoice(home);
   if (MEM.objects && MEM.objects.length) restoreObjects(MEM.objects); else defaultObjects();
   for (const an of Bush.anchors) if (chance(0.6)) { const o = spawn('berry', an.x, an.y); o.bush = an; o.ripe = chance(0.8) ? 1 : rnd(0.3, 0.9); an.berry = o; }
   Object.assign(mind.d, finiteDrives(MEM.drives));
@@ -456,7 +474,8 @@ function boot() {
   const fresh = MEM.sessions <= 1;
   if (fresh) { bird.place(1000, TREE.perches[1]); bird.cx = -120; bird.cy = 520; bird.mode = 'fly'; bird.surf = null; bird.F = 1; bird.action = new Fly(bird, 965, TREE.perches[1], { air: true, speed: 260 }); }
   else { const s = MEM.bird && (MEM.bird.s === 'ground' ? GROUND : SURFMAP[MEM.bird.s]); if (s && Number.isFinite(MEM.bird.x) && standable(MEM.bird.x, s)) bird.place(MEM.bird.x, s); else bird.place(900, TREE.perches[1]); }
-  bird.update(1 / 60); Hand.update(1 / 60);
+  famLoad(MEM.family, fresh);
+  for (const f of FLOCK) withBird(f.b, () => f.b.update(1 / 60)); Hand.update(1 / 60);
   View.cx = (fresh ? 965 : bird.x) + 60; View.cy = Math.min(900, (fresh ? 720 : bird.y) + 140);
   resize();
   if (Cam.auto) { View.z = Cam.zT = autoZoom(); View.cx = bird.cx; View.cy = bird.cy - 20; clampCam(); } // open already framed on the bird
@@ -494,6 +513,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

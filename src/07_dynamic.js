@@ -181,7 +181,7 @@ function drawFlowers(ctx) {
   for (const f of FLOWERS) {
     if (!onScreen(f.x, groundAt(f.x), 40)) continue;
     let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, W.fdt || 0.016);
-    const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b;
+    const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0); // load: a small bird clinging to it
     const tx = f.x + Math.sin(a) * f.h, ty = by - Math.cos(a) * f.h;
     ctx.strokeStyle = '#5b7a30'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(f.x, by); ctx.quadraticCurveTo(f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.stroke();
     if (f.kind === 'daisy') { ctx.fillStyle = '#f4f1e6'; for (let k = 0; k < 8; k++) { const aa = k / 8 * TAU + f.ph; ctx.beginPath(); ctx.ellipse(tx + Math.cos(aa) * 3, ty + Math.sin(aa) * 1.6, 2.4, 1, aa, 0, TAU); ctx.fill(); } ctx.fillStyle = '#e8c23a'; ctx.beginPath(); ctx.arc(tx, ty, 1.6, 0, TAU); ctx.fill(); }
@@ -210,7 +210,7 @@ function drawFoliageSprites(ctx) {
     if (!onScreen(f.x, f.y, f.w)) continue;
     let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, W.fdt || 0.016);
     const a = (windAt(f.x) * 0.05) * Math.sin(W.t * 1.3 + f.ph) + W.gust * 0.03 + f.b;
-    let al = 1; for (const c of [bird && [bird.cx, bird.cy], SQ && SQ.visible && [SQ.x, SQ.y - 12]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
+    let al = 1; for (const c of [...FLOCK.map(f => [f.b.cx, f.b.cy]), SQ && SQ.visible && [SQ.x, SQ.y - 12], FAM.nest && FAM.nest.sticks > 0 && [NEST.x, NEST.y - 8]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
     ctx.save(); ctx.globalAlpha = al; ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
   }
 }

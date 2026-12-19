@@ -32,7 +32,7 @@ const Hand = {
   letGo(throwIt) {
     const o = this.holding; if (!o) return; this.letGoT = W.t; this.holding = null; o.held = null; o.rest = false; o.droppedBy = 'hand'; o.dropT = W.t; o.dropY = o.y;
     o.vx = throwIt ? clamp(this.vx, -900, 900) : this.vx * 0.3; o.vy = throwIt ? clamp(this.vy, -900, 900) : this.vy * 0.3;
-    if (throwIt) { Snd.swish(this.x, this.y, 1); mind && mind.onThrow(o); }
+    if (throwIt) { Snd.swish(this.x, this.y, 1); for (const m of flockMinds()) m.onThrow(o); }
   },
   snap() { this.snapT = 0; },
   // tap on the hand itself
@@ -45,7 +45,7 @@ const Hand = {
     }
     const [px, py] = this.pinchPoint();
     // tin
-    if (Math.abs(px - Tin.x) < 26 && py > Tin.y - 50 && py < Tin.y + 6) { Tin.open(this); World_onSound && World_onSound('tin', Tin.x, Tin.y, 0.8, null); const t = spawn('treat', px, py); this.grabObj(t); mind && mind.cue('tin'); return; }
+    if (Math.abs(px - Tin.x) < 26 && py > Tin.y - 50 && py < Tin.y + 6) { Tin.open(this); World_onSound && World_onSound('tin', Tin.x, Tin.y, 0.8, null); const t = spawn('treat', px, py); this.grabObj(t); for (const m of flockMinds()) m.cue('tin'); return; }
     // jar: tip it out
     if (Math.abs(px - Jar.x) < 32 && py > Jar.rim - 20 && py < Jar.base) { if (W.t - (this.letGoT || -9) > 1.5) Jar.reset(); return; } // a quick second tap after dropping something in isn't a request to tip it out
     // objects
@@ -59,7 +59,7 @@ const Hand = {
   update(dt) {
     const v = View;
     this.idleT = W.t - this.lastInput;
-    const birdOn = bird && bird.surf === this._surf && bird.grounded;
+    const birdOn = FLOCK.some(f => f.b.surf === this._surf && f.b.grounded);
     if (this.present && !this.drag && !this.reach && this.idleT > (this.holding ? 30 : 11) && !birdOn) this.present = false;
     let tx = this.tx, ty = this.ty;
     if (this.reach) {
@@ -138,22 +138,25 @@ const Hand = {
     this.indexTop = [this.toWorldL([L.index[0][0] + 3, L.index[0][1] - iw[0] / 2]), this.toWorldL([L.index[3][0] - 2, L.index[3][1] - iw[2] / 2])];
   },
   contacts(dt) {
-    const b = bird; if (!b) return;
-    // touching the bird?
-    const tip = [this.x, this.y]; const parts = [['head', b.hx, b.hy, 11], ['body', b.cx, b.cy, 20]];
-    let hit = null;
-    for (const [n, x, y, r] of parts) { const d = dist(tip[0], tip[1], x, y); if (d < r + 4) { hit = { n, x, y, d }; break; } }
-    if (hit && !(b.surf === this._surf)) {
+    const tip = [this.x, this.y];
+    // touching a bird? (whichever is under the fingertip)
+    for (const f of FLOCK) {
+      const b = f.b, m = f.m; if (!m) continue; const sc = (b.bs || B_SCALE) / B_SCALE;
+      const parts = [['head', b.hx, b.hy, 11 * sc], ['body', b.cx, b.cy, 20 * sc]];
+      let hit = null;
+      for (const [n, x, y, r] of parts) { const d = dist(tip[0], tip[1], x, y); if (d < r + 4) { hit = { n, x, y, d }; break; } }
+      if (!hit || b.surf === this._surf) continue;
       const rel = this.speed;
-      if (rel > 380 && this.touchCD <= 0) { this.touchCD = 0.6; mind.onPoke(hit.n, rel); }
-      else if (rel > 6) { this.petting = 0.4; mind.onStroke(this.whichPart(hit), this.vx, this.vy, dt); }
-      else mind.onRest(hit.n, dt);
+      if (rel > 380 && this.touchCD <= 0) { this.touchCD = 0.6; m.onPoke(hit.n, rel); }
+      else if (rel > 6) { this.petting = 0.4; m.onStroke(withBird(b, () => this.whichPart(hit, b)), this.vx, this.vy, dt); }
+      else m.onRest(hit.n, dt);
+      break;
     }
     // pushing objects
     for (const o of OBJS) { if (o.held || o.bush || o.cached || o.def.flies) continue; const d = dist(tip[0], tip[1], o.x, o.y); if (d < o.r + 5 && this.speed > 20) { o.vx += this.vx * 0.15; o.vy += Math.min(0, this.vy * 0.1) - 10; o.rest = false; o.droppedBy = 'hand'; o.moved = W.t; } }
   },
-  whichPart(hit) {
-    const b = bird; if (hit.n === 'head') return dist(this.x, this.y, b.hx, b.hy) < 7 ? 'head' : 'neck';
+  whichPart(hit, b = bird) {
+    if (hit.n === 'head') return dist(this.x, this.y, b.hx, b.hy) < 7 ? 'head' : 'neck';
     const [lx, ly] = rot(...b.W2L(this.x, this.y), -b.sp.ba.y);
     if (lx < -18) return 'tail'; if (ly < -6) return lx > 6 ? 'neck' : 'back'; if (ly > 6) return 'breast'; return lx > 4 ? 'breast' : 'wing';
   },
@@ -226,11 +229,11 @@ class HandSurface { // the extended index finger as a perch
     const [p, q] = h.indexTop; const a = p[0] < q[0] ? p : q, b = p[0] < q[0] ? q : p;
     this.a = a; this.b = b; this.x0 = a[0] + 3; this.x1 = b[0] - 3; this.y = (a[1] + b[1]) / 2;
     this.active = h.present && h.perchK > 0.6 && !h.holding && Math.abs(b[1] - a[1]) < 14 && (b[0] - a[0]) > 18;
-    if (bird && bird.surf === this && !this.active && h.perchK < 0.3) bird.fallOff();
+    if (!this.active && h.perchK < 0.3) for (const f of FLOCK) if (f.b.surf === this) f.b.fallOff();
   }
   top(x) { if (x < this.x0 - 2 || x > this.x1 + 2) return null; const t = clamp((x - this.a[0]) / ((this.b[0] - this.a[0]) || 1)); return lerp(this.a[1], this.b[1], t); }
   slope() { return (this.b[1] - this.a[1]) / ((this.b[0] - this.a[0]) || 1); }
   thick() { return 4; }
-  onLand(b) { mind && mind.onPerchHand(); }
+  onLand(b) { const f = memberOf(b); if (f && f.m) f.m.onPerchHand(); }
 }
 Object.defineProperty(Hand, 'surf', { get() { return this._surf && this._surf.active ? this._surf : null; }, set(v) { this._surf = v; } });

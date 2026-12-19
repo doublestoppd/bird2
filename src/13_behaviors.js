@@ -242,7 +242,9 @@ BEH({ name: 'sleep', pri: 2, lock: 20, score: m => {
   if (W.dayT > 0.45 && W.dayT < 0.55) m.sleepJ = undefined; const j = m.sleepJ ?? (m.sleepJ = rnd(-0.18, 0.18)); // some nights it turns in earlier or later
   const n = W.night, dusk = W.dayT > 0.78 || W.dayT < 0.22; const s = (dusk ? 0.6 : 0) + n * 1.2 + (dusk || n > 0.1 ? j : 0) + (1 - m.d.energy) * 0.6 - m.e.fear * 1.5; return s > 0.3 ? { s } : null;
 }, run: function* (m) {
-  const b = m.b; const p = m.pickSpot('roost', p => -Math.abs(p.x - 700) * 0.5 - Math.abs(p.surf.top(p.x) - 620) * 0.3 + rnd(0, 40)); yield* m.goTo(p.x, p.surf);
+  const b = m.b; const onNest = m.role === 'mate' && FAM.nest && (FAM.nest.eggs > 0 || FAM.nest.chicks.some(c => c.g < 0.6)); // she sleeps on the eggs
+  if (onNest) { const s = nestSitter(); if (s && s.b !== b && s.m) { s.m.relieve = true; yield* m.goTo(NEST.x + 44, NEST.surf, { exact: true }); yield* m.waitFor(() => !nestSitter(), 8); } yield* m.goTo(NEST.x, NEST.surf, { exact: true }); }
+  else { const p = m.pickSpot('roost', p => -Math.abs(p.x - 700) * 0.5 - Math.abs(p.surf.top(p.x) - 620) * 0.3 + rnd(0, 40) + famRoostBias(m, p)); yield* m.goTo(p.x, p.surf); }
   yield* m.wait(rnd(1, 2)); yield* m.preenBout(1); yield* m.doG(G.hunch(rnd(2, 4)));
   while (W.night > 0.2 || m.d.energy < 0.85) {
     b.sleeping = 1;

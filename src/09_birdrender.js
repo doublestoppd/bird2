@@ -202,7 +202,7 @@ function drawBird(ctx, p, o = {}) {
   ctx.save(); const base = ctx.globalAlpha; BA = base;
   ctx.translate(p.cx, p.cy);
   if (o.mirror) ctx.scale(1, -1);
-  ctx.scale(p.F * p.squash * B_SCALE, B_SCALE);
+  ctx.scale(p.F * p.squash * BS, BS);
   const wet = p.wet || 0, fl = p.fluff, br = p.breath;
   const cb = Math.cos(p.ba), sb = Math.sin(p.ba);
   const R = (x, y) => [x * cb - y * sb, x * sb + y * cb];
@@ -240,12 +240,15 @@ function drawBird(ctx, p, o = {}) {
   const hlP = R(15, -3), hl = ctx.createRadialGradient(hlP[0], hlP[1], 1, hlP[0], hlP[1], 13); hl.addColorStop(0, `rgba(235,244,255,${0.09 * p.rim + 0.02})`); hl.addColorStop(1, 'rgba(235,244,255,0)'); ctx.fillStyle = hl; ctx.fillRect(-40, -40, 80, 80);
   // feather scallops
   ctx.lineWidth = 0.7;
-  for (const [x, y, s, r] of SCALLOPS) { const q = R(x * k, y * k); const dark = y < 2; ctx.strokeStyle = dark ? 'rgba(10,20,60,0.12)' : 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.arc(q[0], q[1], s * (1 + fl * 0.4), p.ba + 0.4 + PI * 0.05, p.ba + PI - 0.4); ctx.stroke(); }
-  // fine barbs: short strokes flowing back along the body
-  ctx.lineWidth = 0.32; ctx.lineCap = 'round';
-  for (const [x, y, l, ang, r] of FSTROKES) { const q = R(x * k, y * k); const a = p.ba + PI + ang; const lo = y > 3;
-    ctx.strokeStyle = lo ? `rgba(70,90,150,${0.12 + r * 0.08})` : `rgba(175,205,255,${0.1 + r * 0.1})`;
-    ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] + Math.cos(a) * l, q[1] + Math.sin(a) * l); ctx.stroke(); }
+  // (batched into a few paths: hundreds of separate strokes per bird were the costliest part of drawing it)
+  for (const dark of [true, false]) { ctx.strokeStyle = dark ? 'rgba(10,20,60,0.12)' : 'rgba(255,255,255,0.08)'; ctx.beginPath();
+    for (const [x, y, s] of SCALLOPS) { if ((y < 2) !== dark) continue; const q = R(x * k, y * k), rr = s * (1 + fl * 0.4), a0 = p.ba + 0.4 + PI * 0.05; ctx.moveTo(q[0] + Math.cos(a0) * rr, q[1] + Math.sin(a0) * rr); ctx.arc(q[0], q[1], rr, a0, p.ba + PI - 0.4); }
+    ctx.stroke(); }
+  // fine barbs: short strokes flowing back along the body (too fine to see when zoomed well out)
+  if (View.z * BS > 0.8) { ctx.lineWidth = 0.32; ctx.lineCap = 'round';
+    for (const lo of [true, false]) { ctx.strokeStyle = lo ? 'rgba(70,90,150,0.16)' : 'rgba(175,205,255,0.15)'; ctx.beginPath();
+      for (const [x, y, l, ang] of FSTROKES) { if ((y > 3) !== lo) continue; const q = R(x * k, y * k), a = p.ba + PI + ang; ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] + Math.cos(a) * l, q[1] + Math.sin(a) * l); }
+      ctx.stroke(); } }
   // rim light
   ctx.strokeStyle = `rgba(200,225,255,${0.3 * p.rim})`; ctx.lineWidth = 3; ctx.translate(-1.2, 1.4); ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.stroke();
   ctx.restore();

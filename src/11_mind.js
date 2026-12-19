@@ -288,7 +288,7 @@ class Mind {
     this.decideT = rnd(0.7, 1.6);
     const cands = [];
     const fm = this.failMemo || (this.failMemo = {});
-    for (const B of BEHAVIORS) { let r; try { r = B.score(this); } catch (err) { console.error(B.name, err); r = null; } if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
+    for (const B of BEHAVIORS) { if (this.allows && !this.allows(B.name)) continue; let r; try { r = B.score(this); } catch (err) { console.error(B.name, err); r = null; } if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
     cands.sort((p, q) => q.s - p.s);
     this.cands = cands;
     const best = cands[0];

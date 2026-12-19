@@ -131,7 +131,7 @@ class Voice {
       case 'thrush': { let tt = 0; const base = 2200 * P; for (let i = 0; i < 4; i++) { const d = rnd(0.08, 0.16), a = base * rnd(0.8, 1.5); Snd.syl(t + tt, { dur: d, f: [a, a * rnd(0.9, 1.2)], wave: 'pure', vib: [30, 0.01], formants: [[a, 1, 0.3]], dry: 1, env: [0, 1, 0.8, 0.5, 0], gain: 0.28 * g }, out); this._push({ t0: t + tt, dur: d, env: [0, 1, 0.8, 0.5, 0], open: 0.25 }); tt += d + 0.05; } return tt; }
       case 'whistle': { const f = 1900 * P; S({ dur: 0.45, f: [f * 0.8, f * 1.1, f * 1.25, f * 0.95], wave: 'pure', noise: 0.08, nf: 2500, formants: [[f, 1, 0.3]], dry: 1, env: [0, 1, 1, 0.9, 0.5, 0], gain: 0.25 * g, open: 0.25 }); return 0.45; }
       case 'frog': S({ dur: 0.2, f: [200, 215, 185], wave: 'nasal', rasp: 0.7, raspHz: 38, formants: [[600, 3, 1]], env: [0, 1, 0.8, 0.3, 0], gain: 0.3 * g, open: 0.2 }); return 0.22;
-      default: return 0;
+      default: if (typeof VSPEC !== 'undefined' && VSPEC[tok]) { const d = visitorSongTo(tok, t, out, g * 0.9); this._push({ t0: t, dur: d, env: [0, 1, 1, 0.8, 0], open: 0.2 }); return d; } return 0; // a visitor's song, picked up
     }
   }
 }
