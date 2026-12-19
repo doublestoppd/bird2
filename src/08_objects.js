@@ -73,8 +73,8 @@ const Tin = { x: SCN.tin.x, y: SCN.tin.y, lid: 0, lidT: 0, openTimer: 0, pry: 0,
 };
 Tin.surf = addSurf(new Surface('tin', [[Tin.x - 17, Tin.y - 24], [Tin.x + 17, Tin.y - 24]], 'metal'));
 
-function objSupport(o) {
-  const s = supportBelow(o.x, o.y + o.r * 0.4, o.noBranch ? 'skipBranches' : null);
+function objSupport(o, y0 = o.y) { // y0: where it was before this step, so a fast fall can't skip past a thin surface
+  const s = supportBelow(o.x, Math.min(y0, o.y) + o.r * 0.4, o.noBranch ? 'skipBranches' : null);
   if (o.noBranch && s.s.kind === 'branch') return { s: GROUND, y: groundAt(o.x) };
   return s;
 }
@@ -132,11 +132,11 @@ function physics(dt) {
       if (o.def.float) { const ty = Water.surfY(o.x) - o.r * 0.25; o.vy = damp(o.vy, (ty - o.y) * 5, 5, dt); o.vx = damp(o.vx, windAt(o.x) * 10, 0.6, dt); }
       else { o.vy = Math.min(o.vy, 70); o.vx *= Math.exp(-3 * dt); }
     } else o.inWater = false;
-    o.x += o.vx * dt; o.y += o.vy * dt; o.a += o.av * dt;
+    const py = o.y; o.x += o.vx * dt; o.y += o.vy * dt; o.a += o.av * dt;
     if (o.x < 20) { o.x = 20; o.vx = Math.abs(o.vx) * 0.5; } if (o.x > W.w - 20) { o.x = W.w - 20; o.vx = -Math.abs(o.vx) * 0.5; }
     // jar outer walls
     if (Math.abs(o.x - Jar.x) < Jar.iw / 2 + 4 + o.r && o.y > Jar.rim && !o.inJar) { const side = o.x < Jar.x ? -1 : 1; o.x = Jar.x + side * (Jar.iw / 2 + 4 + o.r); o.vx = side * Math.abs(o.vx) * 0.4; }
-    const sup = objSupport(o);
+    const sup = objSupport(o, py);
     if (o.y + o.r >= sup.y) {
       const mat = sup.s === GROUND ? groundMat(o.x) : sup.s.mat;
       const vin = o.vy;

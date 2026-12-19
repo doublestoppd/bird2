@@ -3,6 +3,8 @@ const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 3
 const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2];
 function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
 let tileBudget = 0, tilePending = false;
+// phones get a smaller share of canvas memory for cached tiles (iOS caps the total)
+const TILE_MEM = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 0.55 : 1;
 class TileLayer {
   constructor(o) {
     this.p = o.p; this.py = o.py === undefined ? o.p : o.py; this.drawFn = o.draw; this.resMul = o.resMul || 1; this.maxRes = o.maxRes || 2; this.T = o.T || 400;
@@ -37,7 +39,7 @@ class TileLayer {
       if (!e) {
         let fb = null;
         if (tileBudget <= 0) { for (const r of RES_STEPS) { const f = this.cache.get(this.key(tx, ty, r)); if (f && (!fb || Math.abs(r - res) < Math.abs(fb.r - res))) fb = f; } }
-        if (fb) { e = fb; tilePending = true; } else { tileBudget--; e = { c: this.render(tx, ty, res), r: res, last: 0 }; this.cache.set(k, e); this.evict(); }
+        if (fb) { e = fb; tilePending = true; } else { tileBudget--; e = { c: this.render(tx, ty, res), r: res, last: View.frame }; this.cache.set(k, e); this.evict(); }
       }
       e.last = v.frame;
       const X0 = Math.round((ox + tx * T * z) * d), X1 = Math.round((ox + (tx + 1) * T * z) * d);
@@ -47,6 +49,9 @@ class TileLayer {
   }
   prefetch(margin) { // warm one nearby tile per call
     if (tileBudget <= 0) return; const v = View, T = this.T, res = quantRes(v.z * v.dpr * this.resMul, this.maxRes);
+    margin /= Math.max(1, v.z); // zoomed in, the same screen margin is less world
+    let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height; const tp = Math.round(T * res) ** 2;
+    if (px + tp > this.maxPx * TILE_MEM * 0.8 || this.cache.size >= this.maxTiles - 2) return; // never prefetch into eviction
     const lcx = v.cx * this.p, lcy = v.cy * this.py; const b = this.b;
     const tx0 = Math.floor(Math.max(lcx - v.hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + v.hw + margin, b[2] - 0.01) / T);
     const ty0 = Math.floor(Math.max(lcy - v.hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + v.hh + margin, b[3] + this.yoff - 0.01) / T);
@@ -57,12 +62,12 @@ class TileLayer {
   }
   evict() { // LRU, bounded by tile count and by total pixels (memory on phones)
     let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height;
-    if (this.cache.size <= this.maxTiles && px <= this.maxPx) return;
+    const maxPx = this.maxPx * TILE_MEM; if (this.cache.size <= this.maxTiles && px <= maxPx) return;
     const arr = [...this.cache.entries()].sort((a, b) => a[1].last - b[1].last);
-    while ((this.cache.size > this.maxTiles || px > this.maxPx) && arr.length > 1) { const [k, e] = arr.shift(); if (e.last === View.frame) break; px -= e.c.width * e.c.height; this.cache.delete(k); }
+    while ((this.cache.size > this.maxTiles || px > maxPx) && arr.length > 1) { const [k, e] = arr.shift(); if (e.last === View.frame) break; px -= e.c.width * e.c.height; this.cache.delete(k); e.c.width = e.c.height = 0; } // zero the size so the memory goes back at once
   }
 
-  flush() { this.cache.clear(); }
+  flush() { for (const e of this.cache.values()) e.c.width = e.c.height = 0; this.cache.clear(); }
 }
 // sets ctx transform for drawing world-space (p = parallax factor)
 function worldXform(ctx, p = 1) {

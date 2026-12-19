@@ -808,6 +808,8 @@ const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 3
 const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2];
 function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
 let tileBudget = 0, tilePending = false;
+// phones get a smaller share of canvas memory for cached tiles (iOS caps the total)
+const TILE_MEM = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 0.55 : 1;
 class TileLayer {
   constructor(o) {
     this.p = o.p; this.py = o.py === undefined ? o.p : o.py; this.drawFn = o.draw; this.resMul = o.resMul || 1; this.maxRes = o.maxRes || 2; this.T = o.T || 400;
@@ -842,7 +844,7 @@ class TileLayer {
       if (!e) {
         let fb = null;
         if (tileBudget <= 0) { for (const r of RES_STEPS) { const f = this.cache.get(this.key(tx, ty, r)); if (f && (!fb || Math.abs(r - res) < Math.abs(fb.r - res))) fb = f; } }
-        if (fb) { e = fb; tilePending = true; } else { tileBudget--; e = { c: this.render(tx, ty, res), r: res, last: 0 }; this.cache.set(k, e); this.evict(); }
+        if (fb) { e = fb; tilePending = true; } else { tileBudget--; e = { c: this.render(tx, ty, res), r: res, last: View.frame }; this.cache.set(k, e); this.evict(); }
       }
       e.last = v.frame;
       const X0 = Math.round((ox + tx * T * z) * d), X1 = Math.round((ox + (tx + 1) * T * z) * d);
@@ -852,6 +854,9 @@ class TileLayer {
   }
   prefetch(margin) { // warm one nearby tile per call
     if (tileBudget <= 0) return; const v = View, T = this.T, res = quantRes(v.z * v.dpr * this.resMul, this.maxRes);
+    margin /= Math.max(1, v.z); // zoomed in, the same screen margin is less world
+    let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height; const tp = Math.round(T * res) ** 2;
+    if (px + tp > this.maxPx * TILE_MEM * 0.8 || this.cache.size >= this.maxTiles - 2) return; // never prefetch into eviction
     const lcx = v.cx * this.p, lcy = v.cy * this.py; const b = this.b;
     const tx0 = Math.floor(Math.max(lcx - v.hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + v.hw + margin, b[2] - 0.01) / T);
     const ty0 = Math.floor(Math.max(lcy - v.hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + v.hh + margin, b[3] + this.yoff - 0.01) / T);
@@ -862,12 +867,12 @@ class TileLayer {
   }
   evict() { // LRU, bounded by tile count and by total pixels (memory on phones)
     let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height;
-    if (this.cache.size <= this.maxTiles && px <= this.maxPx) return;
+    const maxPx = this.maxPx * TILE_MEM; if (this.cache.size <= this.maxTiles && px <= maxPx) return;
     const arr = [...this.cache.entries()].sort((a, b) => a[1].last - b[1].last);
-    while ((this.cache.size > this.maxTiles || px > this.maxPx) && arr.length > 1) { const [k, e] = arr.shift(); if (e.last === View.frame) break; px -= e.c.width * e.c.height; this.cache.delete(k); }
+    while ((this.cache.size > this.maxTiles || px > maxPx) && arr.length > 1) { const [k, e] = arr.shift(); if (e.last === View.frame) break; px -= e.c.width * e.c.height; this.cache.delete(k); e.c.width = e.c.height = 0; } // zero the size so the memory goes back at once
   }
 
-  flush() { this.cache.clear(); }
+  flush() { for (const e of this.cache.values()) e.c.width = e.c.height = 0; this.cache.clear(); }
 }
 // sets ctx transform for drawing world-space (p = parallax factor)
 function worldXform(ctx, p = 1) {
@@ -1507,7 +1512,7 @@ function crownSprite(sp, res) {
     CROWN.renders++; const [x0, y0, x1, y1] = sp.box, c = makeCanvas((x1 - x0) * res, (y1 - y0) * res), g = c.getContext('2d');
     g.scale(c.width / (x1 - x0), c.height / (y1 - y0)); g.translate(-x0, -y0); sp.draw(g);
     e = { c, r: res, last: View.frame, key }; CROWN.cache.set(key, e); CROWN.px += c.width * c.height;
-    if (CROWN.px > 24e6) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; } }
+    if (CROWN.px > 24e6 * TILE_MEM) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6 * TILE_MEM) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; v.c.width = v.c.height = 0; } }
   }
   e.last = View.frame; return e;
 }
@@ -1522,7 +1527,7 @@ const CROWN_BOX = [228, 168, 1172, 1062];
 let crownC = null, crownG = null, crownKey = '', crownN = 0, crownPend = false;
 function drawCrown(ctx) {
   const v = View, cv = ctx.canvas; if (v.cx - v.hw > 1180 || v.cx + v.hw < 220 || v.cy - v.hh > 1070) return;
-  const t = W.t, w = windAt(660), gu = W.gust, dt = 0.016;
+  const t = W.t, w = windAt(660), gu = W.gust, dt = W.fdt || 0.016;
   for (const sp of CROWN.spr) { // springs for knocks: a landing bird, or wingbeats brushing through
     const [x0, y0, x1, y1] = sp.box;
     for (const p of pushers) if (p.x > x0 - p.r && p.x < x1 + p.r && p.y > y0 - p.r && p.y < y1 + p.r) sp.jv += p.s * 0.0006 * (p.x < sp.piv[0] ? 1 : -1);
@@ -1828,7 +1833,7 @@ function drawSky(ctx) {
   // clouds
   const ca = 0.85 + W.rain * 0.15;
   for (const c of CLOUDS) {
-    c.x += c.v * (1 + W.wind) * 0.016;
+    c.x += c.v * (1 + W.wind) * (W.fdt || 0.016);
     const span = v.sw / v.z + 1400; let x = ((c.x - v.cx * 0.05) % span + span) % span - 700;
     const sx = x * v.z, sy = c.y * hy * 1.2, w = c.spr.width * c.s * Math.max(0.7, v.z * 0.8), h = c.spr.height * c.s * Math.max(0.7, v.z * 0.8);
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
@@ -1877,7 +1882,7 @@ function drawGrass(ctx, list, front) {
     const root = b.dy !== undefined ? b.dy : 3.5, by = groundAt(b.x) + root, bh = b.h + root; // blades are rooted below the surface line
     let push = 0;
     for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
-    b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, 0.016);
+    b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, W.fdt || 0.016);
     const w = windAt(b.x, t);
     const a = b.lean + w * (0.35 + 0.25 * Math.sin(t * 2.1 + b.ph + b.x * 0.02)) + b.b;
     const tx = b.x + Math.sin(a) * bh, ty = by - Math.cos(a) * bh;
@@ -1899,7 +1904,7 @@ function reedGeom(r) {
 function drawReeds(ctx, mirror) {
   for (const r of REEDS) {
     if (!onScreen(r.x, W.waterY, 200)) continue;
-    let push = 0; for (const p of pushers) { const dx = r.x - p.x; if (Math.abs(dx) < p.r * 1.2 && p.y > W.waterY - r.h) push += sign(dx) * p.s * 0.6 * (1 - Math.abs(dx) / (p.r * 1.2)); } r.b = damp(r.b || 0, push, 6, 0.016);
+    let push = 0; for (const p of pushers) { const dx = r.x - p.x; if (Math.abs(dx) < p.r * 1.2 && p.y > W.waterY - r.h) push += sign(dx) * p.s * 0.6 * (1 - Math.abs(dx) / (p.r * 1.2)); } r.b = damp(r.b || 0, push, 6, W.fdt || 0.016);
     const [by, a, tx, ty] = reedGeom(r);
     const Y = y => mirror ? 2 * W.waterY - y : y;
     ctx.strokeStyle = mirror ? 'rgba(60,80,40,0.35)' : '#5e7333'; ctx.lineWidth = r.w;
@@ -1924,7 +1929,7 @@ function initFlowers() {
 function drawFlowers(ctx) {
   for (const f of FLOWERS) {
     if (!onScreen(f.x, groundAt(f.x), 40)) continue;
-    let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, 0.016);
+    let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, W.fdt || 0.016);
     const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b;
     const tx = f.x + Math.sin(a) * f.h, ty = by - Math.cos(a) * f.h;
     ctx.strokeStyle = '#5b7a30'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(f.x, by); ctx.quadraticCurveTo(f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.stroke();
@@ -1952,7 +1957,7 @@ function initFoliageSprites() {
 function drawFoliageSprites(ctx) {
   for (const f of FSPR) {
     if (!onScreen(f.x, f.y, f.w)) continue;
-    let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, 0.016);
+    let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, W.fdt || 0.016);
     const a = (windAt(f.x) * 0.05) * Math.sin(W.t * 1.3 + f.ph) + W.gust * 0.03 + f.b;
     let al = 1; for (const c of [bird && [bird.cx, bird.cy], SQ && SQ.visible && [SQ.x, SQ.y - 12]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
     ctx.save(); ctx.globalAlpha = al; ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
@@ -2123,7 +2128,7 @@ const Rain = { drops: [], draw(ctx) {
   if (W.rain < 0.03) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   const n = Math.floor(160 * W.rain); while (this.drops.length < n) this.drops.push([rnd(v.sw), rnd(v.sh), rnd(0.7, 1.3)]);
   ctx.strokeStyle = `rgba(210,225,240,${0.28 * W.rain})`; ctx.lineWidth = 1; ctx.beginPath();
-  const wx = W.wind * 120; const dt = 0.016;
+  const wx = W.wind * 120; const dt = W.fdt || 0.016;
   for (let i = 0; i < n; i++) { const d = this.drops[i]; d[1] += 900 * d[2] * dt; d[0] += wx * dt; if (d[1] > v.sh) { d[1] -= v.sh + 20; d[0] = rnd(v.sw); } ctx.moveTo(d[0], d[1]); ctx.lineTo(d[0] - wx * 0.025, d[1] - 16 * d[2]); }
   ctx.stroke();
 } };
@@ -2410,8 +2415,8 @@ const Tin = { x: SCN.tin.x, y: SCN.tin.y, lid: 0, lidT: 0, openTimer: 0, pry: 0,
 };
 Tin.surf = addSurf(new Surface('tin', [[Tin.x - 17, Tin.y - 24], [Tin.x + 17, Tin.y - 24]], 'metal'));
 
-function objSupport(o) {
-  const s = supportBelow(o.x, o.y + o.r * 0.4, o.noBranch ? 'skipBranches' : null);
+function objSupport(o, y0 = o.y) { // y0: where it was before this step, so a fast fall can't skip past a thin surface
+  const s = supportBelow(o.x, Math.min(y0, o.y) + o.r * 0.4, o.noBranch ? 'skipBranches' : null);
   if (o.noBranch && s.s.kind === 'branch') return { s: GROUND, y: groundAt(o.x) };
   return s;
 }
@@ -2469,11 +2474,11 @@ function physics(dt) {
       if (o.def.float) { const ty = Water.surfY(o.x) - o.r * 0.25; o.vy = damp(o.vy, (ty - o.y) * 5, 5, dt); o.vx = damp(o.vx, windAt(o.x) * 10, 0.6, dt); }
       else { o.vy = Math.min(o.vy, 70); o.vx *= Math.exp(-3 * dt); }
     } else o.inWater = false;
-    o.x += o.vx * dt; o.y += o.vy * dt; o.a += o.av * dt;
+    const py = o.y; o.x += o.vx * dt; o.y += o.vy * dt; o.a += o.av * dt;
     if (o.x < 20) { o.x = 20; o.vx = Math.abs(o.vx) * 0.5; } if (o.x > W.w - 20) { o.x = W.w - 20; o.vx = -Math.abs(o.vx) * 0.5; }
     // jar outer walls
     if (Math.abs(o.x - Jar.x) < Jar.iw / 2 + 4 + o.r && o.y > Jar.rim && !o.inJar) { const side = o.x < Jar.x ? -1 : 1; o.x = Jar.x + side * (Jar.iw / 2 + 4 + o.r); o.vx = side * Math.abs(o.vx) * 0.4; }
-    const sup = objSupport(o);
+    const sup = objSupport(o, py);
     if (o.y + o.r >= sup.y) {
       const mat = sup.s === GROUND ? groundMat(o.x) : sup.s.mat;
       const vin = o.vy;
@@ -3499,7 +3504,7 @@ class Mind {
   // ---------- drives ----------
   updateDrives(dt) {
     const d = this.d, sleeping = this.task && this.task.name === 'sleep' && this.b.sleeping > 0.5;
-    d.hunger = clamp(d.hunger + dt / 520 * (sleeping ? 0.2 : 1));
+    d.hunger = clamp(d.hunger + dt / 420 * (sleeping ? 0.2 : 1));
     d.thirst = clamp(d.thirst + dt / 800 * (sleeping ? 0.2 : 1) * (W.sunUp ? 1.3 : 0.8));
     d.energy = clamp(d.energy + (sleeping ? dt / 120 : -dt / 2600 * (this.b.mode === 'fly' ? 4 : 1)));
     d.dirt = clamp(d.dirt + dt / 1300);
@@ -3613,10 +3618,12 @@ class Mind {
     this.threat = threat;
     if (threat > 0.62 && this.t - this.lastStartle > 0.8) {
       this.lastStartle = this.t; this.e.fear = clamp(this.e.fear + threat * 0.7); this.e.surprise = 1;
-      this.trustDelta(-0.02 * threat, 'looming hand');
+      if (H.vis > 0.9) this.trustDelta(-0.02 * threat, 'looming hand'); // the first flinch as it appears costs nothing
       if (threat > 0.8 || d < tol * 0.5 || perched) this.flee(H.x, H.y, threat);
       else this.flinch(threat, H.x, H.y);
     } else if (threat > 0.35) { this.e.wary = clamp(this.e.wary + dt * 0.8); this.e.fear = clamp(this.e.fear + dt * 0.25 * threat); }
+    // habituation: a hand that stays still and keeps its distance slowly becomes part of the scenery
+    else if (threat < 0.15 && speed < 45 && d > tol * 0.7 && d < tol * 2.5 + 200 && this.mem.trust < 0.3 && this.t - (h.lastBadT || -99) > 20) this.mem.trust = Math.min(0.3, this.mem.trust + dt * (this.mem.trust < 0 ? 0.004 : 0.0015));
   }
   flinch(s, x, y) {
     const b = this.b; this.e.surprise = 1; this.e.fear = clamp(this.e.fear + s * 0.3); this.lockGaze({ x, y }, 1.4, 3);
@@ -3658,7 +3665,7 @@ class Mind {
   // ---------- emotions → body ----------
   updateEmotion(dt) {
     const e = this.e, d = this.d, tr = this.mem.trust;
-    e.fear = Math.max(0, e.fear - dt * (0.12 + 0.12 * this.P.bold + (Hand.present ? 0 : 0.1)));
+    e.fear = Math.max(0, e.fear - dt * (0.06 + 0.07 * this.P.bold + (Hand.present ? 0 : 0.05)));
     e.anger = Math.max(0, e.anger - dt * 0.06); e.surprise = Math.max(0, e.surprise - dt * 1.5);
     e.frustr = Math.max(0, e.frustr - dt * 0.02); e.joy = Math.max(0, e.joy - dt * 0.03);
     e.wary = clamp(e.wary + dt * ((Hand.present && this.hand.d < this.tolerance() * 1.6 ? 0.03 : -0.02) - (tr > 0.5 ? 0.02 : 0)));
@@ -3745,10 +3752,10 @@ class Mind {
   }
   begin(c, alt) {
     const b = this.b; if (b.held && c.arg !== b.held && !['flee', 'idle', 'watch', 'visit'].includes(c.B.name) && b.grounded) { const o = b.drop(); if (o) { o.vy = -20; } }
-    this.startTask(c.B.name, c.B.run(this, c.arg, alt), c.B.pri || 1); this.task.score = c.s; this.task.lock = this.t + (c.B.lock || 1.5); this.task.fk = c.B.name + ':' + (c.arg && c.arg.id || '');
+    if (!this.startTask(c.B.name, c.B.run(this, c.arg, alt), c.B.pri || 1)) return; this.task.score = c.s; this.task.lock = this.t + (c.B.lock || 1.5); this.task.fk = c.B.name + ':' + (c.arg && c.arg.id || '');
     this.history.push(c.B.name); if (this.history.length > 12) this.history.shift();
   }
-  startTask(name, gen, pri) { if (this.task) this.abortTask(); this.task = { name, gen, pri, t0: this.t, score: 0, lock: this.t + (pri >= 7 ? 8 : 3) }; } // reactions started directly get a lock so decide() lets them play out
+  startTask(name, gen, pri) { if (this.task && this.task.pri >= 8 && pri < this.task.pri) { try { gen.return(); } catch (e) { } return false; } if (this.task) this.abortTask(); this.task = { name, gen, pri, t0: this.t, score: 0, lock: this.t + (pri >= 7 ? 8 : 3) }; return true; } // reactions started directly get a lock so decide() lets them play out
   abortTask() {
     const t = this.task; if (!t) return; this.task = null;
     try { t.gen.return(); } catch (err) { console.error(err); }
@@ -3978,6 +3985,7 @@ Mind.prototype.eatHeld = function* () {
   for (let i = 0; i < n; i++) { yield* this.doG(G.mandibulate(0.35)); if (o.type !== 'berry' && o.type !== 'treat') Snd.crunch(b.hx, b.hy, 0.5); if (b.held !== o) return false; }
   yield* this.doG(G.swallow()); Snd.gulp(b.hx, b.hy);
   if (b.held === o) { b.held = null; o.held = null; } removeObj(o);
+  if (o.droppedBy === 'hand' || o.fromHand) this.trustDelta(0.03, 'ate what you gave');
   this.d.hunger = clamp(this.d.hunger - o.food * 1.4); const fav = this.P.favFood === o.def.taste || (this.P.favFood === 'nut' && o.type === 'kernel');
   this.e.joy = clamp(this.e.joy + 0.12 + (fav ? 0.15 : 0)); const k = this.know(o.type); k.edible = true; k.val = clamp(k.val + (fav ? 0.1 : 0.04), -1, 1); k.fam = Math.min(1, k.fam + 0.1);
   if (fav && chance(0.4)) this.say('purr', { val: 0.8, aro: 0.3 });
@@ -4099,9 +4107,9 @@ BEH({ name: 'forage', lock: 4, score: m => (W.night > 0.6 || W.rain > 0.6) ? nul
     const px = b.x + b.F * rnd(14, 22), py = groundAt(px);
     m.lockGaze({ x: px, y: py }, 0.8, 2); yield* m.wait(rnd(0.3, 0.8));
     if (chance(0.5)) yield* m.doG(G.dig([px, py])); else { yield* m.peck(px, py, 'soil', 0.6); if (chance(0.5)) yield* m.peck(px + rnd(-4, 4), py, 'soil', 0.5); }
-    if (chance(0.22 + 0.1 * (px > 2700))) { // found something small
+    if (chance(0.13 + 0.08 * (px > 2700))) { // found something small
       Parts.add({ kind: 'crumb', x: px, y: py - 2, vx: 0, vy: -40, life: 0.5, c: '#d8c690' }); yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow());
-      m.d.hunger = clamp(m.d.hunger - 0.06); m.e.joy = clamp(m.e.joy + 0.04);
+      m.d.hunger = clamp(m.d.hunger - 0.04); m.e.joy = clamp(m.e.joy + 0.04);
     }
     if (chance(0.2)) { m.lockGaze({ x: b.x + rnd(-300, 300), y: b.y - rnd(50, 200) }, 0.8, 1); yield* m.wait(0.8); }
   }
@@ -4144,7 +4152,8 @@ BEH({ name: 'sunbathe', lock: 5, score: m => (!W.sunUp || W.sunEl < 0.25 || W.ra
   m.e.content = clamp(m.e.content + 0.15);
 } });
 BEH({ name: 'sleep', pri: 2, lock: 20, score: m => {
-  const n = W.night, dusk = W.dayT > 0.78 || W.dayT < 0.22; const s = (dusk ? 0.6 : 0) + n * 1.2 + (1 - m.d.energy) * 0.6 - m.e.fear * 1.5; return s > 0.3 ? { s } : null;
+  if (W.dayT > 0.45 && W.dayT < 0.55) m.sleepJ = undefined; const j = m.sleepJ ?? (m.sleepJ = rnd(-0.18, 0.18)); // some nights it turns in earlier or later
+  const n = W.night, dusk = W.dayT > 0.78 || W.dayT < 0.22; const s = (dusk ? 0.6 : 0) + n * 1.2 + (dusk || n > 0.1 ? j : 0) + (1 - m.d.energy) * 0.6 - m.e.fear * 1.5; return s > 0.3 ? { s } : null;
 }, run: function* (m) {
   const b = m.b; const p = m.pickSpot('roost', p => -Math.abs(p.x - 700) * 0.5 - Math.abs(p.surf.top(p.x) - 620) * 0.3 + rnd(0, 40)); yield* m.goTo(p.x, p.surf);
   yield* m.wait(rnd(1, 2)); yield* m.preenBout(1); yield* m.doG(G.hunch(rnd(2, 4)));
@@ -4419,7 +4428,7 @@ BEH({ name: 'explore', lock: 4, score: m => W.night > 0.6 ? null : { s: m.d.expl
   m.d.explore = clamp(m.d.explore - 0.45);
 } });
 // ---------- social behaviours with the hand ----------
-BEH({ name: 'watch', score: m => Hand.present && Hand.vis > 0.5 ? { s: (0.08 + m.e.curious * 0.15 + m.expect * 0.55 + m.d.social * Math.max(0, m.mem.trust) * 0.35 + (Hand.holding ? 0.12 : 0)) * (1 - m.e.fear * 0.6) } : null, run: function* (m) {
+BEH({ name: 'watch', score: m => Hand.present && Hand.vis > 0.5 ? { s: (0.08 + m.e.curious * 0.15 + m.expect * (Hand.holding && Hand.holding.def.edible && m.d.hunger > 0.3 ? 0.15 : 0.55) + m.d.social * Math.max(0, m.mem.trust) * 0.35 + (Hand.holding ? 0.12 : 0)) * (1 - m.e.fear * 0.6) } : null, run: function* (m) {
   const b = m.b; const d = Math.max(m.tolerance() * 1.25, 50);
   if (Math.abs(b.x - Hand.x) > d * 2.2 || (b.surf === GROUND && Math.abs(b.y - Hand.y) > 300)) { const side = sign(b.x - Hand.x) || 1; const p = m.pickSpot('view', p => -Math.abs(Math.abs(p.x - Hand.x) - d) - Math.abs(p.surf.top(p.x) - Hand.y) * 0.4 + (sign(p.x - Hand.x) === side ? 30 : 0)); yield* m.goTo(p.x, p.surf); }
   const end = m.t + rnd(3, 7);
@@ -5512,8 +5521,8 @@ class SqMind {
     if (cur.lock && this.t < cur.lock) return;
     if (best.s > (cur.score || 0) * 1.35 + 0.12 + (best.B.pri || 0) * 0.05) this.begin(best);
   }
-  begin(c) { this.startTask(c.B.name, c.B.run(this, c.arg), c.B.pri || 1); this.task.score = c.s; this.task.lock = this.t + (c.B.lock || 1.5); this.task.fk = c.B.name + ':' + (c.arg && c.arg.id || ''); this.history.push(c.B.name); if (this.history.length > 12) this.history.shift(); }
-  startTask(name, gen, pri) { if (this.task) this.abortTask(); this.task = { name, gen, pri, t0: this.t, score: 0, lock: this.t + (pri >= 6 ? 8 : 3) }; } // reactions get a lock so decide() lets them play out
+  begin(c) { if (!this.startTask(c.B.name, c.B.run(this, c.arg), c.B.pri || 1)) return; this.task.score = c.s; this.task.lock = this.t + (c.B.lock || 1.5); this.task.fk = c.B.name + ':' + (c.arg && c.arg.id || ''); this.history.push(c.B.name); if (this.history.length > 12) this.history.shift(); }
+  startTask(name, gen, pri) { if (this.task && this.task.pri >= 8 && pri < this.task.pri) { try { gen.return(); } catch (e) { } return false; } if (this.task) this.abortTask(); this.task = { name, gen, pri, t0: this.t, score: 0, lock: this.t + (pri >= 6 ? 8 : 3) }; return true; } // reactions get a lock so decide() lets them play out
   abortTask() { const t = this.task; if (!t) return; this.task = null; try { t.gen.return(); } catch (err) { console.error(err); } this.cleanup(); }
   cleanup() { const q = this.q; q.clearGestures(); q.sleeping = 0; if (q.action instanceof SqRun || q.action instanceof SqClimb) q.action = null; }
   stepTask() {
@@ -5701,7 +5710,7 @@ class SqMind {
     this.updateDrives(dt); this.perceive(dt); this.perceiveHand(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
     q.peek = damp(q.peek, q.inDen ? (q.peekT || 0) : 0, 3, dt);
     // slowly, a quiet life side by side makes the bird familiar and less of a threat
-    if (this.bird.seen && this.bird.d < 300 && this.e.fear < 0.2 && this.e.anger < 0.2) this.rel.val = clamp(this.rel.val + dt * 0.0004, -1, 0.6);
+    if (this.bird.seen && this.bird.d < 420 && this.e.fear < 0.2 && this.e.anger < 0.2) this.rel.val = clamp(this.rel.val + dt * 0.0009, -1, 0.6);
   }
 }
 
@@ -5921,7 +5930,7 @@ Mind.prototype.perceiveSquirrel = function (dt) {
   s.seen = SQ.visible && !asleep && d < 700; if (s.prevD < 900) s.appr = damp(s.appr, (s.prevD - d) / Math.max(dt, 1e-3), 8, dt); s.prevD = d; s.d = d;
   const r = this.sqRel(); if (s.seen && d < 400) r.fam = Math.min(1, r.fam + dt * 0.0015);
   // a quiet life side by side slowly makes it less of a stranger
-  if (s.seen && d < 300 && this.e.fear < 0.2 && this.e.anger < 0.2) r.val = clamp(r.val + dt * 0.0004, -1, 0.6);
+  if (s.seen && d < 420 && this.e.fear < 0.2 && this.e.anger < 0.2) r.val = clamp(r.val + dt * 0.0009, -1, 0.6);
   // the squirrel bounding right up to it: step or flutter aside
   if (s.seen && b.grounded && !b.action && d < 34 && s.appr > 60 && !(this.task && this.task.pri >= 8) && this.t - (this.sqFlinchT || -9) > 2) {
     this.sqFlinchT = this.t; this.flinch(clamp(0.5 - r.val * 0.4, 0.2, 0.8), SQ.x, SQ.y);
@@ -5987,7 +5996,8 @@ BEH({ name: 'watchSquirrel', score: m => {
 } });
 BEH({ name: 'mobSquirrel', lock: 4, score: m => {
   if (!m.sqSeen() || m.sq.d > 460 || m.e.fear > 0.35 || W.night > 0.6) return null; const r = m.sqRel();
-  const atCache = SQ.grounded && m.mem.caches.some(c => Math.abs(c.x - SQ.x) < 60), atStash = Math.abs(SQ.x - SCN.stump.x) < 50 && SQ.y < SCN.stump.top + 5;
+  const digging = sqMind && sqMind.task && ['pilfer', 'retrieve', 'forage'].includes(sqMind.task.name); // only actually digging near a cache is provoking
+  const atCache = digging && SQ.grounded && m.mem.caches.some(c => Math.abs(c.x - SQ.x) < 45), atStash = Math.abs(SQ.x - SCN.stump.x) < 50 && SQ.y < SCN.stump.top + 5;
   const grudge = m.sqGrudge && m.t - m.sqGrudge < 120 ? 0.3 : 0, robbedFood = SQ.held && SQ.held.def.edible && m.d.hunger > 0.4 ? 0.15 : 0;
   const s = (atCache ? 0.5 : 0) + (atStash ? 0.2 : 0) + grudge + robbedFood + m.e.anger * 0.5 + (r.val < -0.2 ? 0.15 : 0);
   return s > 0.15 ? { s: s * (0.4 + m.P.bold * 0.6) * (1 - m.e.fear) * (r.val > 0.4 ? 0.4 : 1) } : null;
@@ -6149,8 +6159,12 @@ function updateCam(dt) {
     // until the player touches the screen, the camera keeps the bird near the centre, leading a little where it is
     // flying, at a wide-ish zoom
     const tx = bird.cx + clamp(bird.vx || 0, -400, 400) * 0.35, ty = bird.cy - 20;
-    View.z = damp(View.z, autoZoom(), 1.5, dt); Cam.zT = View.z; clampCam();
-    View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt);
+    View.z = Math.abs(View.z - autoZoom()) < 0.002 ? autoZoom() : damp(View.z, autoZoom(), 1.5, dt); Cam.zT = View.z; clampCam();
+    // a dead zone: hold still while the bird potters about near the middle (the still frames reuse the cached background),
+    // and move once it strays, until it is nearly centred again
+    const ex = Math.abs(tx - View.cx) / View.hw, ey = Math.abs(ty - View.cy) / View.hh;
+    if (ex > 0.3 || ey > 0.35) Cam.chase = true; else if (ex < 0.12 && ey < 0.15) Cam.chase = false;
+    if (Cam.chase) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
   }
   else if (!Input.panning && !Cam.pinch) {
     View.cx -= Cam.vx * dt; View.cy -= Cam.vy * dt; Cam.vx *= Math.exp(-dt * 4); Cam.vy *= Math.exp(-dt * 4);
@@ -6294,11 +6308,11 @@ const Hint = {
 };
 // ---------- quality ----------
 const Q = { dprCap: 2, ft: 16, lowT: 0 };
-function adaptQuality(dt) {
-  Q.ft = lerp(Q.ft, dt * 1000, 0.05);
+function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 Hz display is not a slow device)
+  Q.ft = lerp(Q.ft, dt * 1000, 0.05); const w = Q.work || 0;
   const steps = [2, 1.75, 1.5, 1.25, 1], i = steps.indexOf(Q.dprCap);
-  if (Q.ft > 30 && i < steps.length - 1) { Q.lowT += dt; if (Q.lowT > 1.5) { Q.dprCap = steps[i + 1]; Q.lowT = 0; Q.hiT = 0; resize(); } }
-  else if (Q.ft < 17 && i > 0 && (window.devicePixelRatio || 1) > Q.dprCap) { Q.hiT = (Q.hiT || 0) + dt; if (Q.hiT > 8) { Q.dprCap = steps[i - 1]; Q.hiT = 0; resize(); } }
+  if (w > 24 && i < steps.length - 1) { Q.lowT += dt; if (Q.lowT > 1.5) { Q.dprCap = steps[i + 1]; Q.lowT = 0; Q.hiT = 0; resize(); } }
+  else if (w < 10 && i > 0 && (window.devicePixelRatio || 1) > Q.dprCap) { Q.hiT = (Q.hiT || 0) + dt; if (Q.hiT > 8) { Q.dprCap = steps[i - 1]; Q.hiT = 0; resize(); } }
   else { Q.lowT = Math.max(0, Q.lowT - dt); }
 }
 // ---------- render ----------
@@ -6309,7 +6323,7 @@ const BGC = { c: null, g: null, key: '', t: -9, pending: false };
 function drawStatic(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
   if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
-  const key = v.cx.toFixed(2) + ',' + v.cy.toFixed(2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h;
+  const key = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
   if (key !== BGC.key || BGC.pending || W.t - BGC.t > 1.2 || (window.__skip && window.__skip.nocache)) {
     const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
     drawFar(g); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g);
@@ -6396,7 +6410,7 @@ function render() {
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   Indicator.draw(ctx);
-  if (Q.ft < 24 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); LIMBS.prefetch(260); }
+  if ((Q.work || 0) < 16 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); LIMBS.prefetch(260); }
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
@@ -6434,7 +6448,8 @@ function topEdgeColour() { // average of the rendered pixels in a thin band alon
 function updateEdges(dt) {
   Edges.t -= dt; if (Edges.t > 0) return; Edges.t = 0.35;
   if (!Edges.elT) { Edges.elT = document.getElementById('edgeT'); Edges.elB = document.getElementById('edgeB'); Edges.meta = document.querySelector('meta[name="theme-color"]'); }
-  const v = View, tc = topEdgeColour();
+  const v = View, same = BGC.key === Edges.lastKey && W.t - (Edges.lastS || -9) < 3; // only read pixels back when the view changed
+  const tc = same ? null : topEdgeColour(); if (!same) { Edges.lastKey = BGC.key; Edges.lastS = W.t; }
   // grass: the meadow's colour at the world height of the bottom of the screen (never higher than the turf)
   const wy = clamp(v.cy + v.hh, 1110, 1500), gu = (wy - 1060) / 440; let k = 0; while (k < GROUND_STOPS.length - 2 && GROUND_STOPS[k + 1][0] < gu) k++;
   const [ua, ca] = GROUND_STOPS[k], [ub, cb] = GROUND_STOPS[k + 1]; let grass = mixRgb(ca, cb, clamp((gu - ua) / (ub - ua)));
@@ -6447,7 +6462,7 @@ let stepErrs = 0;
 function frame(ts) {
   requestAnimationFrame(frame);
   const t = ts / 1000; let dt = Math.min(0.05, t - (lastT || t)); lastT = t; if (dt <= 0) dt = 0.016;
-  adaptQuality(dt);
+  const w0 = performance.now(); W.fdt = dt; adaptQuality(dt);
   // one bad frame must not stop the world: errors are caught per stage, and a sim that keeps failing is treated as a damaged save
   try {
     if (started) {
@@ -6458,6 +6473,7 @@ function frame(ts) {
   } catch (err) { if (stepErrs++ % 120 === 0) console.error(err); if (stepErrs > 180) recoverFromBadState(); }
   try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
   try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
+  Q.work = lerp(Q.work || 0, performance.now() - w0, 0.05);
   if (DEBUG) try { debugPanel(); } catch (err) { }
 }
 // keep a copy of the save that broke things, then start afresh (once per tab, so a bug can't cause a reload loop)
@@ -6482,6 +6498,7 @@ function debugPanel() {
 // ---------- boot ----------
 function boot() {
   MEM = loadMem(); MEM.sessions++;
+  if (MEM.sessions > 1 && MEM.trust < 0) MEM.trust *= 0.7; // time apart softens a bad impression
   initDynamic(); Ambient.init(); Hand.init();
   bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
   bird.mindHook = (dt) => mind.petBody(dt);

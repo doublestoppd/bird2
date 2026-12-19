@@ -12,7 +12,7 @@ Mind.prototype.perceiveSquirrel = function (dt) {
   s.seen = SQ.visible && !asleep && d < 700; if (s.prevD < 900) s.appr = damp(s.appr, (s.prevD - d) / Math.max(dt, 1e-3), 8, dt); s.prevD = d; s.d = d;
   const r = this.sqRel(); if (s.seen && d < 400) r.fam = Math.min(1, r.fam + dt * 0.0015);
   // a quiet life side by side slowly makes it less of a stranger
-  if (s.seen && d < 300 && this.e.fear < 0.2 && this.e.anger < 0.2) r.val = clamp(r.val + dt * 0.0004, -1, 0.6);
+  if (s.seen && d < 420 && this.e.fear < 0.2 && this.e.anger < 0.2) r.val = clamp(r.val + dt * 0.0009, -1, 0.6);
   // the squirrel bounding right up to it: step or flutter aside
   if (s.seen && b.grounded && !b.action && d < 34 && s.appr > 60 && !(this.task && this.task.pri >= 8) && this.t - (this.sqFlinchT || -9) > 2) {
     this.sqFlinchT = this.t; this.flinch(clamp(0.5 - r.val * 0.4, 0.2, 0.8), SQ.x, SQ.y);
@@ -78,7 +78,8 @@ BEH({ name: 'watchSquirrel', score: m => {
 } });
 BEH({ name: 'mobSquirrel', lock: 4, score: m => {
   if (!m.sqSeen() || m.sq.d > 460 || m.e.fear > 0.35 || W.night > 0.6) return null; const r = m.sqRel();
-  const atCache = SQ.grounded && m.mem.caches.some(c => Math.abs(c.x - SQ.x) < 60), atStash = Math.abs(SQ.x - SCN.stump.x) < 50 && SQ.y < SCN.stump.top + 5;
+  const digging = sqMind && sqMind.task && ['pilfer', 'retrieve', 'forage'].includes(sqMind.task.name); // only actually digging near a cache is provoking
+  const atCache = digging && SQ.grounded && m.mem.caches.some(c => Math.abs(c.x - SQ.x) < 45), atStash = Math.abs(SQ.x - SCN.stump.x) < 50 && SQ.y < SCN.stump.top + 5;
   const grudge = m.sqGrudge && m.t - m.sqGrudge < 120 ? 0.3 : 0, robbedFood = SQ.held && SQ.held.def.edible && m.d.hunger > 0.4 ? 0.15 : 0;
   const s = (atCache ? 0.5 : 0) + (atStash ? 0.2 : 0) + grudge + robbedFood + m.e.anger * 0.5 + (r.val < -0.2 ? 0.15 : 0);
   return s > 0.15 ? { s: s * (0.4 + m.P.bold * 0.6) * (1 - m.e.fear) * (r.val > 0.4 ? 0.4 : 1) } : null;

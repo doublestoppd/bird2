@@ -72,6 +72,7 @@ Mind.prototype.eatHeld = function* () {
   for (let i = 0; i < n; i++) { yield* this.doG(G.mandibulate(0.35)); if (o.type !== 'berry' && o.type !== 'treat') Snd.crunch(b.hx, b.hy, 0.5); if (b.held !== o) return false; }
   yield* this.doG(G.swallow()); Snd.gulp(b.hx, b.hy);
   if (b.held === o) { b.held = null; o.held = null; } removeObj(o);
+  if (o.droppedBy === 'hand' || o.fromHand) this.trustDelta(0.03, 'ate what you gave');
   this.d.hunger = clamp(this.d.hunger - o.food * 1.4); const fav = this.P.favFood === o.def.taste || (this.P.favFood === 'nut' && o.type === 'kernel');
   this.e.joy = clamp(this.e.joy + 0.12 + (fav ? 0.15 : 0)); const k = this.know(o.type); k.edible = true; k.val = clamp(k.val + (fav ? 0.1 : 0.04), -1, 1); k.fam = Math.min(1, k.fam + 0.1);
   if (fav && chance(0.4)) this.say('purr', { val: 0.8, aro: 0.3 });
@@ -193,9 +194,9 @@ BEH({ name: 'forage', lock: 4, score: m => (W.night > 0.6 || W.rain > 0.6) ? nul
     const px = b.x + b.F * rnd(14, 22), py = groundAt(px);
     m.lockGaze({ x: px, y: py }, 0.8, 2); yield* m.wait(rnd(0.3, 0.8));
     if (chance(0.5)) yield* m.doG(G.dig([px, py])); else { yield* m.peck(px, py, 'soil', 0.6); if (chance(0.5)) yield* m.peck(px + rnd(-4, 4), py, 'soil', 0.5); }
-    if (chance(0.22 + 0.1 * (px > 2700))) { // found something small
+    if (chance(0.13 + 0.08 * (px > 2700))) { // found something small
       Parts.add({ kind: 'crumb', x: px, y: py - 2, vx: 0, vy: -40, life: 0.5, c: '#d8c690' }); yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow());
-      m.d.hunger = clamp(m.d.hunger - 0.06); m.e.joy = clamp(m.e.joy + 0.04);
+      m.d.hunger = clamp(m.d.hunger - 0.04); m.e.joy = clamp(m.e.joy + 0.04);
     }
     if (chance(0.2)) { m.lockGaze({ x: b.x + rnd(-300, 300), y: b.y - rnd(50, 200) }, 0.8, 1); yield* m.wait(0.8); }
   }
@@ -238,7 +239,8 @@ BEH({ name: 'sunbathe', lock: 5, score: m => (!W.sunUp || W.sunEl < 0.25 || W.ra
   m.e.content = clamp(m.e.content + 0.15);
 } });
 BEH({ name: 'sleep', pri: 2, lock: 20, score: m => {
-  const n = W.night, dusk = W.dayT > 0.78 || W.dayT < 0.22; const s = (dusk ? 0.6 : 0) + n * 1.2 + (1 - m.d.energy) * 0.6 - m.e.fear * 1.5; return s > 0.3 ? { s } : null;
+  if (W.dayT > 0.45 && W.dayT < 0.55) m.sleepJ = undefined; const j = m.sleepJ ?? (m.sleepJ = rnd(-0.18, 0.18)); // some nights it turns in earlier or later
+  const n = W.night, dusk = W.dayT > 0.78 || W.dayT < 0.22; const s = (dusk ? 0.6 : 0) + n * 1.2 + (dusk || n > 0.1 ? j : 0) + (1 - m.d.energy) * 0.6 - m.e.fear * 1.5; return s > 0.3 ? { s } : null;
 }, run: function* (m) {
   const b = m.b; const p = m.pickSpot('roost', p => -Math.abs(p.x - 700) * 0.5 - Math.abs(p.surf.top(p.x) - 620) * 0.3 + rnd(0, 40)); yield* m.goTo(p.x, p.surf);
   yield* m.wait(rnd(1, 2)); yield* m.preenBout(1); yield* m.doG(G.hunch(rnd(2, 4)));
@@ -513,7 +515,7 @@ BEH({ name: 'explore', lock: 4, score: m => W.night > 0.6 ? null : { s: m.d.expl
   m.d.explore = clamp(m.d.explore - 0.45);
 } });
 // ---------- social behaviours with the hand ----------
-BEH({ name: 'watch', score: m => Hand.present && Hand.vis > 0.5 ? { s: (0.08 + m.e.curious * 0.15 + m.expect * 0.55 + m.d.social * Math.max(0, m.mem.trust) * 0.35 + (Hand.holding ? 0.12 : 0)) * (1 - m.e.fear * 0.6) } : null, run: function* (m) {
+BEH({ name: 'watch', score: m => Hand.present && Hand.vis > 0.5 ? { s: (0.08 + m.e.curious * 0.15 + m.expect * (Hand.holding && Hand.holding.def.edible && m.d.hunger > 0.3 ? 0.15 : 0.55) + m.d.social * Math.max(0, m.mem.trust) * 0.35 + (Hand.holding ? 0.12 : 0)) * (1 - m.e.fear * 0.6) } : null, run: function* (m) {
   const b = m.b; const d = Math.max(m.tolerance() * 1.25, 50);
   if (Math.abs(b.x - Hand.x) > d * 2.2 || (b.surf === GROUND && Math.abs(b.y - Hand.y) > 300)) { const side = sign(b.x - Hand.x) || 1; const p = m.pickSpot('view', p => -Math.abs(Math.abs(p.x - Hand.x) - d) - Math.abs(p.surf.top(p.x) - Hand.y) * 0.4 + (sign(p.x - Hand.x) === side ? 30 : 0)); yield* m.goTo(p.x, p.surf); }
   const end = m.t + rnd(3, 7);

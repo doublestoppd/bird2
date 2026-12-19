@@ -95,8 +95,12 @@ function updateCam(dt) {
     // until the player touches the screen, the camera keeps the bird near the centre, leading a little where it is
     // flying, at a wide-ish zoom
     const tx = bird.cx + clamp(bird.vx || 0, -400, 400) * 0.35, ty = bird.cy - 20;
-    View.z = damp(View.z, autoZoom(), 1.5, dt); Cam.zT = View.z; clampCam();
-    View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt);
+    View.z = Math.abs(View.z - autoZoom()) < 0.002 ? autoZoom() : damp(View.z, autoZoom(), 1.5, dt); Cam.zT = View.z; clampCam();
+    // a dead zone: hold still while the bird potters about near the middle (the still frames reuse the cached background),
+    // and move once it strays, until it is nearly centred again
+    const ex = Math.abs(tx - View.cx) / View.hw, ey = Math.abs(ty - View.cy) / View.hh;
+    if (ex > 0.3 || ey > 0.35) Cam.chase = true; else if (ex < 0.12 && ey < 0.15) Cam.chase = false;
+    if (Cam.chase) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
   }
   else if (!Input.panning && !Cam.pinch) {
     View.cx -= Cam.vx * dt; View.cy -= Cam.vy * dt; Cam.vx *= Math.exp(-dt * 4); Cam.vy *= Math.exp(-dt * 4);
@@ -240,11 +244,11 @@ const Hint = {
 };
 // ---------- quality ----------
 const Q = { dprCap: 2, ft: 16, lowT: 0 };
-function adaptQuality(dt) {
-  Q.ft = lerp(Q.ft, dt * 1000, 0.05);
+function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 Hz display is not a slow device)
+  Q.ft = lerp(Q.ft, dt * 1000, 0.05); const w = Q.work || 0;
   const steps = [2, 1.75, 1.5, 1.25, 1], i = steps.indexOf(Q.dprCap);
-  if (Q.ft > 30 && i < steps.length - 1) { Q.lowT += dt; if (Q.lowT > 1.5) { Q.dprCap = steps[i + 1]; Q.lowT = 0; Q.hiT = 0; resize(); } }
-  else if (Q.ft < 17 && i > 0 && (window.devicePixelRatio || 1) > Q.dprCap) { Q.hiT = (Q.hiT || 0) + dt; if (Q.hiT > 8) { Q.dprCap = steps[i - 1]; Q.hiT = 0; resize(); } }
+  if (w > 24 && i < steps.length - 1) { Q.lowT += dt; if (Q.lowT > 1.5) { Q.dprCap = steps[i + 1]; Q.lowT = 0; Q.hiT = 0; resize(); } }
+  else if (w < 10 && i > 0 && (window.devicePixelRatio || 1) > Q.dprCap) { Q.hiT = (Q.hiT || 0) + dt; if (Q.hiT > 8) { Q.dprCap = steps[i - 1]; Q.hiT = 0; resize(); } }
   else { Q.lowT = Math.max(0, Q.lowT - dt); }
 }
 // ---------- render ----------
@@ -255,7 +259,7 @@ const BGC = { c: null, g: null, key: '', t: -9, pending: false };
 function drawStatic(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
   if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
-  const key = v.cx.toFixed(2) + ',' + v.cy.toFixed(2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h;
+  const key = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
   if (key !== BGC.key || BGC.pending || W.t - BGC.t > 1.2 || (window.__skip && window.__skip.nocache)) {
     const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
     drawFar(g); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g);
@@ -342,7 +346,7 @@ function render() {
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   Indicator.draw(ctx);
-  if (Q.ft < 24 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); LIMBS.prefetch(260); }
+  if ((Q.work || 0) < 16 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); LIMBS.prefetch(260); }
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
@@ -380,7 +384,8 @@ function topEdgeColour() { // average of the rendered pixels in a thin band alon
 function updateEdges(dt) {
   Edges.t -= dt; if (Edges.t > 0) return; Edges.t = 0.35;
   if (!Edges.elT) { Edges.elT = document.getElementById('edgeT'); Edges.elB = document.getElementById('edgeB'); Edges.meta = document.querySelector('meta[name="theme-color"]'); }
-  const v = View, tc = topEdgeColour();
+  const v = View, same = BGC.key === Edges.lastKey && W.t - (Edges.lastS || -9) < 3; // only read pixels back when the view changed
+  const tc = same ? null : topEdgeColour(); if (!same) { Edges.lastKey = BGC.key; Edges.lastS = W.t; }
   // grass: the meadow's colour at the world height of the bottom of the screen (never higher than the turf)
   const wy = clamp(v.cy + v.hh, 1110, 1500), gu = (wy - 1060) / 440; let k = 0; while (k < GROUND_STOPS.length - 2 && GROUND_STOPS[k + 1][0] < gu) k++;
   const [ua, ca] = GROUND_STOPS[k], [ub, cb] = GROUND_STOPS[k + 1]; let grass = mixRgb(ca, cb, clamp((gu - ua) / (ub - ua)));
@@ -393,7 +398,7 @@ let stepErrs = 0;
 function frame(ts) {
   requestAnimationFrame(frame);
   const t = ts / 1000; let dt = Math.min(0.05, t - (lastT || t)); lastT = t; if (dt <= 0) dt = 0.016;
-  adaptQuality(dt);
+  const w0 = performance.now(); W.fdt = dt; adaptQuality(dt);
   // one bad frame must not stop the world: errors are caught per stage, and a sim that keeps failing is treated as a damaged save
   try {
     if (started) {
@@ -404,6 +409,7 @@ function frame(ts) {
   } catch (err) { if (stepErrs++ % 120 === 0) console.error(err); if (stepErrs > 180) recoverFromBadState(); }
   try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
   try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
+  Q.work = lerp(Q.work || 0, performance.now() - w0, 0.05);
   if (DEBUG) try { debugPanel(); } catch (err) { }
 }
 // keep a copy of the save that broke things, then start afresh (once per tab, so a bug can't cause a reload loop)
@@ -428,6 +434,7 @@ function debugPanel() {
 // ---------- boot ----------
 function boot() {
   MEM = loadMem(); MEM.sessions++;
+  if (MEM.sessions > 1 && MEM.trust < 0) MEM.trust *= 0.7; // time apart softens a bad impression
   initDynamic(); Ambient.init(); Hand.init();
   bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
   bird.mindHook = (dt) => mind.petBody(dt);
