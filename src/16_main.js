@@ -280,8 +280,6 @@ function render() {
   M('parts');
   drawMist(ctx);
   M('mist');
-  if (!SK.fg) drawForeground(ctx);
-  M('fg');
   Rain.draw(ctx);
   M('rain');
   M('shafts');
