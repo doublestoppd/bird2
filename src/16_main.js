@@ -303,8 +303,8 @@ function step(dt) {
   if (bird.held && bird.held.type === 'feather') { }
 }
 // ---------- screen-edge colours for the browser bars ----------
-// iOS Safari colours its top bar from the page background (body), and its bottom bar from a solid fixed element at the
-// bottom edge. So the top colour is whatever is on screen along the top edge (averaged from the rendered pixels, a few
+// iOS Safari colours its bars from solid fixed elements it finds at the screen edges (it hit-tests for them, so they must
+// take pointer events), falling back to the page background (body). So the top colour is whatever is on screen along the top edge (averaged from the rendered pixels, a few
 // times a second), set on the page background and the top strip; the bottom strip takes the meadow's colour at the
 // bottom of the screen, including rain and the time-of-day grade.
 const Edges = { t: 0, top: '', bot: '', meta: null, elT: null, elB: null, sc: null, sg: null };
