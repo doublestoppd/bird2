@@ -302,6 +302,31 @@ function step(dt) {
   Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });
   if (bird.held && bird.held.type === 'feather') { }
 }
+// ---------- screen-edge colours for the browser bars ----------
+// The top strip takes the sky's colour where it meets the top of the screen; the bottom strip takes the grass and soil
+// colour at the bottom of the screen. Both include the rain veil and the time-of-day grade, as the renderer applies them.
+const Edges = { t: 0, top: '', bot: '', meta: null, elT: null, elB: null };
+const GROUND_STOPS = [[0, '#73893b'], [0.08, '#5b7631'], [0.22, '#455f28'], [0.45, '#33461e'], [0.75, '#243116'], [1, '#19220f']].map(([u, h]) => [u, hexToRgb(h)]);
+function gradeRgb(c) {
+  const s = W.sky || skyAt(W.dayT); let g = s.grade; if (W.rain > 0.01) g = mixRgb(g, mixRgb(g, [178, 186, 198], 0.8), W.rain);
+  return g[0] + g[1] + g[2] < 757 ? [c[0] * g[0] / 255, c[1] * g[1] / 255, c[2] * g[2] / 255] : c;
+}
+const toHex = c => '#' + c.map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
+function updateEdges(dt) {
+  Edges.t -= dt; if (Edges.t > 0) return; Edges.t = 0.4;
+  if (!Edges.elT) { Edges.elT = document.getElementById('edgeT'); Edges.elB = document.getElementById('edgeB'); Edges.meta = document.querySelector('meta[name="theme-color"]'); }
+  const v = View, s = W.sky || skyAt(W.dayT);
+  // sky: the same gradient drawSky lays down, read at the top of the screen, then the rain veil
+  const hy = horizonY(), y0 = Math.min(0, hy - v.sh * 1.2), u = clamp((0 - y0) / ((hy - y0) || 1));
+  let sky = mixRgb(s.top, s.bot, u); if (W.rain > 0.02) sky = mixRgb(sky, [150, 160, 170], W.rain * 0.55);
+  // grass: the meadow's colour at the world height of the bottom of the screen (never higher than the turf)
+  const wy = clamp(v.cy + v.hh, 1110, 1500), gu = (wy - 1060) / 440; let k = 0; while (k < GROUND_STOPS.length - 2 && GROUND_STOPS[k + 1][0] < gu) k++;
+  const [ua, ca] = GROUND_STOPS[k], [ub, cb] = GROUND_STOPS[k + 1]; let grass = mixRgb(ca, cb, clamp((gu - ua) / (ub - ua)));
+  grass = mixRgb(grass, [8, 10, 6], clamp((wy - 1150) / 350) * 0.35);
+  const top = toHex(gradeRgb(sky)), bot = toHex(gradeRgb(grass));
+  if (top !== Edges.top) { Edges.top = top; Edges.elT.style.background = top; if (Edges.meta) Edges.meta.setAttribute('content', top); document.documentElement.style.background = top; }
+  if (bot !== Edges.bot) { Edges.bot = bot; Edges.elB.style.background = bot; document.body.style.background = bot; }
+}
 function frame(ts) {
   requestAnimationFrame(frame);
   const t = ts / 1000; let dt = Math.min(0.05, t - (lastT || t)); lastT = t; if (dt <= 0) dt = 0.016;
@@ -312,7 +337,7 @@ function frame(ts) {
     saveT += dt; if (saveT > 15) { saveT = 0; saveMem(); }
   } else { updateWorld(dt * 0.3); Water.update(dt); }
   inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch();
-  render();
+  render(); updateEdges(dt);
   if (DEBUG) debugPanel();
 }
 function debugPanel() {
