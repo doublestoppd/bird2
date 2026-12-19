@@ -5,11 +5,32 @@ let bird = null, mind = null, MEM = null, started = false;
 const SAVE_KEY = 'azurine.v1';
 function loadMem() {
   if (SEARCH.has('reset')) try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
-  try { const s = localStorage.getItem(SAVE_KEY); if (s) { const m = JSON.parse(s); if (m && m.v === 3) return Object.assign(defaultMemory(), m); } } catch (e) { }
+  try { const s = localStorage.getItem(SAVE_KEY); if (s) { const m = JSON.parse(s); if (m && m.v === 3) { loadedSave = true; const M = sanitize(defaultMemory(), m); M.trust = clamp(M.trust, -1, 1); M.fam = clamp(M.fam); M.sessions = clamp(Math.round(M.sessions), 0, 1e6); return M; } } } catch (e) { }
   return defaultMemory();
 }
+let loadedSave = false;
+// a save is only trusted field by field: each value must have the type of the default it replaces, numbers must be finite,
+// lists are capped; anything else falls back to the default (old saves, hand-edited or damaged ones can't break the page)
+const finiteXY = o => o && typeof o === 'object' && ['x', 'y'].every(k => !(k in o) || Number.isFinite(o[k]));
+function sanitize(def, v, depth = 0) {
+  if (v === undefined || v === null || depth > 6) return def;
+  if (def === null) return typeof v === 'object' ? (Array.isArray(v) ? v.filter(finiteXY).slice(-200) : finiteXY(v) ? v : null) : null;
+  if (typeof def === 'number') return Number.isFinite(v) ? v : def;
+  if (typeof def === 'string' || typeof def === 'boolean') return typeof v === typeof def ? v : def;
+  if (Array.isArray(def)) return Array.isArray(v) ? v.filter(finiteXY).slice(-40) : def;
+  if (typeof def === 'object') {
+    if (typeof v !== 'object' || Array.isArray(v)) return def;
+    const keys = Object.keys(def), out = {};
+    if (!keys.length) { for (const k in v) { const x = v[k]; if (x !== null && x !== undefined && (typeof x !== 'number' || Number.isFinite(x))) out[k] = x; } return out; } // open-ended maps (know, heard...)
+    for (const k in v) if (!(k in def)) out[k] = v[k]; // fields from newer versions ride along untouched
+    for (const k of keys) out[k] = sanitize(def[k], v[k], depth + 1);
+    return out;
+  }
+  return def;
+}
+const finiteDrives = d => { const o = {}; if (d && typeof d === 'object') for (const k in d) if (Number.isFinite(d[k])) o[k] = clamp(d[k]); return o; };
 function saveMem() {
-  if (!MEM || !bird) return;
+  if (!MEM || !bird || savingOff || stepErrs > 0) return;
   MEM.lastSeen = Date.now(); MEM.heard = bird.voice.heard;
   MEM.objects = OBJS.filter(o => !o.bush && !o.def.alive && o.type !== 'shell').map(o => ({ id: o.id, t: o.type, x: Math.round(o.x), y: Math.round(o.y), c: o.cached, ow: o.cacheOwner || undefined, col: o.col, j: o.inJar ? 1 : 0 }));
   if (bird.surf && bird.surf.kind !== 'hand') MEM.bird = { x: bird.x, s: bird.surf.id };
@@ -23,7 +44,7 @@ function defaultObjects() {
   P(1612, 'marble'); P(2712, 'bell'); P(880, 'stick'); P(760, 'walnut'); P(1180, 'walnut'); P(3330, 'cap'); P(1340, 'feather', { col: '#2f62d8' }); P(3250, 'leaf', { col: '#c49a3e' });
 }
 function restoreObjects(list) {
-  for (const s of list) { if (!OBJDEF[s.t]) continue; const o = spawn(s.t, s.x, s.y, { id: s.id, col: s.col }); o.cached = s.c || 0; o.cacheOwner = s.ow || null; if (s.j) { o.inJar = true; o.x = Jar.x + rnd(-6, 6); } }
+  for (const s of list) { if (!s || !OBJDEF[s.t] || !Number.isFinite(s.x) || !Number.isFinite(s.y)) continue; const o = spawn(s.t, s.x, s.y, { id: s.id, col: s.col }); o.cached = s.c || 0; o.cacheOwner = s.ow || null; if (s.j) { o.inJar = true; o.x = Jar.x + rnd(-6, 6); } }
   if (!OBJS.some(o => o.type === 'pebble')) for (let i = 0; i < 6; i++) spawn('pebble', 2460 + i * 30, 1080);
 }
 // ---------- spawning: the world keeps offering things ----------
@@ -31,7 +52,7 @@ const Spawner = {
   nut: 90, bug: 40, moth: 80, shiny: 240, feather: 0,
   update(dt) {
     const day = W.night < 0.5;
-    if (OBJS.length > 130) { const junk = OBJS.filter(o => !o.held && !o.bush && !o.inJar && (o.def.junk || o.def.edible || o.type === 'leaf' || o.type === 'feather') && Math.abs(o.x - SCN.stump.x) > 40).sort((p, q) => q.age - p.age); for (let i = 0; i < OBJS.length - 120 && i < junk.length; i++) removeObj(junk[i]); }
+    if (OBJS.length > 130) { const junk = OBJS.filter(o => !o.held && !o.bush && !o.inJar && !o.cached && (o.def.junk || o.def.edible || o.type === 'leaf' || o.type === 'feather') && Math.abs(o.x - SCN.stump.x) > 40).sort((p, q) => q.age - p.age); for (let i = 0; i < OBJS.length - 120 && i < junk.length; i++) removeObj(junk[i]); }
     this.nut -= dt; if (this.nut < 0) { this.nut = rnd(110, 260); if (OBJS.filter(o => o.type === 'walnut').length < 3) { const x = rnd(380, 1000); const o = spawn('walnut', x, rnd(380, 560), { noBranch: true }); Snd.burst(x, 560, 3500, 1, 0.3, 0.08); } }
     this.bug -= dt; if (this.bug < 0) { this.bug = rnd(50, 140); if (day && OBJS.filter(o => o.type === 'beetle').length < 2) { const x = chance(0.5) ? rnd(2760, 3160) : meadowX(); if (standable(x, GROUND)) spawn('beetle', x, groundAt(x) - 4); } }
     this.moth -= dt; if (this.moth < 0) { this.moth = rnd(90, 200); if (OBJS.filter(o => o.type === 'moth').length < 1 && W.rain < 0.3) { const x = rnd(1100, 3200); spawn('moth', x, groundAt(x) - rnd(60, 150)); } }
@@ -43,7 +64,10 @@ const Cam = { vx: 0, vy: 0, follow: 0, glide: null, zT: 1, pinch: null, auto: tr
 // the zoom used while following the bird at the start: well out, but not all the way
 const autoZoom = () => clamp(Cam.zmin * 1.25, Cam.zmin, Cam.zmax);
 function resize() {
+  if (!(window.innerWidth > 0 && window.innerHeight > 0)) return; // collapsed (0×0) viewport: keep the last good size
   const dpr = Math.min(window.devicePixelRatio || 1, Q.dprCap);
+  const oldMin = Math.min(View.sw || 0, View.sh || 0), newMin = Math.min(window.innerWidth, window.innerHeight);
+  if (Cam.inited && oldMin > 0 && !Cam.auto) View.z = Cam.zT = View.z * newMin / oldMin; // rotating keeps the same amount of world on screen
   View.sw = window.innerWidth; View.sh = window.innerHeight; View.dpr = dpr;
   canvas.width = Math.round(View.sw * dpr); canvas.height = Math.round(View.sh * dpr);
   const zmin = Math.max(View.sh / 1150, View.sw / 3700);
@@ -51,12 +75,15 @@ function resize() {
   if (!Cam.inited) { Cam.inited = true; View.z = Cam.zT = clamp(View.sh / 680, zmin, Cam.zmax); }
   View.z = clamp(View.z, zmin, Cam.zmax); Cam.zT = clamp(Cam.zT, zmin, Cam.zmax);
   clampCam();
+  if (bird && started) { const [sx, sy] = toScreen(bird.cx, bird.cy); if (sx < 0 || sx > View.sw || sy < 0 || sy > View.sh) { View.cx = bird.cx; View.cy = bird.cy; clampCam(); } }
 }
 function clampCam() {
+  if (!(View.z > 0)) View.z = Cam.zmin || 1;
   View.hw = View.sw / 2 / View.z; View.hh = View.sh / 2 / View.z;
   const top = 160, bot = 1340;
   View.cx = clamp(View.cx, View.hw, W.w - View.hw);
   View.cy = View.hh * 2 > bot - top ? (top + bot) / 2 : clamp(View.cy, top + View.hh, bot - View.hh);
+  if (Number.isFinite(View.cx) && Number.isFinite(View.cy) && Number.isFinite(View.hw)) { Snd.cam.x = View.cx; Snd.cam.y = View.cy; Snd.cam.hw = View.hw; }
 }
 function zoomAt(sx, sy, k) {
   const [wx, wy] = toWorld(sx, sy); View.z = clamp(View.z * k, Cam.zmin, Cam.zmax); Cam.zT = View.z; clampCam();
@@ -86,21 +113,21 @@ function updateCam(dt) {
   // drag the view when the hand is pushed to the screen edge
   if (Hand.drag) { const [sx, sy] = toScreen(Hand.x, Hand.y); const e = 50; if (sx < e) View.cx -= (e - sx) * 4 * dt / View.z; if (sx > View.sw - e) View.cx += (sx - View.sw + e) * 4 * dt / View.z; if (sy < e) View.cy -= (e - sy) * 4 * dt / View.z; }
   clampCam();
-  Snd.cam.x = View.cx; Snd.cam.y = View.cy; Snd.cam.hw = View.hw;
 }
 function glideTo(x, y) { Cam.glide = { x0: View.cx, y0: View.cy, x, y: clamp(y, 160 + View.hh, 1340 - View.hh), t: 0, dur: clamp(Math.abs(x - View.cx) / 900, 0.6, 1.8) }; }
 // ---------- switches ----------
 // The opening screen is switched off for now (?intro brings it back); the hand is on (?nohand turns it off).
 const SHOW_INTRO = SEARCH.has('intro'), HAND_ON = !SEARCH.has('nohand');
 // ---------- input ----------
+const LONGPRESS = 420; // ms a finger rests before the hand comes
 const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
 function onDown(e) {
-  if (!started) return; e.preventDefault(); canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+  if (!started) return; e.preventDefault(); if (e.pointerType === 'mouse' && e.button !== 0) return; canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
   Snd.init(); Input.lastT = W.t; Cam.glide = null; Cam.auto = false;
   Input.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   if (Input.ptrs.size === 2) { // pinch
     if (Input.mode === 'hand') { Hand.drag = false; }
-    Input.mode = 'pinch'; const [a, b] = [...Input.ptrs.values()]; Cam.pinch = { d: dist(a[0], a[1], b[0], b[1]), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], z: View.z }; return;
+    Input.mode = 'pinch'; Input.vHist = []; const [a, b] = [...Input.ptrs.values()]; Cam.pinch = { d: Math.max(20, dist(a[0], a[1], b[0], b[1])), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], z: View.z }; return;
   }
   if (Input.ptrs.size > 2) return;
   const sx = e.clientX, sy = e.clientY; Input.startS = [sx, sy]; Input.lastS = [sx, sy]; Input.downT = performance.now(); Input.vHist = [];
@@ -118,12 +145,13 @@ function onMove(e) {
   const sx = e.clientX, sy = e.clientY;
   if (Input.mode === 'pinch' && Input.ptrs.size >= 2) {
     const [a, b] = [...Input.ptrs.values()]; const d = dist(a[0], a[1], b[0], b[1]), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    const P = Cam.pinch; const k = (P.z * d / P.d) / View.z; zoomAt(c[0], c[1], k);
+    const P = Cam.pinch; if (!P) return; const k = (P.z * Math.max(20, d) / P.d) / View.z; zoomAt(c[0], c[1], k);
     View.cx -= (c[0] - P.c[0]) / View.z; View.cy -= (c[1] - P.c[1]) / View.z; P.c = c; clampCam(); return;
   }
   const moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
   if (Input.mode === 'handPending' && moved > 4) { Input.mode = 'hand'; Hand.startDrag(); }
-  if (Input.mode === 'pending' && moved > 9 && performance.now() - Input.downT < 320) { Input.mode = 'pan'; Input.panning = true; }
+  if (Input.mode === 'pending' && moved > 9 && performance.now() - Input.downT < LONGPRESS) { Input.mode = 'pan'; Input.panning = true; }
+  if (Input.mode === 'summon' && moved > 24 && Hand.reach && Hand.reach.t < Hand.reach.dur * 0.5) { Hand.reach = null; Hand.present = false; Input.mode = 'pan'; Input.panning = true; } // it was a slow pan after all
   if (Input.mode === 'hand') { const [wx, wy] = toWorld(sx, sy); Hand.tx = wx + Input.handOff[0]; Hand.ty = wy + Input.handOff[1]; Hand.input(); }
   if (Input.mode === 'pan') {
     const dx = sx - Input.lastS[0], dy = sy - Input.lastS[1]; View.cx -= dx / View.z; View.cy -= dy / View.z; clampCam();
@@ -140,11 +168,17 @@ function onUp(e) {
   else if (Input.mode === 'handPending') { Hand.tapSelf(); }
   else if (Input.mode === 'hand') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; if (Hand.holding && Hand.speed > 420) Hand.letGo(true); }
   else if (Input.mode === 'pending' && moved < 10 && dt < 500) tapWorld(sx, sy);
-  else if (Input.mode === 'pan') { const h = Input.vHist; if (h.length > 1) { const span = (h[h.length - 1][0] - h[0][0]) / 1000 || 0.016; let dx = 0, dy = 0; for (const q of h) { dx += q[1]; dy += q[2]; } Cam.vx = dx / span / View.z; Cam.vy = dy / span / View.z; } }
+  else if (Input.mode === 'pan') { const now = performance.now(); const h = Input.vHist.filter(q => now - q[0] < 90); if (h.length > 1) { const span = (h[h.length - 1][0] - h[0][0]) / 1000 || 0.016; let dx = 0, dy = 0; for (const q of h) { dx += q[1]; dy += q[2]; } Cam.vx = dx / span / View.z; Cam.vy = dy / span / View.z; } }
   Input.mode = null; Input.panning = false;
 }
+// the system took the touch (a swipe from the edge, a call): tidy up, but never treat it as a tap, a drop or a throw
+function onCancel(e) {
+  if (!Input.ptrs.has(e.pointerId)) return; Input.ptrs.delete(e.pointerId);
+  if (Input.ptrs.size === 0) { if (Input.mode === 'hand' || Input.mode === 'summon') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; } Cam.pinch = null; Input.mode = null; Input.panning = false; Input.vHist = []; }
+  else if (Input.mode === 'pinch') { Cam.pinch = null; Input.mode = 'pan'; Input.panning = true; Input.lastS = [...Input.ptrs.values()][0]; }
+}
 function inputUpdate() {
-  if (HAND_ON && Input.mode === 'pending' && performance.now() - Input.downT > 320) {
+  if (HAND_ON && Input.mode === 'pending' && performance.now() - Input.downT > LONGPRESS) {
     const [wx, wy] = toWorld(Input.lastS[0], Input.lastS[1]); Input.mode = 'summon'; Input.lastT = W.t;
     Hand.reachTo(wx, wy, () => { if (Input.mode === 'summon') { Input.mode = 'hand'; Input.handOff = [0, 0]; Hand.startDrag(); Hand.tx = Hand.x; Hand.ty = Hand.y; } });
   }
@@ -160,6 +194,10 @@ function tapWorld(sx, sy) {
   if (Hand.holding) { Hand.reachTo(wx, wy, () => { if (onJar && Hand.holding) { Hand.x = Jar.x; } }); return; }
   if (best) { Hand.reachTo(best.x, best.y, () => { if (!best.held && !best.removed && dist(Hand.x, Hand.y, best.x, best.y) < 30) { Hand.grabObj(best); if (best.bush) Snd.pluck(best.x, best.y); } }); return; }
   if (onTin) { Hand.reachTo(Tin.x, Tin.y - 26, () => Hand.tapSelf()); return; }
+  if (dist(wx, wy, bird.cx, bird.cy) < 70) { // tapping the bird itself: offer the hand nearby rather than lunging at it
+    const side = sign((Hand.present ? Hand.x : wx) - bird.cx) || 1, tx = bird.cx + side * 110, ty = Math.min(bird.cy + 40, supportBelow(tx, bird.cy).y - 4);
+    Hand.reachTo(tx, ty, null); if (Hand.reach) Hand.reach.dur = Math.max(Hand.reach.dur, 1.1); return;
+  }
   Hand.reachTo(wx, wy, null);
 }
 function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.t; Cam.auto = false; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
@@ -191,7 +229,9 @@ const Hint = {
   update(dt) { if (this.t > 0) { this.t -= dt; if (this.t <= 0 && this.el) this.el.style.color = 'rgba(235,240,230,0)'; } },
   watch() {
     if (!started) return;
+    if (W.t > 25 && !Hand.present && !(MEM.hints && MEM.hints.hand)) this.show('reach', 'press and hold to reach in');
     if (Hand.present && Hand.vis > 0.8) this.show('hand', 'it is watching your hand');
+    if (Hand.holding && !Hand.holding.def.edible) this.show('drop', 'tap your hand to let go, or flick to throw', 2500);
     if (Hand.holding && Hand.holding.def.edible) this.show('food', 'hold it out, and wait', 1500);
     if (mind.task && mind.task.name === 'flee' && Hand.present) this.show('flee', 'slower', 600);
     if (bird.surf && bird.surf.kind === 'hand') this.show('perch', 'it trusts you a little', 1200);
@@ -274,6 +314,7 @@ function render() {
   // cached items show as tiny mounds
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
   for (const o of OBJS) { if (o.cached || o.inJar || o.held === bird || o.held === SQ || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
+  for (const o of OBJS) { if (!o.inWater || o.held || o.y + o.r < W.waterY + 1 || !onScreen(o.x, o.y)) continue; ctx.save(); ctx.beginPath(); ctx.rect(o.x - o.r - 3, W.waterY + 0.5, o.r * 2 + 6, o.r * 2 + 30); ctx.clip(); ctx.globalAlpha = 0.6; Water.drawBody(ctx); ctx.restore(); } // the water tints what lies in it
   // squirrel
   if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(ctx, SQ); }
   M('squirrel');
@@ -348,19 +389,31 @@ function updateEdges(dt) {
   if (top && top !== Edges.top) { Edges.top = top; Edges.elT.style.background = top; if (Edges.meta) Edges.meta.setAttribute('content', top); document.documentElement.style.background = top; document.body.style.background = top; }
   if (bot !== Edges.bot) { Edges.bot = bot; Edges.elB.style.background = bot; }
 }
+let stepErrs = 0;
 function frame(ts) {
   requestAnimationFrame(frame);
   const t = ts / 1000; let dt = Math.min(0.05, t - (lastT || t)); lastT = t; if (dt <= 0) dt = 0.016;
   adaptQuality(dt);
-  if (started) {
-    const n = timeScale > 1 ? Math.round(timeScale) : 1;
-    for (let i = 0; i < n; i++) step(dt);
-    saveT += dt; if (saveT > 15) { saveT = 0; saveMem(); }
-  } else { updateWorld(dt * 0.3); Water.update(dt); }
-  inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch();
-  render(); updateEdges(dt);
-  if (DEBUG) debugPanel();
+  // one bad frame must not stop the world: errors are caught per stage, and a sim that keeps failing is treated as a damaged save
+  try {
+    if (started) {
+      const n = timeScale > 1 ? Math.round(timeScale) : 1;
+      for (let i = 0; i < n; i++) step(dt);
+      stepErrs = 0; saveT += dt; if (saveT > 15) { saveT = 0; saveMem(); }
+    } else { updateWorld(dt * 0.3); Water.update(dt); }
+  } catch (err) { if (stepErrs++ % 120 === 0) console.error(err); if (stepErrs > 180) recoverFromBadState(); }
+  try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
+  try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
+  if (DEBUG) try { debugPanel(); } catch (err) { }
 }
+// keep a copy of the save that broke things, then start afresh (once per tab, so a bug can't cause a reload loop)
+function recoverFromBadState() {
+  let tried = false; try { tried = sessionStorage.getItem('azurine.recovered') === '1'; sessionStorage.setItem('azurine.recovered', '1'); } catch (e) { tried = true; }
+  savingOff = true; if (tried) return;
+  try { const s = localStorage.getItem(SAVE_KEY); if (s) localStorage.setItem(SAVE_KEY + '.bak', s); localStorage.removeItem(SAVE_KEY); } catch (e) { }
+  location.reload();
+}
+let savingOff = false;
 function debugPanel() {
   const el = document.getElementById('dbg'); el.style.display = 'block';
   const d = mind.d, e = mind.e, m = MEM;
@@ -379,9 +432,9 @@ function boot() {
   bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
   bird.mindHook = (dt) => mind.petBody(dt);
   // the squirrel in the walnut tree
-  SQ = new Squirrel(); MEM.sq = MEM.sq && MEM.sq.v === 1 ? Object.assign(sqDefaultMemory(), MEM.sq) : sqDefaultMemory(); sqMind = new SqMind(SQ, MEM.sq);
-  if (MEM.sq.drives) Object.assign(sqMind.d, MEM.sq.drives);
-  { const p = MEM.sq.pos, sf = p && p.k === 's' ? (p.s === 'ground' ? GROUND : SQNAV.limbs.find(l => l.id === p.s) || SURFMAP[p.s]) : null;
+  SQ = new Squirrel(); MEM.sq = MEM.sq && MEM.sq.v === 1 ? sanitize(sqDefaultMemory(), MEM.sq) : sqDefaultMemory(); sqMind = new SqMind(SQ, MEM.sq);
+  Object.assign(sqMind.d, finiteDrives(MEM.sq.drives));
+  { const p0 = MEM.sq.pos, p = p0 && typeof p0 === 'object' && (p0.k === 'd' || Number.isFinite(p0.k === 't' ? p0.y : p0.x)) ? p0 : null, sf = p && p.k === 's' ? (p.s === 'ground' ? GROUND : SQNAV.limbs.find(l => l.id === p.s) || SURFMAP[p.s]) : null;
     if (sf && sqStandable(p.x, sf)) SQ.place({ k: 's', s: sf }, p.x); else if (p && p.k === 't') SQ.place({ k: 't' }, clamp(p.y, SQNAV.top, SQNAV.base - 10)); else { SQ.place({ k: 'd' }); SQ.peekT = 1; } }
   SQ.update(1 / 60);
   World_onSound = (kind, x, y, s, o) => { mind.hearSound(kind, x, y, s, o); sqMind.hearSound(kind, x, y, s, o); };
@@ -389,20 +442,20 @@ function boot() {
   { const say = bird.voice.say.bind(bird.voice); bird.voice.say = (type, x, y, emo, o) => { sqMind.hearBird(type, x, y); return say(type, x, y, emo, o); }; }
   if (MEM.objects && MEM.objects.length) restoreObjects(MEM.objects); else defaultObjects();
   for (const an of Bush.anchors) if (chance(0.6)) { const o = spawn('berry', an.x, an.y); o.bush = an; o.ripe = chance(0.8) ? 1 : rnd(0.3, 0.9); an.berry = o; }
-  if (MEM.drives) Object.assign(mind.d, MEM.drives);
+  Object.assign(mind.d, finiteDrives(MEM.drives));
   const away = (Date.now() - (MEM.lastSeen || Date.now())) / 1000;
   if (MEM.sessions > 1) { mind.d.hunger = clamp(mind.d.hunger + Math.min(0.4, away / 3600)); mind.d.social = clamp(mind.d.social + Math.min(0.5, away / 1800)); }
   W.dayT = SEARCH.has('night') ? 0.9 : SEARCH.has('dusk') ? 0.75 : SEARCH.has('noon') ? 0.5 : 0.315;
   const fresh = MEM.sessions <= 1;
   if (fresh) { bird.place(1000, TREE.perches[1]); bird.cx = -120; bird.cy = 520; bird.mode = 'fly'; bird.surf = null; bird.F = 1; bird.action = new Fly(bird, 965, TREE.perches[1], { air: true, speed: 260 }); }
-  else { const s = MEM.bird && SURFMAP[MEM.bird.s]; if (s && standable(MEM.bird.x, s)) bird.place(MEM.bird.x, s); else bird.place(900, TREE.perches[1]); }
+  else { const s = MEM.bird && (MEM.bird.s === 'ground' ? GROUND : SURFMAP[MEM.bird.s]); if (s && Number.isFinite(MEM.bird.x) && standable(MEM.bird.x, s)) bird.place(MEM.bird.x, s); else bird.place(900, TREE.perches[1]); }
   bird.update(1 / 60); Hand.update(1 / 60);
   View.cx = (fresh ? 965 : bird.x) + 60; View.cy = Math.min(900, (fresh ? 720 : bird.y) + 140);
   resize();
   if (Cam.auto) { View.z = Cam.zT = autoZoom(); View.cx = bird.cx; View.cy = bird.cy - 20; clampCam(); } // open already framed on the bird
   document.getElementById('sub').textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
   if (SEARCH.has('trust')) MEM.trust = parseFloat(SEARCH.get('trust')) || 0.7;
-  if (SEARCH.has('fast')) timeScale = parseFloat(SEARCH.get('fast')) || 4;
+  if (SEARCH.has('fast')) timeScale = clamp(parseFloat(SEARCH.get('fast')) || 4, 1, 20);
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
   const go = (e) => {
@@ -414,25 +467,26 @@ function boot() {
   // going *down* does not count). Try on each of those until the audio is running; meanwhile a small label invites a tap.
   const sndEl = document.getElementById('snd'), evs = ['pointerup', 'touchend', 'click', 'keydown'];
   const unlock = () => {
-    Snd.init(); const c = Snd.ctx; if (!c) return;
+    if (document.hidden) return; Snd.init(); const c = Snd.ctx; if (!c) return; if (c.state === 'running') { done(); return; }
     try { const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0); } catch (e) { } // a silent blip wakes older iOS
     if (c.state === 'running') done(); else c.resume().then(() => { if (c.state === 'running') done(); }, () => { });
   };
-  const done = () => { sndEl.classList.remove('on'); for (const ev of evs) window.removeEventListener(ev, unlock, true); };
+  const done = () => { sndEl.classList.remove('on'); if (Snd.ctx && !Snd.ctx.onstatechange) Snd.ctx.onstatechange = () => { if (Snd.ctx.state !== 'running' && !document.hidden) setTimeout(() => { if (Snd.ctx.state !== 'running' && !document.hidden) sndEl.classList.add('on'); }, 800); else if (Snd.ctx.state === 'running') sndEl.classList.remove('on'); }; };
   for (const ev of evs) window.addEventListener(ev, unlock, true);
   setTimeout(() => { if (!Snd.ctx || Snd.ctx.state !== 'running') sndEl.classList.add('on'); }, 1500);
-  const sndIv = setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running') { done(); clearInterval(sndIv); } }, 400); // however it started, hide the label once sound is on
+  setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running') done(); }, 600); // however it started, hide the label once sound is on
   intro.addEventListener('pointerdown', go);
   if (!SHOW_INTRO) { intro.style.display = 'none'; go(); } // sound starts at the first touch (browsers require a gesture)
   else if (SEARCH.has('auto')) go();
   canvas.addEventListener('pointerdown', onDown, { passive: false });
   canvas.addEventListener('pointermove', onMove, { passive: false });
   canvas.addEventListener('pointerup', onUp, { passive: false });
-  canvas.addEventListener('pointercancel', onUp, { passive: false });
+  canvas.addEventListener('pointercancel', onCancel, { passive: false });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
   window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
-boot();
+try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

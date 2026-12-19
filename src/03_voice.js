@@ -42,13 +42,13 @@ class Voice {
         const n = o.n || rndi(3, 5);
         for (let i = 0; i < n; i++) {
           const f0 = F(820) * rnd(0.96, 1.05); const dur = rnd(0.16, 0.22);
-          S({ dur, f: [f0 * 1.05, f0 * 1.18, f0 * 0.92, f0 * 0.66], wave: 'rasp', rasp: 0.75, raspHz: 115, jitter: 0.45, noise: 0.35, nf: 2600, formants: [[FM(1300), 3, 1], [FM(2700), 4, 0.8], [FM(4100), 5, 0.4]], env: [0, 1, 0.95, 0.7, 0.3, 0], gain: 0.7 });
+          S({ dur, f: [f0 * 1.05, f0 * 1.18, f0 * 0.92, f0 * 0.66], wave: 'rasp', rasp: 0.75, raspHz: 115, jitter: 0.45, noise: 0.35, nf: 2600, formants: [[FM(1300), 3, 1], [FM(2700), 4, 0.8], [FM(4100), 5, 0.4]], env: [0, 1, 0.95, 0.7, 0.3, 0], gain: 0.45 });
           t += dur + rnd(0.07, 0.13);
         }
         break;
       }
       case 'squawk': {
-        S({ dur: 0.13, f: [F(1150), F(1450), F(900)], wave: 'rasp', rasp: 0.65, raspHz: 120, jitter: 0.6, noise: 0.45, nf: 2900, formants: [[FM(1400), 3, 1], [FM(3000), 4, 0.6]], env: [0, 1, 0.7, 0.2, 0], gain: 0.62 * vol });
+        S({ dur: 0.13, f: [F(1150), F(1450), F(900)], wave: 'rasp', rasp: 0.65, raspHz: 120, jitter: 0.6, noise: 0.45, nf: 2900, formants: [[FM(1400), 3, 1], [FM(3000), 4, 0.6]], env: [0, 1, 0.7, 0.2, 0], gain: 0.42 * vol });
         break;
       }
       case 'tuk': case 'rattle': {

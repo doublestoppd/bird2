@@ -6,6 +6,7 @@
 const SQC = { back: '#8a3f1e', side: '#b8602d', lit: '#e39a5c', belly: '#f3e8d4', dark: '#55260f', tail: '#a64f1e', tailLit: '#eaa865', tuft: '#3a1a0b',
   ear: '#c98a6a', nose: '#2b1913', eye: '#100806', ring: '#f2e4c8', claw: '#2a1e16' };
 const SQ_RANGE = [40, 1688];
+const SQ_REACH = 38; // nose ahead of the feet, standing
 let SQ = null, sqMind = null; // the squirrel's body and mind, made at boot
 
 // ---- where it can go ----
@@ -186,8 +187,10 @@ class Squirrel {
     s.jaw.update(dt, T.jaw); s.lid.update(dt, T.lid); s.paws.update(dt, T.paws); s.hip.update(dt, 0);
     // the angle of what it stands on
     let sa = 0; if (this.loc.k === 't') sa = this.climbDir > 0 ? PI / 2 : -PI / 2; else if (this.loc.k === 's') sa = Math.atan(this.F * (this.loc.s.slope ? this.loc.s.slope(this.x) : 0)); else if (this.loc.k === 'a') sa = clamp(Math.atan2(this.vy, Math.abs(this.vx) + 1), -1.1, 1.1);
-    if (this.loc.k === 't' || this.loc.k === 'd') { if (Math.abs(s.surfA.y - sa) > 2) s.surfA.reset(sa); }
-    s.surfA.update(dt, sa);
+    // turning round on the bark: swing the body over quickly rather than snapping
+    if ((this.loc.k === 't' || this.loc.k === 'd') && Math.abs(s.surfA.y - sa) > 2 && !this.flipA) this.flipA = { a: s.surfA.y, b: sa, t: 0 };
+    if (this.flipA) { const f = this.flipA; f.t += dt; const u = ease(clamp(f.t / 0.2)); s.surfA.reset(lerp(f.a, f.b, u)); if (u >= 1 || !(this.loc.k === 't' || this.loc.k === 'd')) this.flipA = null; }
+    else s.surfA.update(dt, sa);
     // tail shape weights
     const tw = this.tw, want = T.tail || (this.loc.k === 'a' ? 'run' : this.loc.k === 't' ? 'run' : this.gaitK > 0.6 ? 'run' : T.sploot > 0.5 ? 'drape' : this.mood.fear > 0.55 || this.mood.anger > 0.4 ? 'alarm' : s.sit.y > 0.5 ? 'sit' : s.crouch.y > 0.6 ? 'flat' : 'relax');
     for (const k in tw) tw[k] = damp(tw[k], k === want ? 1 : 0, 4, dt);
@@ -202,7 +205,8 @@ class Squirrel {
   // ---- posing: contact frame → body → head, legs and tail ----
   pose(dt) {
     const s = this.sp, P = this.P || (this.P = {}), T = this.T;
-    const sit = clamp(s.sit.y), tall = clamp(s.tall.y), cr = clamp(s.crouch.y), run = clamp(this.gaitK), air = this.air;
+    const cling = this.loc.k === 't' ? 0 : 1; // on the bark it hugs the trunk: no sitting up or standing tall
+    const sit = clamp(s.sit.y) * cling, tall = clamp(s.tall.y) * cling, cr = clamp(s.crouch.y), run = clamp(this.gaitK), air = this.air;
     const u = this.ph % 1;
     // gait: a half-bound. Gathered (spine arched) → push off (extended, in the air) → forefeet land → hind feet come through
     const airK = run * Math.max(0, Math.sin(PI * clamp((u - 0.08) / 0.55)));
@@ -256,7 +260,9 @@ class Squirrel {
     }
     // world transform of the contact frame
     const sa = s.surfA.y, F = this.F * this.squash, cs = Math.cos(sa), ss = Math.sin(sa);
-    const toW = (p) => { const lx = p[0] * F * SQS, ly = p[1] * SQS; return [this.x + (lx * cs - ly * ss * Math.sign(F || 1)) , this.y + (lx * ss * Math.sign(F || 1) + ly * cs)]; };
+    // climbing head-up the body lies to the left of the trunk line: sit it further onto the bark
+    this.barkOff = damp(this.barkOff || 0, this.loc.k === 't' && this.climbDir < 0 ? 11 : 0, 10, dt); const bx = this.x + this.barkOff;
+    const toW = (p) => { const lx = p[0] * F * SQS, ly = p[1] * SQS; return [bx + (lx * cs - ly * ss * Math.sign(F || 1)) , this.y + (lx * ss * Math.sign(F || 1) + ly * cs)]; };
     P.toW = toW; P.sa = sa;
     const hw = toW(P.head); this.headW = hw;
     this.mouthW = toW([P.head[0] + Math.cos(ha) * 11, P.head[1] + Math.sin(ha) * 11 + 2.5]);
@@ -353,7 +359,7 @@ function drawSquirrel(ctx, q, o = {}) {
   // tail behind everything else
   if (!inDen) drawSquirrelTail(ctx, q, wet);
   ctx.save();
-  ctx.translate(q.x, q.y); ctx.rotate(sa * sgn); ctx.scale(F * SQS, SQS);
+  ctx.translate(q.x + (q.barkOff || 0), q.y); ctx.rotate(sa * sgn); ctx.scale(F * SQS, SQS);
   const B = P.B, Ls = P.Ls, L = P.legs, col = (c, k = 0) => shade(c, k - wet * 0.3);
   // far legs
   const hindLeg = (Lg, far) => {

@@ -315,7 +315,7 @@ function drawHead(ctx, p, R, k, wet) {
   // eye: dark iris, narrow pale ring
   const ex = 1.7 + yaw * 3.2, ey = -1.2, er = 2.55;
   const blink = clamp(p.lid);
-  ctx.fillStyle = 'rgba(150,175,215,0.9)'; ctx.beginPath(); ctx.arc(ex, ey, er + 0.6, 0, TAU); ctx.fill();
+  ctx.fillStyle = `rgba(150,175,215,${0.9 * (1 - blink * 0.9)})`; ctx.beginPath(); ctx.arc(ex, ey, er + 0.6, 0, TAU); ctx.fill(); // the pale eye-ring hides under closed lids
   ctx.save(); ctx.beginPath(); ctx.arc(ex, ey, er, 0, TAU); ctx.clip();
   const ig = ctx.createRadialGradient(ex - 0.5, ey - 0.6, 0.3, ex, ey, er); ig.addColorStop(0, '#5a3a26'); ig.addColorStop(0.55, BC.iris); ig.addColorStop(1, '#0d0806'); ctx.fillStyle = ig; ctx.fillRect(ex - 4, ey - 4, 8, 8);
   const px = ex + p.look[0] * 0.7 * sign(sx), py = ey + p.look[1] * 0.6;

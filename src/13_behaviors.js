@@ -29,7 +29,8 @@ Mind.prototype.goTo = function* (x, surf, o = {}) {
   else act = new Fly(b, x, surf, { speed: o.speed, quick: o.quick });
   b.action = act; while (!act.done) { if (b.action !== act) return; yield; }
 };
-Mind.prototype.freeAction = function* () { const b = this.b; const end = this.t + 3; while (b.action && !(b.action instanceof Hover) && !(b.action instanceof Walk) && this.t < end) yield; if (b.action instanceof Walk) { b.action = null; b.mode = 'stand'; } };
+const sunk = o => o.inWater && waterDepth(o.x) > 11; // out of reach on the pond bed
+Mind.prototype.freeAction = function* () { const b = this.b; const end = this.t + 3; while (b.action && !(b.action instanceof Hover) && !(b.action instanceof Walk) && this.t < end) yield; if (b.action instanceof Walk) { if (b.action.hop && b.action.hop.ph === 'air') { const h = b.action.hop; b.action = h; while (!h.done && b.action === h) yield; } if (b.action instanceof Walk || (b.action && b.action.done)) { b.action = null; if (b.surf) b.mode = 'stand'; } } };
 Mind.prototype.face = function* (x) { const b = this.b, d = sign(x - b.x); if (Math.abs(x - b.x) > 3 && d !== b.F && b.grounded) { b.turn(d); yield* this.waitFor(() => b.turnT >= 1, 0.5); } };
 Mind.prototype.spotNear = function (x, y, standoff) {
   const sup = supportBelow(x, y - 3); const s = sup.s; const side0 = sign(this.b.x - x) || -this.b.F;
@@ -108,10 +109,11 @@ Mind.prototype.cacheHeld = function* () {
   if (!b.held || !site) return;
   yield* this.doG(G.dig([site, groundAt(site)]));
   const ob = b.drop(); if (!ob) return; ob.x = site; ob.y = groundAt(site) - 1; ob.vx = 0; ob.vy = 0; ob.cached = 1; ob.rest = true; ob.cacheOwner = 'bird'; World_onCache && World_onCache('bird', ob, site);
+  // remember it straight away, so an interruption can't leave a buried object nobody knows about
+  this.mem.caches.push({ id: ob.id, x: site, t: Date.now(), watched: Hand.present && dist(Hand.x, Hand.y, b.x, b.y) < 380, type: ob.type });
+  if (this.mem.caches.length > 8) { const old = this.mem.caches.shift(), q = OBJS.find(q => q.id === old.id && q.cached && q.cacheOwner === 'bird'); if (q) { q.cached = 0; q.rest = false; } } // a forgotten cache works its way back up
   yield* this.peck(site, groundAt(site), 'soil', 0.5); yield* this.peck(site + b.F * 3, groundAt(site), 'soil', 0.4);
   for (let i = 0; i < 4; i++) Parts.add({ kind: 'leaf', x: site + rnd(-6, 6), y: groundAt(site) - 2, vx: 0, vy: 0, a: rnd(TAU), av: 0, ph: rnd(TAU), life: 30, c: pick(['#9a6a32', '#b88a3a']), landed: true });
-  this.mem.caches.push({ id: ob.id, x: site, t: Date.now(), watched: Hand.present && dist(Hand.x, Hand.y, b.x, b.y) < 380, type: ob.type });
-  if (this.mem.caches.length > 8) this.mem.caches.shift();
   this.e.content = clamp(this.e.content + 0.05);
 };
 const BEHAVIORS = [];
@@ -257,7 +259,7 @@ BEH({ name: 'shelter', score: m => W.rain > 0.35 && W.night < 0.6 ? { s: W.rain 
 } });
 BEH({ name: 'investigate', score: m => {
   let best = null, bs = 0; const b = m.b;
-  for (const o of OBJS) { if (o.held === b || o.cached || o.def.alive || o.bush || o.removed) continue; const nov = m.novelty(o); if (nov < 0.25) continue; const d = dist(o.x, o.y, b.x, b.y); if (d > 900) continue;
+  for (const o of OBJS) { if (o.held === b || o.cached || o.def.alive || o.bush || o.removed || sunk(o)) continue; const nov = m.novelty(o); if (nov < 0.25) continue; const d = dist(o.x, o.y, b.x, b.y); if (d > 900) continue;
     const s = nov * m.P.curious * (0.35 + m.d.explore * 0.45) * (1 - m.e.fear) / (1 + d / 900) * (o.held === Hand ? 0.5 : 1); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs, arg: best } : null;
 }, run: function* (m, o, alt) {
@@ -300,7 +302,7 @@ Mind.prototype.watchFrom = function* (x, y, d) {
 };
 BEH({ name: 'play', score: m => {
   if (m.d.hunger > 0.75 || m.e.fear > 0.3) return null; let best = null, bs = 0; const b = m.b;
-  for (const o of OBJS) { if (o.held || o.cached || o.bush || o.inJar || o.def.alive || o.def.edible || o.removed) continue; if (Math.abs(o.x - SCN.stump.x) < 40 && o.y < 1046 && o.type !== 'bell') continue; const d = dist(o.x, o.y, b.x, b.y);
+  for (const o of OBJS) { if (o.held || o.cached || o.bush || o.inJar || o.def.alive || o.def.edible || o.removed || sunk(o)) continue; if (Math.abs(o.x - SCN.stump.x) < 40 && o.y < 1046 && o.type !== 'bell') continue; const d = dist(o.x, o.y, b.x, b.y);
     const s = m.d.play * m.P.play * (0.35 + m.likes(o) * 0.6) / (1 + d / 700) * (Hand.present && dist(o.x, o.y, Hand.x, Hand.y) < m.tolerance() ? 0.3 : 1); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs, arg: best } : null;
 }, run: function* (m, o) {
@@ -339,7 +341,7 @@ Mind.prototype.stashHeld = function* () { // carry a treasure to the stump and a
 };
 BEH({ name: 'collect', score: m => {
   if (m.e.fear > 0.3) return null; let best = null, bs = 0;
-  for (const o of OBJS) { if (!o.shiny || o.held || o.cached || o.inJar || o.removed) continue; if (Math.abs(o.x - SCN.stump.x) < 40 && o.y < SCN.stump.top + 2) continue; const s = (0.12 + o.shiny * 0.2) * m.P.play * (1 - m.novelty(o) * 0.5) / (1 + dist(o.x, o.y, m.b.x, m.b.y) / 900); if (s > bs) { bs = s; best = o; } }
+  for (const o of OBJS) { if (!o.shiny || o.held || o.cached || o.inJar || o.removed || sunk(o)) continue; if (Math.abs(o.x - SCN.stump.x) < 40 && o.y < SCN.stump.top + 2) continue; const s = (0.12 + o.shiny * 0.2) * m.P.play * (1 - m.novelty(o) * 0.5) / (1 + dist(o.x, o.y, m.b.x, m.b.y) / 900); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs, arg: best } : null;
 }, run: function* (m, o) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; yield* m.stashHeld(); } });
 BEH({ name: 'cache', score: m => {
@@ -348,10 +350,11 @@ BEH({ name: 'cache', score: m => {
   return best ? { s: 0.25 * (1 - m.d.hunger) * (1 - m.e.fear), arg: best } : null;
 }, run: function* (m, o) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; yield* m.cacheHeld(); } });
 BEH({ name: 'retrieve', score: m => m.mem.caches.length && m.d.hunger > 0.35 && W.night < 0.6 ? { s: m.d.hunger * 0.75 * (1 - m.e.fear), arg: m.mem.caches[0] } : null, run: function* (m, c) {
-  const b = m.b; m.mem.caches.splice(m.mem.caches.indexOf(c), 1);
+  const b = m.b;
   yield* m.goTo(c.x - b.F * 14, GROUND); yield* m.face(c.x);
   const o = OBJS.find(q => q.id === c.id && q.cached && Math.abs(q.x - c.x) < 20);
   yield* m.doG(G.dig([c.x, groundAt(c.x)]));
+  const ci = m.mem.caches.indexOf(c); if (ci >= 0) m.mem.caches.splice(ci, 1); // forget it only once it's been dug for
   if (o) { o.cached = 0; if (yield* m.pickUp(o)) { yield* m.wait(0.2); if (o.def.edible) yield* m.eatHeld(); else yield* m.stashHeld(); } return; }
   // it's gone: search, then suspicion
   for (let i = 0; i < 3; i++) { const px = c.x + rnd(-14, 14); yield* m.doG(G.dig([px, groundAt(px)])); m.lockGaze({ x: c.x + rnd(-60, 60), y: groundAt(c.x) }, 0.7, 2); yield* m.wait(0.6); }
@@ -602,9 +605,9 @@ BEH({ name: 'gift', lock: 4, score: m => {
   if (!items.length) return; items.sort((p, q) => (m.likes(q) * 0.5 - dist(q.x, q.y, b.x, b.y) / 900) - (m.likes(p) * 0.5 - dist(p.x, p.y, b.x, b.y) / 900));
   const o = items[0]; yield* m.orient(o, 'hand', 1);
   if (!(yield* m.fetch(o))) return;
+  m.giftPending = { o, t: m.t + 4 }; // set before handing over: the hand can take it the moment it's let go
   yield* m.bringToHand();
   m.mem.counts.gifts++; m.lockGaze('hand', 2, 2); yield* m.wait(1.2); yield* m.glanceViewer(1.2);
-  m.giftPending = { o, t: m.t };
   if (chance(0.5)) m.say('coo', { val: 0.7, aro: 0.3 });
 } });
 BEH({ name: 'scold', score: m => Hand.present && m.e.anger > 0.35 ? { s: m.e.anger * 0.9 } : null, run: function* (m) {

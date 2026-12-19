@@ -54,7 +54,7 @@ function drawSky(ctx) {
     ctx.fillStyle = '#fff';
     for (const [x, y, r, ph] of STARS) {
       const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4);
-      if (a < 0.03) continue; ctx.globalAlpha = a; const sx = ((x * v.sw * 1.3 - v.cx * v.z * 0.01) % (v.sw * 1.3) + v.sw * 1.3) % (v.sw * 1.3); ctx.fillRect(sx, y * hy, r, r);
+      if (a < 0.03) continue; ctx.globalAlpha = a; const sx = ((x * v.sw * 1.3 - v.cx * v.z * 0.01) % (v.sw * 1.3) + v.sw * 1.3) % (v.sw * 1.3); const rr = 0.5 + r * 1.4; ctx.fillRect(sx - rr / 2, y * hy - rr / 2, rr, rr);
     }
     ctx.globalAlpha = 1;
   }
@@ -76,8 +76,8 @@ function drawSky(ctx) {
       const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30;
       const a = W.night * (1 - W.rain * 0.7);
       const g3 = ctx.createRadialGradient(x, y, 0, x, y, 160); g3.addColorStop(0, `rgba(200,215,255,${0.25 * a})`); g3.addColorStop(1, 'rgba(200,215,255,0)'); ctx.fillStyle = g3; ctx.fillRect(x - 160, y - 160, 320, 320);
-      ctx.fillStyle = `rgba(238,240,250,${a})`; ctx.beginPath(); ctx.arc(x, y, 11, 0, TAU); ctx.fill();
-      ctx.fillStyle = rgbStr(s.top, a * 0.9); ctx.beginPath(); ctx.arc(x + 5, y - 3, 10, 0, TAU); ctx.fill();
+      ctx.fillStyle = `rgba(238,240,250,${a})`; ctx.beginPath(); ctx.arc(x, y, 11, 0, TAU); ctx.arc(x + 5, y - 3, 10, 0, TAU, true); ctx.fill('evenodd'); // lit crescent only
+      ctx.fillStyle = `rgba(150,165,205,${a * 0.12})`; ctx.beginPath(); ctx.arc(x, y, 11, 0, TAU); ctx.fill(); // faint earthshine on the dark part
       W.moonScreen = [x, y];
     }
   }
@@ -210,7 +210,8 @@ function drawFoliageSprites(ctx) {
     if (!onScreen(f.x, f.y, f.w)) continue;
     let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, 0.016);
     const a = (windAt(f.x) * 0.05) * Math.sin(W.t * 1.3 + f.ph) + W.gust * 0.03 + f.b;
-    ctx.save(); ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
+    let al = 1; for (const c of [bird && [bird.cx, bird.cy], SQ && SQ.visible && [SQ.x, SQ.y - 12]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
+    ctx.save(); ctx.globalAlpha = al; ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
   }
 }
 // ---------- water ----------
@@ -402,7 +403,7 @@ function drawShafts(ctx) {
     const len = Math.hypot(ex - gx, ey - gy), nx = -(ey - gy) / len, ny = (ex - gx) / len;
     const w0 = w * 0.5, w1 = w * 1.9;
     // three nested layers give the beam soft, feathered sides
-    for (const [m, f] of [[1.2, 0.45], [0.6, 0.5]]) {
+    for (const [m, f] of [[1.5, 0.18], [1.15, 0.24], [0.8, 0.28], [0.45, 0.3]]) {
       const aa = a * f, u0 = w0 * m, u1 = w1 * m;
       const g = ctx.createLinearGradient(gx, gy, ex, ey);
       g.addColorStop(0, rgbStr(col, 0)); g.addColorStop(0.12, rgbStr(col, aa)); g.addColorStop(0.55, rgbStr(col, aa * 0.5)); g.addColorStop(1, rgbStr(col, 0));
@@ -431,6 +432,7 @@ function drawGrade(ctx) {
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   let g = s.grade; if (W.rain > 0.01) g = mixRgb(g, mixRgb(g, [178, 186, 198], 0.8), W.rain);
   if (g[0] + g[1] + g[2] < 757) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = rgbStr(g); ctx.fillRect(0, 0, v.sw, v.sh); }
+  if (W.night > 0.05) { ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = W.night * 0.6; ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, v.sw, v.sh); ctx.globalAlpha = 1; } // colour fades from the world at night
   ctx.globalCompositeOperation = 'source-over';
   // low warm glow from the sun side at golden hours
   if (s.glow > 0.05 && W.sunScreen && W.rain < 0.8) { // warm low-sun glow (cheap blend, only around the sun)
