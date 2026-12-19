@@ -23,6 +23,11 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 #intro.gone{opacity:0;pointer-events:none}
 #note{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);color:rgba(235,240,230,.0);
   font-family:Georgia,serif;font-style:italic;font-size:14px;letter-spacing:.05em;pointer-events:none;transition:color 2s ease;text-shadow:0 1px 6px rgba(0,0,0,.6);white-space:nowrap;z-index:1}
+#snd{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:7px;padding:7px 12px 7px 9px;border-radius:18px;
+  background:rgba(8,14,18,.38);color:rgba(235,240,230,.82);font-family:Georgia,serif;font-style:italic;font-size:13px;letter-spacing:.04em;text-shadow:0 1px 4px rgba(0,0,0,.5);
+  cursor:pointer;z-index:2;opacity:0;pointer-events:none;transition:opacity 1.2s ease}
+#snd.on{opacity:1;pointer-events:auto}
+#snd svg{width:17px;height:17px;flex:none}
 #dbg{position:fixed;left:6px;top:6px;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe;background:rgba(0,0,0,.45);padding:6px 8px;white-space:pre;pointer-events:none;display:none;z-index:3}
 </style>
 </head>
@@ -30,6 +35,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 <canvas id="c"></canvas>
 <div id="note"></div>
 <div id="dbg"></div>
+<div id="snd" role="button" aria-label="Tap for sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" fill-opacity=".25"/><path d="M17 9l5 6M22 9l-5 6"/></svg>tap for sound</div>
 <div id="intro">
   <h1>AZURINE</h1>
   <div class="sp">a small blue corvid &middot; <span id="sub">it does not know you yet</span></div>
@@ -1731,13 +1737,6 @@ const PROPS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 60
 
 // ===== 07_dynamic.js =====
 // ---------- dynamic scenery: sky, water, grass, foliage, particles, grading ----------
-// soft sprite helper: draws via shadow trick so it works without ctx.filter (Safari)
-function softSprite(w, h, blur, drawFn) {
-  const c = makeCanvas(w, h), g = c.getContext('2d');
-  if (blur > 0) { g.shadowBlur = blur; g.shadowColor = 'rgba(0,0,0,1)'; g.shadowOffsetX = w * 4; g.translate(-w * 4, 0); }
-  drawFn(g, blur > 0);
-  return c;
-}
 // clouds: four authored cumulus shapes, each a list of puffs [x, y, r] over a flat base at y 150
 const CLOUD_SHAPES = [
   [[130, 132, 22], [160, 118, 30], [200, 104, 38], [245, 92, 44], [290, 84, 50], [340, 90, 46], [385, 100, 40], [425, 112, 34], [465, 124, 26], [500, 134, 20], [220, 128, 30],
@@ -1776,7 +1775,7 @@ const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199
 const STARS = STAR_CHART.split(',').map((t, i) => { const [x, y, r] = t.split(' ').map(Number); return [x / 1000, y / 1000, r / 10, (i * 2.39996) % TAU]; });
 function initDynamic() {
   for (const [k, x, y, sc, v] of CLOUD_PLACES) CLOUDS.push({ spr: makeCloud(CLOUD_SHAPES[k]), x, y, s: sc, v });
-  initGrass(); initReeds(); initFlowers(); initFoliageSprites(); initForeground(); Water.init();
+  initGrass(); initReeds(); initFlowers(); initFoliageSprites(); Water.init();
 }
 function horizonY() { return (1000 - W.cy0 * (1 - 0.1) - View.cy * 0.1) * View.z + View.sh / 2; }
 function drawSky(ctx) {
@@ -1952,45 +1951,6 @@ function drawFoliageSprites(ctx) {
     ctx.save(); ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
   }
 }
-// foreground (parallax 1.3) blurred grasses
-const FG = [];
-// three authored clumps of tall blades [x, height, lean]; some carry a fern frond
-const FG_DESIGNS = [
-  { blades: [[34, 120, -0.2], [44, 170, 0.1], [52, 90, -0.25], [63, 200, 0.18], [71, 140, -0.08], [82, 110, 0.28], [90, 185, -0.15], [101, 150, 0.05], [110, 95, 0.3], [121, 205, -0.1],
-    [130, 130, 0.22], [141, 165, -0.24], [150, 100, 0.12], [160, 190, -0.05], [171, 125, 0.26], [180, 155, -0.18], [192, 105, 0.08], [203, 175, -0.28], [212, 135, 0.16], [224, 90, -0.1]], fern: 1 },
-  { blades: [[40, 150, 0.15], [58, 210, -0.1], [77, 120, 0.25], [96, 185, -0.2], [118, 140, 0.05], [135, 215, 0.12], [152, 110, -0.26], [170, 175, 0.2], [188, 130, -0.08], [206, 195, 0.18],
-    [222, 100, -0.22]], fern: 0 },
-  { blades: [[60, 80, -0.3], [70, 110, -0.12], [80, 95, 0.05], [90, 130, -0.2], [100, 120, 0.18], [110, 150, -0.05], [120, 105, 0.26], [130, 140, 0.1], [140, 90, -0.16], [150, 125, 0.22],
-    [160, 100, -0.25], [170, 115, 0.14], [180, 85, 0.3]], fern: 1 }];
-// [design, x, size, opacity]
-const FG_PLACES = [[0, -300, 0.95, 0.55], [1, 320, 1.1, 0.6], [2, 940, 0.9, 0.5], [0, 1560, 1.05, 0.62], [2, 2180, 1.15, 0.56], [1, 2800, 0.92, 0.6], [0, 3420, 1.2, 0.52], [2, 4040, 1, 0.64], [1, 4660, 1.08, 0.58]];
-function initForeground() {
-  const sprites = FG_DESIGNS.map(d => softSprite(260, 220, 5, (g) => {
-    const h = 220; g.fillStyle = '#000';
-    // blades start well below the sprite's bottom edge so they stay solid right down to the screen edge
-    for (const [x, hh, a] of d.blades) { const b0 = h + 40; g.beginPath(); g.moveTo(x - 3.5, b0); g.lineTo(x - 3, h); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5, h - hh * 0.6, x + Math.sin(a) * hh, h - hh); g.quadraticCurveTo(x + Math.sin(a) * hh * 0.5 + 2, h - hh * 0.55, x + 3, h); g.lineTo(x + 3.5, b0); g.fill(); }
-    if (d.fern) fern(g, 130, h + 4, 140, -PI / 2 - 0.6, 1, '#000', '#000');
-  }));
-  FG_PLACES.forEach(([d, x, sc, a], i) => FG.push({ c: sprites[d], x, w: 260, h: 220, ph: i * 2.1 % TAU, a, s: sc }));
-}
-// near, out-of-focus grass in front of everything: scrolls faster than the world (parallax 1.3)
-// and is anchored to the bottom edge of the screen
-function drawForeground(ctx) {
-  const v = View, p = 1.3, k = clamp(v.z, 0.75, 1.25) * 1.5 * Math.min(1, v.sh / 700 + 0.3);
-  ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-  const span = 620 * FG.length;
-  for (const f of FG) {
-    let lx = ((f.x - v.cx * p) % span + span) % span - span / 2; // wrap so there is always grass somewhere
-    const sx = v.sw / 2 + lx * v.z, w = f.w * k * f.s, h = f.h * k * f.s;
-    if (sx + w < -50 || sx - w > v.sw + 50) continue;
-    const sway = Math.sin(W.t * 0.9 + f.ph) * 0.03 + W.wind * 0.04;
-    ctx.save(); ctx.translate(sx, v.sh + 2); ctx.transform(1, 0, sway, 1, 0, 0); ctx.globalAlpha = f.a;
-    ctx.drawImage(f.c, -w / 2, -h, w, h);
-    ctx.restore();
-  }
-  ctx.globalAlpha = 1;
-}
-
 // ---------- water ----------
 const Water = {
   dx: 5, n: 0, h: null, v: null, ripples: [], pads: [],
@@ -5175,8 +5135,6 @@ function render() {
   M('parts');
   drawMist(ctx);
   M('mist');
-  if (!SK.fg) drawForeground(ctx);
-  M('fg');
   Rain.draw(ctx);
   M('rain');
   M('shafts');
@@ -5251,6 +5209,18 @@ function boot() {
     if (!fresh) { mind.greeted = false; }
     if (SEARCH.has('auto')) { }
   };
+  // Sound: browsers only let audio start inside certain gestures (a finger lifting, a click or a key; on phones a touch
+  // going *down* does not count). Try on each of those until the audio is running; meanwhile a small label invites a tap.
+  const sndEl = document.getElementById('snd'), evs = ['pointerup', 'touchend', 'click', 'keydown'];
+  const unlock = () => {
+    Snd.init(); const c = Snd.ctx; if (!c) return;
+    try { const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0); } catch (e) { } // a silent blip wakes older iOS
+    if (c.state === 'running') done(); else c.resume().then(() => { if (c.state === 'running') done(); }, () => { });
+  };
+  const done = () => { sndEl.classList.remove('on'); for (const ev of evs) window.removeEventListener(ev, unlock, true); };
+  for (const ev of evs) window.addEventListener(ev, unlock, true);
+  setTimeout(() => { if (!Snd.ctx || Snd.ctx.state !== 'running') sndEl.classList.add('on'); }, 1500);
+  const sndIv = setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running') { done(); clearInterval(sndIv); } }, 400); // however it started, hide the label once sound is on
   intro.addEventListener('pointerdown', go);
   if (!SHOW_INTRO) { intro.style.display = 'none'; go(); } // sound starts at the first touch (browsers require a gesture)
   else if (SEARCH.has('auto')) go();

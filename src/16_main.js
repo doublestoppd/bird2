@@ -280,8 +280,6 @@ function render() {
   M('parts');
   drawMist(ctx);
   M('mist');
-  if (!SK.fg) drawForeground(ctx);
-  M('fg');
   Rain.draw(ctx);
   M('rain');
   M('shafts');
@@ -356,6 +354,18 @@ function boot() {
     if (!fresh) { mind.greeted = false; }
     if (SEARCH.has('auto')) { }
   };
+  // Sound: browsers only let audio start inside certain gestures (a finger lifting, a click or a key; on phones a touch
+  // going *down* does not count). Try on each of those until the audio is running; meanwhile a small label invites a tap.
+  const sndEl = document.getElementById('snd'), evs = ['pointerup', 'touchend', 'click', 'keydown'];
+  const unlock = () => {
+    Snd.init(); const c = Snd.ctx; if (!c) return;
+    try { const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0); } catch (e) { } // a silent blip wakes older iOS
+    if (c.state === 'running') done(); else c.resume().then(() => { if (c.state === 'running') done(); }, () => { });
+  };
+  const done = () => { sndEl.classList.remove('on'); for (const ev of evs) window.removeEventListener(ev, unlock, true); };
+  for (const ev of evs) window.addEventListener(ev, unlock, true);
+  setTimeout(() => { if (!Snd.ctx || Snd.ctx.state !== 'running') sndEl.classList.add('on'); }, 1500);
+  const sndIv = setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running') { done(); clearInterval(sndIv); } }, 400); // however it started, hide the label once sound is on
   intro.addEventListener('pointerdown', go);
   if (!SHOW_INTRO) { intro.style.display = 'none'; go(); } // sound starts at the first touch (browsers require a gesture)
   else if (SEARCH.has('auto')) go();
