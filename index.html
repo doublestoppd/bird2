@@ -5163,29 +5163,35 @@ function step(dt) {
   if (bird.held && bird.held.type === 'feather') { }
 }
 // ---------- screen-edge colours for the browser bars ----------
-// The top strip takes the sky's colour where it meets the top of the screen; the bottom strip takes the grass and soil
-// colour at the bottom of the screen. Both include the rain veil and the time-of-day grade, as the renderer applies them.
-const Edges = { t: 0, top: '', bot: '', meta: null, elT: null, elB: null };
+// iOS Safari colours its top bar from the page background (body), and its bottom bar from a solid fixed element at the
+// bottom edge. So the top colour is whatever is on screen along the top edge (averaged from the rendered pixels, a few
+// times a second), set on the page background and the top strip; the bottom strip takes the meadow's colour at the
+// bottom of the screen, including rain and the time-of-day grade.
+const Edges = { t: 0, top: '', bot: '', meta: null, elT: null, elB: null, sc: null, sg: null };
 const GROUND_STOPS = [[0, '#73893b'], [0.08, '#5b7631'], [0.22, '#455f28'], [0.45, '#33461e'], [0.75, '#243116'], [1, '#19220f']].map(([u, h]) => [u, hexToRgb(h)]);
 function gradeRgb(c) {
   const s = W.sky || skyAt(W.dayT); let g = s.grade; if (W.rain > 0.01) g = mixRgb(g, mixRgb(g, [178, 186, 198], 0.8), W.rain);
   return g[0] + g[1] + g[2] < 757 ? [c[0] * g[0] / 255, c[1] * g[1] / 255, c[2] * g[2] / 255] : c;
 }
 const toHex = c => '#' + c.map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
+function topEdgeColour() { // average of the rendered pixels in a thin band along the top of the screen
+  if (!Edges.sc) { Edges.sc = makeCanvas(48, 2); Edges.sg = Edges.sc.getContext('2d', { willReadFrequently: true }); }
+  const cv = canvas; Edges.sg.clearRect(0, 0, 48, 2); Edges.sg.drawImage(cv, 0, 0, cv.width, Math.max(2, Math.round(6 * View.dpr)), 0, 0, 48, 2);
+  const d = Edges.sg.getImageData(0, 0, 48, 2).data; let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+  return n ? [r / n, g / n, b / n] : null;
+}
 function updateEdges(dt) {
-  Edges.t -= dt; if (Edges.t > 0) return; Edges.t = 0.4;
+  Edges.t -= dt; if (Edges.t > 0) return; Edges.t = 0.35;
   if (!Edges.elT) { Edges.elT = document.getElementById('edgeT'); Edges.elB = document.getElementById('edgeB'); Edges.meta = document.querySelector('meta[name="theme-color"]'); }
-  const v = View, s = W.sky || skyAt(W.dayT);
-  // sky: the same gradient drawSky lays down, read at the top of the screen, then the rain veil
-  const hy = horizonY(), y0 = Math.min(0, hy - v.sh * 1.2), u = clamp((0 - y0) / ((hy - y0) || 1));
-  let sky = mixRgb(s.top, s.bot, u); if (W.rain > 0.02) sky = mixRgb(sky, [150, 160, 170], W.rain * 0.55);
+  const v = View, tc = topEdgeColour();
   // grass: the meadow's colour at the world height of the bottom of the screen (never higher than the turf)
   const wy = clamp(v.cy + v.hh, 1110, 1500), gu = (wy - 1060) / 440; let k = 0; while (k < GROUND_STOPS.length - 2 && GROUND_STOPS[k + 1][0] < gu) k++;
   const [ua, ca] = GROUND_STOPS[k], [ub, cb] = GROUND_STOPS[k + 1]; let grass = mixRgb(ca, cb, clamp((gu - ua) / (ub - ua)));
   grass = mixRgb(grass, [8, 10, 6], clamp((wy - 1150) / 350) * 0.35);
-  const top = toHex(gradeRgb(sky)), bot = toHex(gradeRgb(grass));
-  if (top !== Edges.top) { Edges.top = top; Edges.elT.style.background = top; if (Edges.meta) Edges.meta.setAttribute('content', top); document.documentElement.style.background = top; }
-  if (bot !== Edges.bot) { Edges.bot = bot; Edges.elB.style.background = bot; document.body.style.background = bot; }
+  const top = tc ? toHex(tc) : Edges.top, bot = toHex(gradeRgb(grass));
+  if (top && top !== Edges.top) { Edges.top = top; Edges.elT.style.background = top; if (Edges.meta) Edges.meta.setAttribute('content', top); document.documentElement.style.background = top; document.body.style.background = top; }
+  if (bot !== Edges.bot) { Edges.bot = bot; Edges.elB.style.background = bot; }
 }
 function frame(ts) {
   requestAnimationFrame(frame);
