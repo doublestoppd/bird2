@@ -3083,7 +3083,7 @@ class Bird {
     this.computeFeet(dt, T);
     this.updateHeld();
     this.buildPose(T);
-    if (this.mode === 'fly' && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || this.y > W.waterY + 14 || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
+    if (this.mode === 'fly' && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
     this.wet = Math.max(0, this.wet - dt * (0.012 + (W.sunUp ? 0.01 : 0)) * (this.inWater ? 0 : 1));
   }
   baseTargets() {
@@ -3310,7 +3310,9 @@ class Hop {
       const fx = lerp(this.x0, this.tx, u), fy = lerp(this.y0, ty, u) - this.arc * 4 * u * (1 - u);
       const hipH = lerp(22, 16, Math.sin(u * PI)) * BS;
       b.x = fx; b.y = fy; const hl = rot(1, 9, b.sp.ba.y);
-      b.cx = fx - b.F * hl[0] * BS; b.cy = fy - hipH - hl[1] * BS;
+      let cx = fx - b.F * hl[0] * BS, cy = fy - hipH - hl[1] * BS;
+      if (!this.off) this.off = [this.c0[0] - cx, this.c0[1] - cy]; // start from the crouch, not from standing height
+      const fo = (1 - u) * (1 - u); b.cx = cx + this.off[0] * fo; b.cy = cy + this.off[1] * fo;
       b.vx = (this.tx - this.x0) / this.dur;
       for (const [i, f] of b.feet.entries()) { f.x = fx + (i ? 2 : -2) - b.F * Math.sin(u * PI) * 5; f.y = fy - Math.sin(u * PI) * 6; f.lift = 0.5; }
       T.crouch = 0.3; T.tailA = 0.1 + 0.2 * u; T.curl = 0.3;
@@ -3335,7 +3337,21 @@ class Fly {
   constructor(b, tx, surf, o = {}) {
     this.o = o; this.setTarget(b, tx, surf); this.ph = 'takeoff'; this.t = 0; this.sp = o.speed || rnd(280, 340);
   }
-  setTarget(b, tx, surf) { this.tx = tx; this.surf = surf; this.hover = !surf; this.ty0 = this.o.ty; }
+  setTarget(b, tx, surf) { this.tx = tx; this.surf = surf; this.hover = !surf; this.ty0 = this.o.ty; if (this.ph === 'fly' && this.P) this.replan(b); }
+  // a new destination mid-flight: start a fresh curve from where it is, leaving in the direction it is already moving
+  // (swapping the old curve's end point would make it jump, since it is already part-way along)
+  replan(b) {
+    const x0 = b.cx, y0 = b.cy, tx = this.tx, ty = this.targetY() - 22 * BS, dx = tx - x0, dy = ty - y0, d = Math.hypot(dx, dy), dir = sign(dx || b.F);
+    const lift = Math.min(60, 10 + d * 0.15) + Math.max(0, -dy * 0.2);
+    this.len = d + lift * 0.5; this.dur = clamp(this.len / this.sp, 0.35, 6); this.dir = dir;
+    const k = this.dur / 3, vx = clamp(b.vx || 0, -500, 500), vy = clamp(b.vy || 0, -500, 500);
+    let hx = vx * k, hy = vy * k; const hl = Math.hypot(hx, hy), cap = Math.max(20, d * 0.45); if (hl > cap) { hx *= cap / hl; hy *= cap / hl; }
+    if (hy > 0 && ty < y0) hy *= 0.3; // was diving, now heading up: pull out of the dive
+    const floor = x => Math.min(groundAt(x), isWater(x) ? W.waterY : 1e9) - 22 * BS - 12; // keep the whole curve above ground and water
+    const p1 = [x0 + hx, Math.min(y0 + hy, floor(x0 + hx))], p2 = [tx - dir * Math.min(60, d * 0.3), Math.min(ty - 30, ty - lift * 0.3)]; p2[1] = Math.min(p2[1], floor(p2[0]));
+    this.P = [[x0, y0], p1, p2, [tx, ty]];
+    this.t = 0; this.u = 0; this.cruise = true; // already up to speed: no slow start
+  }
   targetY() {
     if (!this.surf) return Math.min(this.o.ty, groundAt(this.tx) - 2, W.waterY - 2); // never hover below the ground or the water
     const t = this.surf.top(this.tx);
@@ -3360,12 +3376,13 @@ class Fly {
     }
     if (this.ph === 'fly') {
       // replan target end if the surface moves
-      const ty = this.targetY() - 22 * BS; this.P[3] = [this.tx, ty]; b.flyGaze = this.hover ? null : [this.tx + this.dir * 30, ty + 10]; this.P[2][0] = this.tx - this.dir * 50; this.P[2][1] = Math.min(this.P[2][1], ty - 15);
-      const prev = this.u; const k = this.t / this.dur; this.u = clamp(k < 0.15 ? k * k / 0.3 * 2.0 : k, 0, 1);
+      const ty = this.targetY() - 22 * BS; { const e = this.P[3], k = 1 - Math.exp(-9 * dt); this.P[3] = [e[0] + (this.tx - e[0]) * k, e[1] + (ty - e[1]) * k]; } // a moving target is followed, not jumped to b.flyGaze = this.hover ? null : [this.tx + this.dir * 30, ty + 10]; this.P[2][0] = this.tx - this.dir * 50; this.P[2][1] = Math.min(this.P[2][1], ty - 15);
+      const prev = this.u; const k = this.t / this.dur; this.u = clamp(k < 0.15 && !this.cruise ? k * k / 0.3 * 2.0 : k, 0, 1);
       if (this.u < prev) this.u = prev;
       const u = this.u, P = this.P, iu = 1 - u;
       const x = iu * iu * iu * P[0][0] + 3 * iu * iu * u * P[1][0] + 3 * iu * u * u * P[2][0] + u * u * u * P[3][0];
-      const y = iu * iu * iu * P[0][1] + 3 * iu * iu * u * P[1][1] + 3 * iu * u * u * P[2][1] + u * u * u * P[3][1];
+      let y = iu * iu * iu * P[0][1] + 3 * iu * iu * u * P[1][1] + 3 * iu * u * u * P[2][1] + u * u * u * P[3][1];
+      { const gy = Math.min(groundAt(x), isWater(x) ? W.waterY + 8 : 1e9) - 22 * BS; if (y > gy) y = gy; } // skim over a rising bank rather than through it
       b.vx = (x - b.cx) / dt; b.vy = (y - b.cy) / dt; b.cx = x; b.cy = y; b.x = x; b.y = y + 22 * BS;
       if (Math.abs(b.vx) > 20) { const d = sign(b.vx); if (d !== b.F && u < 0.85) b.turn(d); }
       const climb = -b.vy / (Math.abs(b.vx) + 60);
