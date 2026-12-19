@@ -210,7 +210,7 @@ function drawFoliageSprites(ctx) {
     if (!onScreen(f.x, f.y, f.w)) continue;
     let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, W.fdt || 0.016);
     const a = (windAt(f.x) * 0.05) * Math.sin(W.t * 1.3 + f.ph) + W.gust * 0.03 + f.b;
-    let al = 1; for (const c of [bird && [bird.cx, bird.cy], SQ && SQ.visible && [SQ.x, SQ.y - 12]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
+    let al = 1; for (const c of [...FLOCK.map(f => [f.b.cx, f.b.cy]), SQ && SQ.visible && [SQ.x, SQ.y - 12], FAM.nest && FAM.nest.sticks > 0 && [NEST.x, NEST.y - 8]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
     ctx.save(); ctx.globalAlpha = al; ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
   }
 }

@@ -16,6 +16,7 @@ const OBJDEF = {
   treat: { r: 3.6, food: 0.3, edible: true, bounce: 0.1, fric: 0.9, float: true, mat: 'soft', taste: 'worm' },
   beetle: { r: 3.6, food: 0.2, edible: true, alive: true, bounce: 0.1, fric: 0.9, mat: 'soft', taste: 'bug' },
   moth: { r: 4, food: 0.15, edible: true, alive: true, flies: true, mat: 'soft', taste: 'bug' },
+  grub: { r: 3, food: 0.16, edible: true, bounce: 0.1, fric: 0.9, mat: 'soft', taste: 'bug' },
 };
 let OBJ_ID = 1;
 const OBJS = [];
@@ -236,6 +237,9 @@ function drawObj(ctx, o) {
   } else if (t === 'treat') {
     ctx.rotate(a); const wig = Math.sin(W.t * 9 + o.ph) * 0.35; ctx.strokeStyle = '#e2c98f'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-4.5, 0); ctx.quadraticCurveTo(0, -2 + wig * 6, 4.5, wig * 2); ctx.stroke();
     ctx.strokeStyle = 'rgba(150,110,50,0.6)'; ctx.lineWidth = 0.5; for (let i = -3; i <= 3; i += 1.5) { ctx.beginPath(); ctx.moveTo(i, -1.8 + wig); ctx.lineTo(i, 0.8 + wig); ctx.stroke(); }
+  } else if (t === 'grub') { // a green caterpillar dug from the soil
+    ctx.rotate(a); const wig = Math.sin(W.t * 7 + (o.ph || 0)) * 0.4; ctx.strokeStyle = '#7da23a'; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-3.6, 0); ctx.quadraticCurveTo(0, -1.6 + wig * 4, 3.6, wig); ctx.stroke();
+    ctx.fillStyle = '#3e5520'; ctx.beginPath(); ctx.arc(3.6, wig, 1.2, 0, TAU); ctx.fill();
   } else if (t === 'beetle') {
     if (o.dir < 0) ctx.scale(-1, 1);
     ctx.strokeStyle = '#1a1a14'; ctx.lineWidth = 0.6; const lg = Math.sin(W.t * 20) * (o.walk ? 1 : 0);

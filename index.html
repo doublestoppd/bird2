@@ -1959,7 +1959,7 @@ function drawFoliageSprites(ctx) {
     if (!onScreen(f.x, f.y, f.w)) continue;
     let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, W.fdt || 0.016);
     const a = (windAt(f.x) * 0.05) * Math.sin(W.t * 1.3 + f.ph) + W.gust * 0.03 + f.b;
-    let al = 1; for (const c of [bird && [bird.cx, bird.cy], SQ && SQ.visible && [SQ.x, SQ.y - 12]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
+    let al = 1; for (const c of [...FLOCK.map(f => [f.b.cx, f.b.cy]), SQ && SQ.visible && [SQ.x, SQ.y - 12], FAM.nest && FAM.nest.sticks > 0 && [NEST.x, NEST.y - 8]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
     ctx.save(); ctx.globalAlpha = al; ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
   }
 }
@@ -2358,6 +2358,7 @@ const OBJDEF = {
   treat: { r: 3.6, food: 0.3, edible: true, bounce: 0.1, fric: 0.9, float: true, mat: 'soft', taste: 'worm' },
   beetle: { r: 3.6, food: 0.2, edible: true, alive: true, bounce: 0.1, fric: 0.9, mat: 'soft', taste: 'bug' },
   moth: { r: 4, food: 0.15, edible: true, alive: true, flies: true, mat: 'soft', taste: 'bug' },
+  grub: { r: 3, food: 0.16, edible: true, bounce: 0.1, fric: 0.9, mat: 'soft', taste: 'bug' },
 };
 let OBJ_ID = 1;
 const OBJS = [];
@@ -2578,6 +2579,9 @@ function drawObj(ctx, o) {
   } else if (t === 'treat') {
     ctx.rotate(a); const wig = Math.sin(W.t * 9 + o.ph) * 0.35; ctx.strokeStyle = '#e2c98f'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-4.5, 0); ctx.quadraticCurveTo(0, -2 + wig * 6, 4.5, wig * 2); ctx.stroke();
     ctx.strokeStyle = 'rgba(150,110,50,0.6)'; ctx.lineWidth = 0.5; for (let i = -3; i <= 3; i += 1.5) { ctx.beginPath(); ctx.moveTo(i, -1.8 + wig); ctx.lineTo(i, 0.8 + wig); ctx.stroke(); }
+  } else if (t === 'grub') { // a green caterpillar dug from the soil
+    ctx.rotate(a); const wig = Math.sin(W.t * 7 + (o.ph || 0)) * 0.4; ctx.strokeStyle = '#7da23a'; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-3.6, 0); ctx.quadraticCurveTo(0, -1.6 + wig * 4, 3.6, wig); ctx.stroke();
+    ctx.fillStyle = '#3e5520'; ctx.beginPath(); ctx.arc(3.6, wig, 1.2, 0, TAU); ctx.fill();
   } else if (t === 'beetle') {
     if (o.dir < 0) ctx.scale(-1, 1);
     ctx.strokeStyle = '#1a1a14'; ctx.lineWidth = 0.6; const lg = Math.sin(W.t * 20) * (o.walk ? 1 : 0);
@@ -2837,7 +2841,7 @@ function drawBird(ctx, p, o = {}) {
   ctx.save(); const base = ctx.globalAlpha; BA = base;
   ctx.translate(p.cx, p.cy);
   if (o.mirror) ctx.scale(1, -1);
-  ctx.scale(p.F * p.squash * B_SCALE, B_SCALE);
+  ctx.scale(p.F * p.squash * BS, BS);
   const wet = p.wet || 0, fl = p.fluff, br = p.breath;
   const cb = Math.cos(p.ba), sb = Math.sin(p.ba);
   const R = (x, y) => [x * cb - y * sb, x * sb + y * cb];
@@ -2875,12 +2879,15 @@ function drawBird(ctx, p, o = {}) {
   const hlP = R(15, -3), hl = ctx.createRadialGradient(hlP[0], hlP[1], 1, hlP[0], hlP[1], 13); hl.addColorStop(0, `rgba(235,244,255,${0.09 * p.rim + 0.02})`); hl.addColorStop(1, 'rgba(235,244,255,0)'); ctx.fillStyle = hl; ctx.fillRect(-40, -40, 80, 80);
   // feather scallops
   ctx.lineWidth = 0.7;
-  for (const [x, y, s, r] of SCALLOPS) { const q = R(x * k, y * k); const dark = y < 2; ctx.strokeStyle = dark ? 'rgba(10,20,60,0.12)' : 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.arc(q[0], q[1], s * (1 + fl * 0.4), p.ba + 0.4 + PI * 0.05, p.ba + PI - 0.4); ctx.stroke(); }
-  // fine barbs: short strokes flowing back along the body
-  ctx.lineWidth = 0.32; ctx.lineCap = 'round';
-  for (const [x, y, l, ang, r] of FSTROKES) { const q = R(x * k, y * k); const a = p.ba + PI + ang; const lo = y > 3;
-    ctx.strokeStyle = lo ? `rgba(70,90,150,${0.12 + r * 0.08})` : `rgba(175,205,255,${0.1 + r * 0.1})`;
-    ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] + Math.cos(a) * l, q[1] + Math.sin(a) * l); ctx.stroke(); }
+  // (batched into a few paths: hundreds of separate strokes per bird were the costliest part of drawing it)
+  for (const dark of [true, false]) { ctx.strokeStyle = dark ? 'rgba(10,20,60,0.12)' : 'rgba(255,255,255,0.08)'; ctx.beginPath();
+    for (const [x, y, s] of SCALLOPS) { if ((y < 2) !== dark) continue; const q = R(x * k, y * k), rr = s * (1 + fl * 0.4), a0 = p.ba + 0.4 + PI * 0.05; ctx.moveTo(q[0] + Math.cos(a0) * rr, q[1] + Math.sin(a0) * rr); ctx.arc(q[0], q[1], rr, a0, p.ba + PI - 0.4); }
+    ctx.stroke(); }
+  // fine barbs: short strokes flowing back along the body (too fine to see when zoomed well out)
+  if (View.z * BS > 0.8) { ctx.lineWidth = 0.32; ctx.lineCap = 'round';
+    for (const lo of [true, false]) { ctx.strokeStyle = lo ? 'rgba(70,90,150,0.16)' : 'rgba(175,205,255,0.15)'; ctx.beginPath();
+      for (const [x, y, l, ang] of FSTROKES) { if ((y > 3) !== lo) continue; const q = R(x * k, y * k), a = p.ba + PI + ang; ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] + Math.cos(a) * l, q[1] + Math.sin(a) * l); }
+      ctx.stroke(); } }
   // rim light
   ctx.strokeStyle = `rgba(200,225,255,${0.3 * p.rim})`; ctx.lineWidth = 3; ctx.translate(-1.2, 1.4); ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.stroke();
   ctx.restore();
@@ -3010,7 +3017,7 @@ function drawBirdShadow(ctx, x, y, h, size = 1) {
 
 // ===== 10_birdmotor.js =====
 // ---------- bird body & motor control ----------
-const BS = B_SCALE;
+let BS = B_SCALE; // the size of the bird being updated or drawn (each bird sets its own: see withBird)
 const HIP_B = [[-1, 9], [3, 9]];
 class Bird {
   constructor(sig) {
@@ -3083,7 +3090,7 @@ class Bird {
     this.computeFeet(dt, T);
     this.updateHeld();
     this.buildPose(T);
-    if (this.mode === 'fly' && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
+    if (this.mode === 'fly' && !this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
     this.wet = Math.max(0, this.wet - dt * (0.012 + (W.sunUp ? 0.01 : 0)) * (this.inWater ? 0 : 1));
   }
   baseTargets() {
@@ -3756,7 +3763,7 @@ class Mind {
     this.decideT = rnd(0.7, 1.6);
     const cands = [];
     const fm = this.failMemo || (this.failMemo = {});
-    for (const B of BEHAVIORS) { let r; try { r = B.score(this); } catch (err) { console.error(B.name, err); r = null; } if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
+    for (const B of BEHAVIORS) { if (this.allows && !this.allows(B.name)) continue; let r; try { r = B.score(this); } catch (err) { console.error(B.name, err); r = null; } if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
     cands.sort((p, q) => q.s - p.s);
     this.cands = cands;
     const best = cands[0];
@@ -4172,7 +4179,9 @@ BEH({ name: 'sleep', pri: 2, lock: 20, score: m => {
   if (W.dayT > 0.45 && W.dayT < 0.55) m.sleepJ = undefined; const j = m.sleepJ ?? (m.sleepJ = rnd(-0.18, 0.18)); // some nights it turns in earlier or later
   const n = W.night, dusk = W.dayT > 0.78 || W.dayT < 0.22; const s = (dusk ? 0.6 : 0) + n * 1.2 + (dusk || n > 0.1 ? j : 0) + (1 - m.d.energy) * 0.6 - m.e.fear * 1.5; return s > 0.3 ? { s } : null;
 }, run: function* (m) {
-  const b = m.b; const p = m.pickSpot('roost', p => -Math.abs(p.x - 700) * 0.5 - Math.abs(p.surf.top(p.x) - 620) * 0.3 + rnd(0, 40)); yield* m.goTo(p.x, p.surf);
+  const b = m.b; const onNest = m.role === 'mate' && FAM.nest && (FAM.nest.eggs > 0 || FAM.nest.chicks.some(c => c.g < 0.6)); // she sleeps on the eggs
+  if (onNest) { const s = nestSitter(); if (s && s.b !== b && s.m) { s.m.relieve = true; yield* m.goTo(NEST.x + 44, NEST.surf, { exact: true }); yield* m.waitFor(() => !nestSitter(), 8); } yield* m.goTo(NEST.x, NEST.surf, { exact: true }); }
+  else { const p = m.pickSpot('roost', p => -Math.abs(p.x - 700) * 0.5 - Math.abs(p.surf.top(p.x) - 620) * 0.3 + rnd(0, 40) + famRoostBias(m, p)); yield* m.goTo(p.x, p.surf); }
   yield* m.wait(rnd(1, 2)); yield* m.preenBout(1); yield* m.doG(G.hunch(rnd(2, 4)));
   while (W.night > 0.2 || m.d.energy < 0.85) {
     b.sleeping = 1;
@@ -4589,7 +4598,7 @@ const Hand = {
   letGo(throwIt) {
     const o = this.holding; if (!o) return; this.letGoT = W.t; this.holding = null; o.held = null; o.rest = false; o.droppedBy = 'hand'; o.dropT = W.t; o.dropY = o.y;
     o.vx = throwIt ? clamp(this.vx, -900, 900) : this.vx * 0.3; o.vy = throwIt ? clamp(this.vy, -900, 900) : this.vy * 0.3;
-    if (throwIt) { Snd.swish(this.x, this.y, 1); mind && mind.onThrow(o); }
+    if (throwIt) { Snd.swish(this.x, this.y, 1); for (const m of flockMinds()) m.onThrow(o); }
   },
   snap() { this.snapT = 0; },
   // tap on the hand itself
@@ -4602,7 +4611,7 @@ const Hand = {
     }
     const [px, py] = this.pinchPoint();
     // tin
-    if (Math.abs(px - Tin.x) < 26 && py > Tin.y - 50 && py < Tin.y + 6) { Tin.open(this); World_onSound && World_onSound('tin', Tin.x, Tin.y, 0.8, null); const t = spawn('treat', px, py); this.grabObj(t); mind && mind.cue('tin'); return; }
+    if (Math.abs(px - Tin.x) < 26 && py > Tin.y - 50 && py < Tin.y + 6) { Tin.open(this); World_onSound && World_onSound('tin', Tin.x, Tin.y, 0.8, null); const t = spawn('treat', px, py); this.grabObj(t); for (const m of flockMinds()) m.cue('tin'); return; }
     // jar: tip it out
     if (Math.abs(px - Jar.x) < 32 && py > Jar.rim - 20 && py < Jar.base) { if (W.t - (this.letGoT || -9) > 1.5) Jar.reset(); return; } // a quick second tap after dropping something in isn't a request to tip it out
     // objects
@@ -4616,7 +4625,7 @@ const Hand = {
   update(dt) {
     const v = View;
     this.idleT = W.t - this.lastInput;
-    const birdOn = bird && bird.surf === this._surf && bird.grounded;
+    const birdOn = FLOCK.some(f => f.b.surf === this._surf && f.b.grounded);
     if (this.present && !this.drag && !this.reach && this.idleT > (this.holding ? 30 : 11) && !birdOn) this.present = false;
     let tx = this.tx, ty = this.ty;
     if (this.reach) {
@@ -4695,22 +4704,25 @@ const Hand = {
     this.indexTop = [this.toWorldL([L.index[0][0] + 3, L.index[0][1] - iw[0] / 2]), this.toWorldL([L.index[3][0] - 2, L.index[3][1] - iw[2] / 2])];
   },
   contacts(dt) {
-    const b = bird; if (!b) return;
-    // touching the bird?
-    const tip = [this.x, this.y]; const parts = [['head', b.hx, b.hy, 11], ['body', b.cx, b.cy, 20]];
-    let hit = null;
-    for (const [n, x, y, r] of parts) { const d = dist(tip[0], tip[1], x, y); if (d < r + 4) { hit = { n, x, y, d }; break; } }
-    if (hit && !(b.surf === this._surf)) {
+    const tip = [this.x, this.y];
+    // touching a bird? (whichever is under the fingertip)
+    for (const f of FLOCK) {
+      const b = f.b, m = f.m; if (!m) continue; const sc = (b.bs || B_SCALE) / B_SCALE;
+      const parts = [['head', b.hx, b.hy, 11 * sc], ['body', b.cx, b.cy, 20 * sc]];
+      let hit = null;
+      for (const [n, x, y, r] of parts) { const d = dist(tip[0], tip[1], x, y); if (d < r + 4) { hit = { n, x, y, d }; break; } }
+      if (!hit || b.surf === this._surf) continue;
       const rel = this.speed;
-      if (rel > 380 && this.touchCD <= 0) { this.touchCD = 0.6; mind.onPoke(hit.n, rel); }
-      else if (rel > 6) { this.petting = 0.4; mind.onStroke(this.whichPart(hit), this.vx, this.vy, dt); }
-      else mind.onRest(hit.n, dt);
+      if (rel > 380 && this.touchCD <= 0) { this.touchCD = 0.6; m.onPoke(hit.n, rel); }
+      else if (rel > 6) { this.petting = 0.4; m.onStroke(withBird(b, () => this.whichPart(hit, b)), this.vx, this.vy, dt); }
+      else m.onRest(hit.n, dt);
+      break;
     }
     // pushing objects
     for (const o of OBJS) { if (o.held || o.bush || o.cached || o.def.flies) continue; const d = dist(tip[0], tip[1], o.x, o.y); if (d < o.r + 5 && this.speed > 20) { o.vx += this.vx * 0.15; o.vy += Math.min(0, this.vy * 0.1) - 10; o.rest = false; o.droppedBy = 'hand'; o.moved = W.t; } }
   },
-  whichPart(hit) {
-    const b = bird; if (hit.n === 'head') return dist(this.x, this.y, b.hx, b.hy) < 7 ? 'head' : 'neck';
+  whichPart(hit, b = bird) {
+    if (hit.n === 'head') return dist(this.x, this.y, b.hx, b.hy) < 7 ? 'head' : 'neck';
     const [lx, ly] = rot(...b.W2L(this.x, this.y), -b.sp.ba.y);
     if (lx < -18) return 'tail'; if (ly < -6) return lx > 6 ? 'neck' : 'back'; if (ly > 6) return 'breast'; return lx > 4 ? 'breast' : 'wing';
   },
@@ -4783,12 +4795,12 @@ class HandSurface { // the extended index finger as a perch
     const [p, q] = h.indexTop; const a = p[0] < q[0] ? p : q, b = p[0] < q[0] ? q : p;
     this.a = a; this.b = b; this.x0 = a[0] + 3; this.x1 = b[0] - 3; this.y = (a[1] + b[1]) / 2;
     this.active = h.present && h.perchK > 0.6 && !h.holding && Math.abs(b[1] - a[1]) < 14 && (b[0] - a[0]) > 18;
-    if (bird && bird.surf === this && !this.active && h.perchK < 0.3) bird.fallOff();
+    if (!this.active && h.perchK < 0.3) for (const f of FLOCK) if (f.b.surf === this) f.b.fallOff();
   }
   top(x) { if (x < this.x0 - 2 || x > this.x1 + 2) return null; const t = clamp((x - this.a[0]) / ((this.b[0] - this.a[0]) || 1)); return lerp(this.a[1], this.b[1], t); }
   slope() { return (this.b[1] - this.a[1]) / ((this.b[0] - this.a[0]) || 1); }
   thick() { return 4; }
-  onLand(b) { mind && mind.onPerchHand(); }
+  onLand(b) { const f = memberOf(b); if (f && f.m) f.m.onPerchHand(); }
 }
 Object.defineProperty(Hand, 'surf', { get() { return this._surf && this._surf.active ? this._surf : null; }, set(v) { this._surf = v; } });
 
@@ -6078,6 +6090,490 @@ BEH({ name: 'stealFromSquirrel', lock: 3, score: m => {
   if (b.held === o) { m.sqRel().stole++; m.e.joy = clamp(m.e.joy + 0.3); m.sqRel().val = clamp(m.sqRel().val - 0.05, -1, 1); if (chance(0.5)) m.say('rattle', { val: 0.6, aro: 0.7 }); yield* m.eatHeld(); }
 } });
 
+// ===== 15e_family.js =====
+// ---------- the family: a mate, courtship, a nest, eggs, chicks, and the one young bird that stays ----------
+// Every bird is a full Bird + Mind, the same body and the same mind as the first, with its own memory and personality.
+// FLOCK holds them all. What the pair shares lives in FAM: how strong their bond is, and the nest with its eggs and
+// chicks. Courtship (displays, preening each other, feeding each other) strengthens the bond; a strong bond starts a nest;
+// the pair build it from sticks, she lays, they take turns sitting and then feeding the chicks. When the brood fledges,
+// the first young bird of all stays with its parents and grows up; every other fledgling flies off for good.
+
+// ---- looks: each bird is drawn with its own size and colours ----
+const BC0 = Object.assign({}, BC);
+const BIRD_PAL = {
+  // the mate: a little softer and less saturated, with a paler breast
+  mate: { back: '#2b4994', body: '#3462c4', breast: '#6489d2', belly: '#a9badb', crown: '#4b7ce8', cheek: '#3460be', covert: '#4f8ef2', covLit: '#7cb0fd', sec: '#3a6bce', prim: '#2c4588', tail: '#3363c6' },
+  // a fledgling: dull grey-blue, the blue comes in as it grows
+  juv: { back: '#45577f', body: '#5b6f9c', breast: '#8a97b3', belly: '#bfc6d5', vent: '#d0d6e0', crown: '#5f78ae', cheek: '#576c9a', throat: '#ced5e2', covert: '#6984c0', covLit: '#8ca4d4', bar: '#3a4562', sec: '#5a72a6', prim: '#47587f', tail: '#5770a2' },
+};
+function mixPal(a, t) { const o = {}; for (const k in a) { const x = hexToRgb(a[k]), y = hexToRgb(BC0[k]); o[k] = toHex(mixRgb(x, y, t)); } return o; }
+// run fn with the drawing and motor constants set for this bird
+function withBird(b, fn) {
+  const bs = BS; BS = b.bs || B_SCALE; if (b.pal) Object.assign(BC, b.pal);
+  try { return fn(); } finally { BS = bs; if (b.pal) Object.assign(BC, BC0); }
+}
+
+// ---- the flock ----
+const FLOCK = []; // { b, m, role: 'main' | 'mate' | 'juv' | 'leaver' }
+function flockAdd(role, b, m) { const f = { b, m, role }; FLOCK.push(f); b.role = role; if (m) { m.role = role; m.fm = f; b.mindHook = dt => m.petBody(dt); } return f; }
+const memberOf = b => FLOCK.find(f => f.b === b);
+const flockMinds = () => FLOCK.filter(f => f.m).map(f => f.m);
+const roleOf = r => FLOCK.find(f => f.role === r);
+Mind.prototype.partner = function () { return this.role === 'main' ? roleOf('mate') : this.role === 'mate' ? roleOf('main') : null; };
+Mind.prototype.isParent = function () { return this.role === 'main' || this.role === 'mate'; };
+const kinHead = b => ({ get x() { return b.hx; }, get y() { return b.hy; } });
+// the bird a young one should stay close to: whichever parent is nearer
+function nearestParent(b) { let best = null, bd = 1e9; for (const f of FLOCK) if (f.role === 'main' || f.role === 'mate') { const d = dist(f.b.cx, f.b.cy, b.cx, b.cy); if (d < bd) { bd = d; best = f; } } return best; }
+
+// ---- the nest ----
+const NEST = { surfId: 'branch3', x: 905, y: 0, surf: null };
+function nestInit() { NEST.surf = SURFMAP[NEST.surfId]; NEST.y = NEST.surf.top(NEST.x); }
+const FAM = { bond: 0.12, nest: null, juvStayed: false, cool: 0, broods: 0, chickVoice: null, t: 0 };
+const INC_T = 220; // seconds of sitting to hatch
+const nestActive = () => FAM.nest && FAM.nest.stage !== 'empty';
+const nestHasYoung = () => FAM.nest && (FAM.nest.eggs > 0 || FAM.nest.chicks.length > 0);
+function nestSitter() { for (const f of FLOCK) if ((f.role === 'main' || f.role === 'mate') && f.b.grounded && f.b.surf === NEST.surf && Math.abs(f.b.x - NEST.x) < 7) return f; return null; }
+function newNest(old) { return { stage: 'build', sticks: old ? Math.min(old.sticks, 8) : 0, need: old ? Math.min(old.sticks, 8) + 5 : 16, eggs: 0, toLay: rndi(2, 4), inc: 0, chicks: [], lastEgg: -99 }; }
+
+function famUpdate(dt) {
+  FAM.t += dt; FAM.cool = Math.max(0, FAM.cool - dt);
+  const A = roleOf('main'), B = roleOf('mate');
+  if (A && B) { // simply spending calm time near each other draws them together
+    const d = dist(A.b.cx, A.b.cy, B.b.cx, B.b.cy);
+    if (d < 280 && W.night < 0.5 && A.m.e.fear < 0.3 && B.m.e.fear < 0.3) FAM.bond = clamp(FAM.bond + dt * 0.00035);
+  }
+  { const J = roleOf('juv'); if (J) juvGrow(J, dt); } // the young one grows up
+  let N = FAM.nest;
+  if ((!N || N.stage === 'empty') && FAM.bond > 0.7 && FAM.cool <= 0 && W.night < 0.3 && A && B) { FAM.nest = N = newNest(N); if (DEBUG) A.m.note('they start a nest'); }
+  if (!N) return;
+  const sit = nestSitter();
+  if (N.stage === 'build' && N.sticks >= N.need) N.stage = 'lay';
+  if (N.stage === 'lay' && N.eggs >= N.toLay) N.stage = 'incubate';
+  if (N.stage === 'incubate' && N.eggs > 0) { // proper sitting starts once the clutch is complete, so they hatch together
+    N.inc = Math.max(0, N.inc + (sit ? dt : -dt * 0.12)); // eggs left alone cool a little
+    if (N.stage === 'incubate' && N.inc >= INC_T) { // hatching
+      N.chicks = []; for (let i = 0; i < N.eggs; i++) N.chicks.push({ g: 0, h: 0.4, beg: 0, ph: rnd(TAU), peepT: rnd(1, 3) });
+      N.eggs = 0; N.stage = 'rear'; Snd.click(NEST.x, NEST.y - 6, 3200, 3, 0.01, 0.05, 0.2);
+      for (const f of FLOCK) if (f.m && f.m.isParent()) { f.m.e.joy = clamp(f.m.e.joy + 0.4); f.m.lockGaze({ x: NEST.x, y: NEST.y - 6 }, 2, 2); }
+    }
+  }
+  if (N.stage === 'rear') {
+    let parentNear = false; for (const f of FLOCK) if (f.m && f.m.isParent() && dist(f.b.cx, f.b.cy, NEST.x, NEST.y) < 70) parentNear = true;
+    let grown = 0;
+    for (const c of N.chicks) {
+      c.h = clamp(c.h + dt / 75 * (sit ? 0.6 : 1) * (W.night > 0.5 ? 0.3 : 1));
+      if (c.h < 0.92) c.g = Math.min(1, c.g + dt / 340 * (1 - c.h * 0.8));
+      c.beg = damp(c.beg, parentNear && !sit ? 1 : c.h > 0.65 && W.night < 0.5 ? 0.35 : 0, 4, dt);
+      c.peepT -= dt; if (c.peepT < 0) { c.peepT = rnd(0.5, 2.5) / (0.3 + c.beg + c.h * 0.5); if ((c.beg > 0.3 || c.h > 0.7) && W.night < 0.6) chickPeep(c); }
+      if (c.g >= 1) grown++;
+    }
+    if (grown === N.chicks.length && N.chicks.length && W.night < 0.3) fledge();
+  }
+  // twigs come down from the tree now and then while there is building to do
+  if (N.stage === 'build' && chance(dt * 0.06) && OBJS.filter(o => o.type === 'stick' && !o.held && !o.removed).length < 3) spawn('stick', rnd(450, 1150), rnd(420, 560), { noBranch: true });
+}
+function chickPeep(c) {
+  if (!FAM.chickVoice) FAM.chickVoice = new Voice({ p: 1.55, r: 0.35, f: 1.25 });
+  FAM.chickVoice.say('beg', NEST.x, NEST.y - 8, { val: 0.2, aro: 0.6 + c.beg * 0.3 }, { n: rndi(1, 3), vol: 0.35 + c.beg * 0.25 });
+}
+// the brood leaves: the very first young bird ever stays; every other one flies off and is gone
+function fledge() {
+  const N = FAM.nest; const kids = N.chicks; N.chicks = []; N.stage = 'empty'; FAM.cool = 700; FAM.broods++;
+  kids.forEach((c, i) => {
+    const x = NEST.x + (i - (kids.length - 1) / 2) * 12;
+    if (!FAM.juvStayed && i === 0) { FAM.juvStayed = true; makeJuvenile(x, 0, null); }
+    else makeLeaver(x, 2.5 + i * rnd(2, 4));
+  });
+  for (const f of FLOCK) if (f.m && f.m.isParent()) { f.m.e.content = clamp(f.m.e.content + 0.3); f.m.say('contact', { val: 0.6, aro: 0.5 }, { n: 2 }); }
+}
+function newBirdMem(base) { const m = defaultMemory(); if (base) { m.trust = clamp(base.trust * 0.5, -0.3, 0.4); m.fam = base.fam * 0.5; } return m; }
+function makeJuvenile(x, age, saved) {
+  const mem = saved && saved.mem ? sanitize(defaultMemory(), saved.mem) : newBirdMem(MEM);
+  if (!saved) { mem.voice.p *= 1.12; mem.pers.bold *= 0.8; }
+  const b = new Bird(mem.voice); b.juv = { age: saved ? clamp(+saved.age || 0, 0, 1) : age };
+  const m = new Mind(b, mem); m.d.hunger = 0.5;
+  const s = saved && saved.pos && (saved.pos.s === 'ground' ? GROUND : SURFMAP[saved.pos.s]);
+  if (s && Number.isFinite(saved.pos.x) && standable(saved.pos.x, s)) b.place(saved.pos.x, s); else b.place(clamp(x, NEST.surf.x0 + 8, NEST.surf.x1 - 8), NEST.surf);
+  if (saved && saved.drives) Object.assign(m.d, finiteDrives(saved.drives));
+  const f = flockAdd('juv', b, m); juvGrow(f, 0, true); hookVoice(f); return f;
+}
+function juvGrow(f, dt, force) {
+  const j = f.b.juv; j.age = Math.min(1, j.age + dt / 2600); // about two days to grow up
+  const k = ease(j.age); f.b.bs = B_SCALE * lerp(0.74, 1, k);
+  if (j.age < 0.7 && f.m) f.m.d.hunger = clamp(f.m.d.hunger + dt / 500 * (1 - j.age)); // growing: always hungry
+  const step = Math.round(k * 25); if (force || step !== j.palStep) { j.palStep = step; f.b.pal = step >= 25 ? null : mixPal(BIRD_PAL.juv, step / 25); }
+}
+function makeLeaver(x, delay) {
+  const b = new Bird({ p: rnd(1.05, 1.2), r: rnd(0.3, 0.7), f: rnd(0.95, 1.1) }); b.bs = B_SCALE * 0.76; b.pal = BIRD_PAL.juv; b.noRescue = true;
+  b.place(clamp(x, NEST.surf.x0 + 8, NEST.surf.x1 - 8), NEST.surf); b.F = chance(0.5) ? 1 : -1;
+  const f = flockAdd('leaver', b, null); f.t = -delay; f.side = chance(0.5) ? -1 : 1; hookVoice(f); return f;
+}
+function leaverUpdate(f, dt) {
+  const b = f.b; f.t += dt;
+  b.gaze.x = b.hx + b.F * 80 + Math.sin(f.t * 1.7) * 60; b.gaze.y = b.hy + Math.sin(f.t * 1.1) * 40;
+  if (f.t > 0 && !f.gone) { f.gone = true; b.voice.say('contact', b.hx, b.hy, { val: 0.3, aro: 0.6 }, { n: 1 }); b.action = new Fly(b, f.side < 0 ? -260 : W.w + 260, null, { ty: rnd(330, 520), speed: rnd(240, 300), hoverT: 0.1 }); }
+  return b.cx < -120 || b.cx > W.w + 120; // off into the wider world: gone
+}
+
+// ---- birds perceive each other ----
+Mind.prototype.perceiveKin = function (dt) {
+  const b = this.b; let near = null, nd = 1e9;
+  for (const f of FLOCK) { if (f.b === b) continue; const d = dist(f.b.cx, f.b.cy, b.cx, b.cy); if (d < nd) { nd = d; near = f; } }
+  this.kin = near; this.kinD = nd;
+  if (!near || this.task && this.task.name === 'sleep') return;
+  // a passing glance at the others now and then, more for a moving or displaying bird, most of all for its mate
+  const k = near === this.partner() ? 1.4 : near.role === 'juv' ? 1.2 : 0.8, mv = clamp(Math.hypot(near.b.vx || 0, near.b.vy || 0) / 300);
+  if (nd < 450 && chance(dt * (0.12 + mv * 0.5) * k)) this.lockGaze(kinHead(near.b), rnd(0.8, 1.8), 1);
+};
+// calls from the others: alarms are taken seriously, contact calls get answered
+Mind.prototype.hearKin = function (type, x, y, from) {
+  if (from === this.b) return; const d = dist(x, y, this.b.cx, this.b.cy); if (d > 900) return;
+  const asleep = this.task && this.task.name === 'sleep' && this.b.sleeping > 0.5;
+  if (type === 'alarm' || type === 'squawk') {
+    if (asleep && d > 260) return; if (asleep) this.wake(0.6);
+    this.e.fear = clamp(this.e.fear + (type === 'alarm' ? 0.3 : 0.15) * (1 - this.P.bold * 0.5)); this.lockGaze({ x, y }, 1.2, 2);
+    if (type === 'alarm' && this.e.fear > 0.5 && d < 320 && !(this.task && this.task.pri >= 8)) this.flee(x, y, 0.55);
+  } else if ((type === 'contact' || type === 'greet') && !asleep && !this.b.voice.busy && chance(0.35)) {
+    this.later(rnd(0.5, 1.4), () => this.say('contact', { val: 0.3, aro: 0.4 }, { n: rndi(1, 2) }));
+  } else if (type === 'beg' && this.isParent() && from.role === 'juv') this.onBegged(memberOf(from));
+  else if (!asleep && d < 500 && chance(0.4)) this.lockGaze({ x, y }, 0.8, 1);
+};
+function hookVoice(f) { // everyone hears everyone; the squirrel hears them all too
+  const b = f.b, say = b.voice.say.bind(b.voice);
+  b.voice.say = (type, x, y, emo, o) => {
+    for (const g of FLOCK) if (g.m && g.b !== b) g.m.hearKin(type, x, y, b);
+    if (sqMind) { const pb = bird, pm = mind; if (f.m) { bird = b; mind = f.m; } try { sqMind.hearBird(type, x, y); } finally { bird = pb; mind = pm; } }
+    return say(type, x, y, emo, o);
+  };
+}
+// a little room: two birds never land on exactly the same spot
+Mind.prototype.freeSpot = function (x, surf) {
+  for (let k = 0; k < 4; k++) { let clash = null; for (const f of FLOCK) { if (f.b === this.b) continue; const ob = f.b, ox = ob.grounded && ob.surf === surf ? ob.x : ob.action instanceof Fly && ob.action.surf === surf ? ob.action.tx : null; if (ox !== null && Math.abs(ox - x) < 34) clash = ox; }
+    if (clash === null) return x; const nx = clash + (x >= clash ? 1 : -1) * 40; if (standable(nx, surf)) x = nx; else { const ox = clash - (x >= clash ? 1 : -1) * 40; if (standable(ox, surf)) x = ox; else return x; } }
+  return x;
+};
+{ const goTo0 = Mind.prototype.goTo; Mind.prototype.goTo = function* (x, surf, o = {}) { if (surf && !o.exact && FLOCK.length > 1) x = this.freeSpot(x, surf); yield* goTo0.call(this, x, surf, o); }; }
+{ const upd0 = Mind.prototype.update; Mind.prototype.update = function (dt) { if (FLOCK.length > 1) this.perceiveKin(dt); upd0.call(this, dt); }; }
+// what a young bird doesn't do yet
+const JUV_BANS = new Set(['gift', 'jar', 'tin', 'cache', 'retrieve', 'raidSquirrel', 'stealFromSquirrel', 'mobSquirrel', 'teaseSquirrel', 'court', 'allopreen', 'feedMate', 'buildNest', 'layEgg', 'incubate', 'feedChicks', 'guardNest', 'feedYoung']);
+Mind.prototype.allows = function (name) {
+  if (this.role === 'juv') return !(JUV_BANS.has(name) && this.b.juv.age < 1) && !['court', 'allopreen', 'feedMate', 'buildNest', 'layEgg', 'incubate', 'feedChicks', 'feedYoung'].includes(name);
+  if (!this.isParent()) return true;
+  return !['begParent', 'followParent'].includes(name);
+};
+
+// ---- helpers for the pair ----
+// a perch beside another bird, facing it
+Mind.prototype.besideSpot = function (ob, gap = 40) {
+  if (!ob.grounded || !ob.surf || ob.surf.kind === 'hand') return null; const s = ob.surf, side = sign(this.b.x - ob.x) || -ob.F;
+  for (const sd of [side, -side]) for (const g of [gap, gap * 1.3]) { const x = ob.x + sd * g; if (standable(x, s)) return { x, surf: s }; }
+  return null;
+};
+Mind.prototype.toKin = function* (f, gap) { // go and land beside another bird
+  for (let i = 0; i < 3; i++) {
+    const p = this.besideSpot(f.b, gap); if (!p) { yield* this.wait(0.5); continue; }
+    yield* this.goTo(p.x, p.surf, { exact: true }); if (this.b.grounded && this.b.surf === f.b.surf && Math.abs(this.b.x - f.b.x) < gap * 1.6) { yield* this.face(f.b.x); return true; }
+  }
+  return false;
+};
+const busyWith = (m, names) => m.task && names.includes(m.task.name);
+const calm = m => m.e.fear < 0.3 && W.night < 0.5;
+// find a small bite to carry: something edible lying about, else dig a grub from the soil
+Mind.prototype.getMorsel = function* () {
+  const b = this.b; let best = null, bd = 650;
+  for (const o of OBJS) { if (!hasFood(o) || o.bush || o.def.alive || o.r > 5 || o.type === 'walnut') continue; const d = dist(o.x, o.y, b.x, b.y); if (d < bd && (!Hand.present || dist(o.x, o.y, Hand.x, Hand.y) > this.tolerance())) { bd = d; best = o; } }
+  if (best) { yield* this.orient(best); if (yield* this.fetch(best)) return b.held; }
+  // dig one up
+  const x = clamp(rnd(980, 1650), 0, W.w); if (!standable(x, GROUND) || isWater(x)) return null;
+  yield* this.goTo(x, GROUND);
+  for (let i = 0; i < rndi(2, 4); i++) { const px = b.x + b.F * rnd(12, 18); yield* this.peck(px, groundAt(px), 'soil', 0.6); }
+  if (!b.grounded) return null;
+  const [bx, by] = b.beakPoint(0.9); const g = spawn('grub', bx, by); b.grab(g); yield* this.doG(G.headshake ? G.headshake() : G.flick());
+  return b.held;
+};
+// hand a morsel over, beak to beak
+Mind.prototype.giveTo = function* (f) {
+  const b = this.b, o = b.held; if (!o || !f.m) return false;
+  if (!(yield* this.toKin(f, 36))) return false;
+  if (b.held !== o) return false;
+  if (!f.m.task || f.m.task.name !== 'accept') f.m.onOffered(this);
+  for (let i = 0; i < 12 && b.held === o; i++) { b.reach = f.b.beakPoint(0.95); yield* this.wait(0.12); }
+  b.reach = null; if (b.held !== o) return false;
+  if (!f.b.grounded || dist(f.b.cx, f.b.cy, b.cx, b.cy) > 90) return false;
+  b.drop(); f.b.grab(o); o.fromKin = true; Snd.peck(o.x, o.y, 'soft', 0.2);
+  f.m.startTask('eat', (function* (m) { yield* m.wait(0.2); yield* m.eatHeld(); })(f.m), 3);
+  return true;
+};
+Mind.prototype.onOffered = function (giver) { // the other bird is offering food: beg for it
+  if (this.task && this.task.pri >= 8) return; this.lockGaze(kinHead(giver.b), 2, 2);
+  if (!this.task || this.task.pri < 3) this.startTask('accept', (function* (m) { // stay put, face it and beg until it arrives
+    const end = m.t + 9; while (m.t < end && !m.b.held && giver.m && giver.m.task && ['feedYoung', 'feedMate'].includes(giver.m.task.name)) { yield* m.face(giver.b.x); m.say('beg', { val: 0.5, aro: 0.6 }, { n: rndi(2, 4) }); yield* m.doG(G.beg()); yield* m.wait(0.3); }
+  })(this), 3); if (this.task && this.task.name === 'accept') { this.task.lock = this.t + 9; this.task.score = 1; }
+};
+Mind.prototype.onCourted = function (by) { // a display aimed at it
+  if (this.task && this.task.pri >= 3 || this.b.sleeping > 0.5) return 0; this.lockGaze(kinHead(by.b), 2.5, 2);
+  const keen = FAM.bond * 0.5 + this.d.social * 0.3 + this.e.content * 0.2;
+  if (chance(0.35 + keen * 0.5)) { this.later(rnd(0.4, 1), () => { if (this.task && this.task.pri >= 3) return; this.b.gesture('bob', 0.45, G.bob().fn); this.say(chance(0.5) ? 'coo' : 'bell', { val: 0.7, aro: 0.4 }, { vol: 0.7 }); this.b.sp.crest.kick(8); }); return 1; }
+  return 0;
+};
+Mind.prototype.onBegged = function (j) { // the young one is begging
+  if (!j || !this.isParent() || this.task && this.task.pri >= 3 || this.e.fear > 0.4 || W.night > 0.5) return;
+  if (this.d.hunger > 0.85 || busyWith(this, ['incubate', 'feedChicks', 'layEgg', 'feedYoung', 'sleep'])) return;
+  if (this.t - (this.fedYoungT || -99) < 25 && chance(0.6)) return;
+  if (this.startTask('feedYoung', FAMB.feedYoung(this, j), 3)) { this.task.lock = this.t + 25; this.task.score = 0.6; } // a whole trip: find a morsel, bring it
+};
+
+// ---- the family's behaviours ----
+const FAMB = {};
+FAMB.feedYoung = function* (m, j) {
+  m.fedYoungT = m.t; const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(); if (!o) return;
+  if (!FLOCK.includes(j)) return; if (j.m) j.m.onOffered(m); if (!(yield* m.giveTo(j)) && m.b.held === o) yield* m.eatHeld();
+};
+BEH({ name: 'court', lock: 5, score: m => {
+  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond >= 1 || m.kin !== p && dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy) > 700) return null;
+  if (!p.b.grounded || nestActive() && chance(0.7)) return null; if (m.t - (m.courtT || -99) < 40) return null;
+  return { s: (0.1 + (1 - FAM.bond) * 0.2 + m.d.social * 0.15 + m.e.content * 0.05) * (FAM.nest && FAM.nest.stage !== 'empty' ? 0.4 : 1) };
+}, run: function* (m) {
+  const p = m.partner(), b = m.b; m.courtT = m.t;
+  if (!(yield* m.toKin(p, 52))) return;
+  m.lockGaze(kinHead(p.b), 6, 2);
+  let answered = 0;
+  for (let i = 0; i < rndi(2, 4); i++) {
+    b.sp.crest.kick(10); yield* m.doG(G.bob()); if (chance(0.6)) yield* m.doG(G.wingflick());
+    m.say(pick(['bell', 'coo', 'purr']), { val: 0.8, aro: 0.5 }, { vol: 0.75 }); answered += p.m.onCourted(m.fm);
+    yield* m.doG(G.tailflick()); yield* m.wait(rnd(0.4, 1));
+  }
+  FAM.bond = clamp(FAM.bond + 0.035 + answered * 0.025); m.d.social = clamp(m.d.social - 0.2); m.e.joy = clamp(m.e.joy + 0.2);
+  if (DEBUG) m.note('courted its mate, bond ' + FAM.bond.toFixed(2));
+} });
+BEH({ name: 'allopreen', lock: 6, score: m => {
+  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.3 || !p.b.grounded || p.b.surf === GROUND || p.b.surf.kind === 'hand') return null;
+  if (busyWith(p.m, ['incubate', 'layEgg', 'flee', 'sleep']) || m.t - (m.preenKinT || -99) < 60) return null;
+  return { s: (0.08 + m.d.social * 0.3 + FAM.bond * 0.1) * (dist(p.b.x, p.b.y, m.b.x, m.b.y) < 400 ? 1 : 0.5) };
+}, run: function* (m) {
+  const p = m.partner(), b = m.b; m.preenKinT = m.t;
+  if (!(yield* m.toKin(p, 34))) return;
+  yield* m.wait(rnd(0.6, 1.5));
+  for (let i = 0; i < rndi(3, 6); i++) {
+    if (!p.b.grounded || dist(p.b.cx, p.b.cy, b.cx, b.cy) > 80) break;
+    const tgt = chance(0.6) ? [p.b.hx - p.b.F * 2, p.b.hy - 3] : p.b.bodyToW(rnd(-6, 8), -10);
+    for (let k = 0; k < 6; k++) { b.reach = tgt; yield* m.wait(0.1); } b.reach = null;
+    p.m.petK = Math.min(1, (p.m.petK || 0) + 0.35); p.m.lastStroke = p.m.t; p.m.e.content = clamp(p.m.e.content + 0.08); // the other leans in, eyes half closed
+    if (chance(0.3)) m.say('purr', { val: 0.7, aro: 0.2 }, { vol: 0.5 });
+    yield* m.wait(rnd(0.3, 0.8));
+  }
+  FAM.bond = clamp(FAM.bond + 0.03); m.d.social = clamp(m.d.social - 0.3); p.m.d.social = clamp(p.m.d.social - 0.2); m.e.content = clamp(m.e.content + 0.1);
+  yield* m.wait(rnd(1, 3));
+} });
+BEH({ name: 'feedMate', lock: 6, score: m => {
+  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.2 || m.d.hunger > 0.7 || m.t - (m.feedMateT || -99) < 70) return null;
+  const sitting = busyWith(p.m, ['incubate', 'layEgg']); // a bird sitting on eggs gets fed by its partner
+  if (!p.b.grounded) return null;
+  return { s: (sitting ? 0.35 : 0.1 + FAM.bond * 0.1) * (1 - m.d.hunger * 0.5) };
+}, run: function* (m) {
+  const p = m.partner(); m.feedMateT = m.t;
+  const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(); if (!o) return;
+  if (yield* m.giveTo(p)) { FAM.bond = clamp(FAM.bond + 0.05); m.e.joy = clamp(m.e.joy + 0.15); }
+  else if (m.b.held === o) yield* m.eatHeld();
+} });
+BEH({ name: 'buildNest', lock: 4, score: m => {
+  const N = FAM.nest; if (!m.isParent() || !N || N.stage !== 'build' || !calm(m)) return null;
+  return { s: 0.32 + (1 - m.d.hunger) * 0.15 };
+}, run: function* (m) {
+  const b = m.b, N = FAM.nest;
+  // a stick from the ground, else snap a twig from the tree
+  let st = null, bd = 1500;
+  for (const o of OBJS) { if (o.type !== 'stick' || o.held || o.cached || o.inJar || o.removed || o.inWater) continue; const d = dist(o.x, o.y, b.x, b.y); if (d < bd && (!Hand.present || dist(o.x, o.y, Hand.x, Hand.y) > m.tolerance())) { bd = d; st = o; } }
+  if (st) { yield* m.orient(st); if (!(yield* m.fetch(st))) return; }
+  else {
+    const p = m.pickSpot('perch', p => -Math.abs(p.x - NEST.x) * 0.3 + rnd(0, 200)); yield* m.goTo(p.x, p.surf); if (!b.grounded) return;
+    for (let i = 0; i < 3; i++) { const px = b.x + b.F * 14; yield* m.peck(px, b.surf.top(px) ?? b.y, 'wood', 0.6); }
+    jostleCrown(b.x, b.y, 0.8); Snd.knock && Snd.knock(b.x, b.y, 0.3); const [bx, by] = b.beakPoint(0.7); b.grab(spawn('stick', bx, by));
+  }
+  if (!b.held || b.held.type !== 'stick') return;
+  yield* m.goTo(NEST.x + (sign(b.x - NEST.x) || 1) * 30, NEST.surf, { exact: true });
+  if (!b.grounded || b.surf !== NEST.surf || !b.held) return;
+  yield* m.face(NEST.x);
+  const s = b.held; for (let i = 0; i < rndi(3, 5); i++) { b.reach = [NEST.x + rnd(-14, 14), NEST.y - rnd(4, 14)]; yield* m.wait(rnd(0.2, 0.35)); b.reach = null; Snd.rustle(NEST.x, NEST.y, 0.25); yield* m.wait(0.1); }
+  if (b.held === s) { b.held = null; s.held = null; removeObj(s); N.sticks++; jostleCrown(NEST.x, NEST.y, 0.6); }
+  m.e.content = clamp(m.e.content + 0.04);
+  if (chance(0.5)) { yield* m.doG(G.bob()); m.say('tuk', { val: 0.4, aro: 0.3 }, { vol: 0.5 }); }
+} });
+BEH({ name: 'layEgg', pri: 2, lock: 15, score: m => {
+  const N = FAM.nest; if (m.role !== 'mate' || !N || N.stage !== 'lay' || N.eggs >= N.toLay || FAM.t - N.lastEgg < 35 || m.e.fear > 0.4) return null;
+  return { s: 0.6 };
+}, run: function* (m) { yield* FAMB.sit(m, rnd(9, 14), true); } });
+BEH({ name: 'incubate', pri: 2, lock: 12, score: m => {
+  const N = FAM.nest; if (!m.isParent() || !N || m.e.fear > 0.45) return null;
+  const brooding = N.stage === 'rear' && N.chicks.some(c => c.g < 0.35);
+  if (!(N.eggs > 0 && (N.stage === 'lay' || N.stage === 'incubate') || brooding)) return null;
+  const sit = nestSitter(); if (sit && sit.b === m.b) return { s: 0.5 };
+  const p = m.partner(); const theirTurn = sit && sit.m && sit.m.task && sit.m.task.name === 'incubate' && sit.m.t - sit.m.task.t0 > 70; // relief after a long sit
+  if (sit && !theirTurn) return null;
+  return { s: (sit ? 0.32 : 0.55) * (1 - m.d.hunger * 0.6) * (W.night > 0.5 && m.role !== 'mate' && p ? 0.3 : 1) };
+}, run: function* (m) { yield* FAMB.sit(m, W.night > 0.5 ? rnd(60, 120) : rnd(45, 95), false); } });
+// settle on the nest for a while (laying, sitting the eggs, or brooding small chicks); hand over when relieved
+FAMB.sit = function* (m, dur, laying) {
+  const b = m.b, N = FAM.nest; if (!N) return;
+  const sit = nestSitter(); if (sit && sit.b !== b) { // wait beside the nest for the sitter to make room
+    yield* m.goTo(NEST.x + (sign(b.x - NEST.x) || 1) * 44, NEST.surf, { exact: true }); if (sit.m) sit.m.relieve = true; m.say('contact', { val: 0.5, aro: 0.3 }, { n: 1, vol: 0.5 });
+    yield* m.waitFor(() => !nestSitter() || nestSitter().b === b, 8); if (nestSitter() && nestSitter().b !== b) return;
+  }
+  yield* m.goTo(NEST.x, NEST.surf, { exact: true, hop: true });
+  if (!b.grounded || b.surf !== NEST.surf || Math.abs(b.x - NEST.x) > 6) { if (b.grounded && b.surf === NEST.surf) yield* m.goTo(NEST.x, NEST.surf, { exact: true, hop: true }); if (Math.abs(b.x - NEST.x) > 6) return; }
+  m.relieve = false; b.onNest = true;
+  const end = m.t + dur; let eggT = m.t + rnd(6, 9);
+  try {
+    while (m.t < end && !m.relieve && FAM.nest === N) {
+      const g = b.gesture('brood', 2, (b, u, T) => { T.crouch = 1; T.tuck = 1; T.fluff = Math.max(T.fluff, 0.5); T.tailA = 0.35; T.foldN = 1; T.foldF = 1; });
+      while (!g.done) { if (m.relieve || m.e.fear > 0.6) { b.clearGestures(); break; } yield; }
+      if (m.e.fear > 0.6) break;
+      if (laying && N.stage === 'lay' && m.t > eggT && N.eggs < N.toLay) { N.eggs++; N.lastEgg = FAM.t; laying = false; Snd.click(NEST.x, NEST.y - 4, 1800, 2, 0.01, 0.04, 0.15); m.e.content = clamp(m.e.content + 0.2); if (DEBUG) m.note('laid an egg (' + N.eggs + ')'); }
+      if (chance(0.15)) { b.reach = [b.x + b.F * 14, NEST.y - 14]; yield* m.wait(0.4); b.reach = null; } // turns the eggs
+      else if (chance(0.25)) m.lockGaze({ x: b.x + rnd(-300, 300), y: b.y + rnd(-100, 200) }, 1.5, 1);
+      if (m.d.hunger > 0.85 && !laying) break;
+      if (W.night > 0.5 && m.role === 'mate' && FAM.nest.eggs + FAM.nest.chicks.length > 0) { b.sleeping = 1; } else b.sleeping = 0;
+    }
+  } finally { b.onNest = false; b.sleeping = 0; }
+  if (m.relieve) { m.relieve = false; yield* m.goTo(NEST.x + (sign(b.x - NEST.x) || 1) * 46, NEST.surf, { exact: true }); }
+};
+BEH({ name: 'feedChicks', lock: 6, score: m => {
+  const N = FAM.nest; if (!m.isParent() || !N || N.stage !== 'rear' || W.night > 0.5 || m.e.fear > 0.4) return null;
+  const need = Math.max(...N.chicks.map(c => c.h)); if (need < 0.25) return null;
+  if (nestSitter() && nestSitter().b === m.b && chance(0.5)) return null;
+  return { s: 0.25 + need * 0.5 - m.d.hunger * 0.15 };
+}, run: function* (m) {
+  const b = m.b, N = FAM.nest; const o = yield* m.getMorsel(); if (!o || FAM.nest !== N || N.stage !== 'rear') { if (b.held === o && o) yield* m.eatHeld(); return; }
+  yield* m.goTo(NEST.x + (sign(b.x - NEST.x) || 1) * 30, NEST.surf, { exact: true });
+  if (!b.grounded || b.surf !== NEST.surf || b.held !== o) return;
+  yield* m.face(NEST.x);
+  const c = N.chicks.reduce((a, q) => q.h > a.h ? q : a, N.chicks[0]); if (!c) return;
+  const i = N.chicks.indexOf(c), cx = chickX(i, N.chicks.length);
+  for (let k = 0; k < 6; k++) { b.reach = [cx, NEST.y - 18 - c.g * 8]; yield* m.wait(0.1); }
+  if (b.held === o) { b.held = null; o.held = null; removeObj(o); c.h = Math.max(0, c.h - 0.55); Snd.gulp(cx, NEST.y - 8); }
+  b.reach = null; yield* m.wait(rnd(0.5, 1.2));
+  // a quick check on the others, then off again
+  if (chance(0.4)) { b.reach = [NEST.x, NEST.y - 16]; yield* m.wait(0.4); b.reach = null; }
+} });
+BEH({ name: 'guardNest', pri: 3, lock: 4, score: m => {
+  if (!m.isParent() || !nestHasYoung() || W.night > 0.6) return null;
+  const sq = typeof SQ !== 'undefined' && SQ && SQ.visible && dist(SQ.x, SQ.y, NEST.x, NEST.y) < 150, hd = Hand.present && dist(Hand.x, Hand.y, NEST.x, NEST.y) < 130;
+  if (!sq && !hd) return null; if (nestSitter() && nestSitter().b === m.b && !sq) return null;
+  return { s: 0.7 + m.P.bold * 0.3, arg: sq ? 'sq' : 'hand' };
+}, run: function* (m, who) {
+  const b = m.b; m.say('alarm', { val: -0.6, aro: 0.9 }, { n: 3 });
+  const tx = who === 'sq' ? SQ.x : Hand.x; const p = m.pickSpot('perch', p => -Math.abs(p.x - (NEST.x + (tx - NEST.x) * 0.5)) - Math.abs(p.surf.top(p.x) - NEST.y) * 0.5); yield* m.goTo(p.x, p.surf, { quick: true });
+  for (let i = 0; i < 4; i++) { m.lockGaze(who === 'sq' ? 'sq' : 'hand', 2, 3); yield* m.face(who === 'sq' ? SQ.x : Hand.x); yield* m.doG(G.threat(rnd(0.8, 1.3))); m.say(chance(0.5) ? 'rattle' : 'squawk', { val: -0.7, aro: 0.9 }); yield* m.wait(rnd(0.3, 0.8));
+    if (who === 'sq' && dist(SQ.x, SQ.y, NEST.x, NEST.y) > 220 || who === 'hand' && (!Hand.present || dist(Hand.x, Hand.y, NEST.x, NEST.y) > 220)) break; }
+  if (who === 'hand') m.trustDelta(-0.01, 'near the nest');
+} });
+// the young one: begs from its parents and keeps near them
+BEH({ name: 'begParent', score: m => {
+  if (m.role !== 'juv' || m.b.juv.age > 0.85 || m.d.hunger < 0.3 || W.night > 0.5 || m.e.fear > 0.4) return null; const p = nearestParent(m.b); if (!p) return null;
+  return { s: (m.d.hunger - 0.15) * (1.3 - m.b.juv.age) * 1.3, arg: p };
+}, run: function* (m, p) {
+  if (dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy) > 80) { if (!(yield* m.toKin(p, 40))) return; }
+  for (let i = 0; i < rndi(2, 4); i++) { yield* m.face(p.b.x); m.say('beg', { val: 0.3, aro: 0.7 }, { n: rndi(3, 5) }); yield* m.doG(G.beg()); if (m.b.held) break; yield* m.wait(rnd(0.3, 0.9)); }
+} });
+BEH({ name: 'followParent', score: m => {
+  if (m.role !== 'juv' || m.b.juv.age > 0.95 || m.e.fear > 0.5) return null; const p = nearestParent(m.b); if (!p) return null;
+  const d = dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy); if (d < 220 || !p.b.grounded) return null;
+  return { s: clamp((d - 200) / 600) * (1 - m.b.juv.age) * 0.6, arg: p };
+}, run: function* (m, p) { yield* m.toKin(p, 55); yield* m.wait(rnd(1, 3)); } });
+
+// sleep: a sitting bird sleeps on the nest; otherwise roost near its mate
+function famRoostBias(m, p) {
+  if (FLOCK.length < 2) return 0; let s = 0;
+  for (const f of FLOCK) { if (f.b === m.b || f.role === 'leaver') continue; const ob = f.b, ox = ob.grounded ? ob.x : ob.cx; s -= Math.abs(Math.abs(p.x - ox) - 45) * 0.4 * (f === m.partner() || f.role === 'juv' ? 1 : 0.3); }
+  return s;
+}
+
+// ---- drawing the nest ----
+const NEST_STICKS = (() => { const r = mulberry32(42), L = []; for (let i = 0; i < 16; i++) L.push({ y: r(), a: (r() - 0.5) * 0.5, l: 0.55 + r() * 0.5, o: r() - 0.5, c: ['#5c4127', '#6e5032', '#4a331e', '#7d5d3a', '#3f2b18'][i % 5], w: 1.4 + r() * 1.2 }); return L; })();
+const chickX = (i, n) => NEST.x + (i - (n - 1) / 2) * 11;
+const sitsIn = b => FAM.nest && FAM.nest.sticks >= FAM.nest.need * 0.6 && b.grounded && b.surf === NEST.surf && Math.abs(b.x - NEST.x) < 7;
+function nestFrac() { const N = FAM.nest; return N ? clamp(N.sticks / N.need) : 0; }
+function drawNestBack(ctx) {
+  const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
+  const x = NEST.x, y = NEST.y, f = nestFrac(), h = 6 + 14 * f, w = 15 + 13 * f;
+  ctx.save();
+  // the hollow inside the cup
+  if (f > 0.6) { ctx.fillStyle = '#24180d'; ctx.beginPath(); ctx.ellipse(x, y - h + 1, w - 4, 4.5, 0, 0, TAU); ctx.fill(); }
+  // eggs and chicks sit inside, behind the front of the cup
+  const sit = nestSitter();
+  if (N.eggs > 0 && !sit) for (let i = 0; i < N.eggs; i++) { const ex = chickX(i, N.eggs); ctx.fillStyle = '#b9d8d0'; ctx.beginPath(); ctx.ellipse(ex, y - h + 1, 4.2, 5.4, 0.2 * (i - 1), 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(60,70,60,0.5)'; ctx.fillRect(ex - 1.6, y - h - 1, 1.1, 1.1); ctx.fillRect(ex + 1, y - h + 1.8, 1, 1); ctx.fillRect(ex - 0.4, y - h + 3, 0.9, 0.9); }
+  for (let i = 0; i < N.chicks.length; i++) drawChick(ctx, N.chicks[i], chickX(i, N.chicks.length), y - h + 2, !!sit);
+  ctx.restore();
+}
+function drawChick(ctx, c, x, y, covered) {
+  const g = c.g, r = 3.8 + g * 4.2, up = (covered ? 0 : c.beg * (7 + g * 7)) + Math.sin(W.t * 9 + c.ph) * c.beg * 1.2, hy = y - r * 0.5 - up;
+  if (covered && g < 0.5) return;
+  ctx.save();
+  // neck and head: pink skin at first, grey down, then blue pin feathers
+  const skin = g < 0.25 ? '#d9a48e' : g < 0.6 ? '#8f96a6' : '#5f73a3';
+  ctx.strokeStyle = skin; ctx.lineWidth = r * 0.9; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y + 2); ctx.lineTo(x + Math.sin(c.ph) * 1.5, hy); ctx.stroke();
+  ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(x + Math.sin(c.ph) * 1.5, hy, r, 0, TAU); ctx.fill();
+  if (g > 0.2) { ctx.fillStyle = 'rgba(200,205,215,0.5)'; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(x + Math.sin(c.ph) * 1.5 + Math.cos(k * 1.7) * r * 0.7, hy - Math.abs(Math.sin(k * 1.3)) * r * 0.8, 0.7, 0, TAU); ctx.fill(); } }
+  // the gape: a bright yellow-orange mouth, wide open when begging
+  const open = c.beg > 0.25 ? 0.4 + 0.6 * Math.abs(Math.sin(W.t * 11 + c.ph)) * c.beg : 0.05;
+  const mx = x + Math.sin(c.ph) * 1.5, my = hy - r * 0.2;
+  ctx.fillStyle = '#ffcf3a'; ctx.beginPath(); ctx.moveTo(mx - r * 0.7, my); ctx.lineTo(mx, my - r * (0.6 + open * 1.2)); ctx.lineTo(mx + r * 0.7, my); ctx.closePath(); ctx.fill();
+  if (open > 0.3) { ctx.fillStyle = '#f07a2a'; ctx.beginPath(); ctx.moveTo(mx - r * 0.4, my - 0.3); ctx.lineTo(mx, my - r * (0.5 + open)); ctx.lineTo(mx + r * 0.4, my - 0.3); ctx.closePath(); ctx.fill(); }
+  if (g > 0.3) { ctx.fillStyle = '#101010'; ctx.beginPath(); ctx.arc(mx + r * 0.55, hy - r * 0.15, 0.6 + g * 0.3, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+function drawNestFront(ctx) {
+  const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
+  const x = NEST.x, y = NEST.y, f = nestFrac(), h = 6 + 14 * f, w = 15 + 13 * f, n = Math.min(NEST_STICKS.length, Math.ceil(N.sticks * NEST_STICKS.length / N.need));
+  ctx.save();
+  // the bowl: woven twigs, denser and taller as it grows
+  if (f > 0.25) { const g = ctx.createLinearGradient(0, y - h, 0, y + 2); g.addColorStop(0, '#6a4b2c'); g.addColorStop(1, '#3b2814'); ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(x - w, y - h + 1); ctx.quadraticCurveTo(x - w + 1, y + 1, x, y + 2); ctx.quadraticCurveTo(x + w - 1, y + 1, x + w, y - h + 1); ctx.quadraticCurveTo(x, y - h + 4, x - w, y - h + 1); ctx.fill(); }
+  ctx.lineCap = 'round';
+  for (let i = 0; i < n; i++) { const s = NEST_STICKS[i], yy = lerp(y, y - h + 1, s.y * (f > 0.4 ? 1 : 0.45)), half = w * s.l;
+    ctx.strokeStyle = s.c; ctx.lineWidth = s.w; ctx.beginPath(); ctx.moveTo(x - half + s.o * 4, yy - s.a * half); ctx.quadraticCurveTo(x + s.o * 3, yy + 1.5, x + half + s.o * 4, yy + s.a * half); ctx.stroke(); }
+  // a few loose ends
+  ctx.strokeStyle = '#4e3620'; ctx.lineWidth = 0.9; for (let i = 0; i < Math.min(5, n); i++) { const s = NEST_STICKS[i + 5] || s; const ax = x + (i - 2) * w * 0.4; ctx.beginPath(); ctx.moveTo(ax, y - h * 0.6); ctx.lineTo(ax + s.o * 10, y - h * 0.6 - 3 - s.l * 3); ctx.stroke(); }
+  ctx.restore();
+}
+
+// ---- saving and loading the family ----
+function famSave() {
+  const m2 = roleOf('mate'), j = roleOf('juv'), pos = b => b.grounded && b.surf && b.surf.kind !== 'hand' ? { x: Math.round(b.x), s: b.surf.id } : null;
+  const N = FAM.nest;
+  return { bond: FAM.bond, juvStayed: FAM.juvStayed, cool: FAM.cool, broods: FAM.broods,
+    nest: N ? { stage: N.stage, sticks: N.sticks, need: N.need, eggs: N.eggs, toLay: N.toLay, inc: N.inc, chicks: N.chicks.map(c => ({ g: c.g, h: c.h })) } : null,
+    mate: m2 ? { mem: m2.m.mem, pos: pos(m2.b), drives: m2.m.d } : null,
+    juv: j ? { mem: j.m.mem, pos: pos(j.b), drives: j.m.d, age: j.b.juv.age } : null };
+}
+function famLoad(s, fresh) {
+  nestInit();
+  if (s && typeof s === 'object') {
+    FAM.bond = clamp(Number.isFinite(s.bond) ? s.bond : 0.12); FAM.juvStayed = !!s.juvStayed; FAM.cool = Number.isFinite(s.cool) ? clamp(s.cool, 0, 2000) : 0; FAM.broods = Number.isFinite(s.broods) ? s.broods : 0;
+    const n = s.nest; if (n && typeof n === 'object' && ['build', 'lay', 'incubate', 'rear', 'empty'].includes(n.stage)) {
+      const num = (v, a, b, d) => Number.isFinite(v) ? clamp(v, a, b) : d;
+      FAM.nest = { stage: n.stage, sticks: num(n.sticks, 0, 30, 0), need: num(n.need, 1, 30, 10), eggs: num(n.eggs, 0, 5, 0), toLay: num(n.toLay, 1, 5, 3), inc: num(n.inc, 0, INC_T, 0), lastEgg: -99,
+        chicks: Array.isArray(n.chicks) ? n.chicks.slice(0, 5).filter(c => c && Number.isFinite(c.g)).map(c => ({ g: clamp(c.g), h: Number.isFinite(c.h) ? clamp(c.h) : 0.5, beg: 0, ph: rnd(TAU), peepT: rnd(1, 3) })) : [] };
+      if (FAM.nest.stage === 'rear' && !FAM.nest.chicks.length) FAM.nest.stage = 'empty';
+    }
+  }
+  // the mate
+  const ms = s && s.mate && typeof s.mate === 'object' ? s.mate : null;
+  const mem = ms && ms.mem ? sanitize(defaultMemory(), ms.mem) : (() => { const m = defaultMemory(); m.pers.favFood = pick(['berry', 'nut', 'worm']); return m; })();
+  const b = new Bird(mem.voice); b.pal = BIRD_PAL.mate; b.bs = B_SCALE * 0.96;
+  const m = new Mind(b, mem); if (ms && ms.drives) Object.assign(m.d, finiteDrives(ms.drives));
+  const sf = ms && ms.pos && (ms.pos.s === 'ground' ? GROUND : SURFMAP[ms.pos.s]);
+  if (sf && Number.isFinite(ms.pos.x) && standable(ms.pos.x, sf)) b.place(ms.pos.x, sf);
+  else if (fresh || ms) b.place(560, TREE.perches[0]); // a known mate saved mid-flight just reappears on a branch
+  else { // a newcomer: it flies in from the far side
+    b.place(1090, SURFMAP.bush || TREE.perches[1]); b.cx = W.w + 100; b.cy = 520; b.mode = 'fly'; b.surf = null; b.F = -1;
+    b.action = new Fly(b, 1000, TREE.perches[1], { air: true, speed: 240 });
+  }
+  hookVoice(flockAdd('mate', b, m));
+  // the young one that stayed
+  if (s && s.juv && typeof s.juv === 'object') makeJuvenile(NEST.x, 0, s.juv);
+}
+
 // ===== 16_main.js =====
 // ---------- main: setup, input, camera, persistence, loop ----------
 const canvas = document.getElementById('c');
@@ -6116,7 +6612,7 @@ function saveMem() {
   MEM.objects = OBJS.filter(o => !o.bush && !o.def.alive && o.type !== 'shell').map(o => ({ id: o.id, t: o.type, x: Math.round(o.x), y: Math.round(o.y), c: o.cached, ow: o.cacheOwner || undefined, col: o.col, j: o.inJar ? 1 : 0 }));
   if (bird.surf && bird.surf.kind !== 'hand') MEM.bird = { x: bird.x, s: bird.surf.id };
   if (sqMind) { MEM.sq = sqMind.mem; MEM.sq.drives = sqMind.d; MEM.sq.pos = SQ.loc.k === 's' ? { k: 's', s: SQ.loc.s.id, x: Math.round(SQ.x) } : SQ.loc.k === 't' ? { k: 't', y: Math.round(SQ.y) } : { k: 'd' }; }
-  MEM.drives = mind.d; MEM.dayT = W.dayT;
+  MEM.drives = mind.d; MEM.dayT = W.dayT; MEM.family = famSave();
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(MEM)); } catch (e) { }
 }
 function defaultObjects() {
@@ -6279,8 +6775,9 @@ function tapWorld(sx, sy) {
   if (Hand.holding) { Hand.reachTo(wx, wy, () => { if (onJar && Hand.holding) { Hand.x = Jar.x; } }); return; }
   if (best) { Hand.reachTo(best.x, best.y, () => { if (!best.held && !best.removed && dist(Hand.x, Hand.y, best.x, best.y) < 30) { Hand.grabObj(best); if (best.bush) Snd.pluck(best.x, best.y); } }); return; }
   if (onTin) { Hand.reachTo(Tin.x, Tin.y - 26, () => Hand.tapSelf()); return; }
-  if (dist(wx, wy, bird.cx, bird.cy) < 70) { // tapping the bird itself: offer the hand nearby rather than lunging at it
-    const side = sign((Hand.present ? Hand.x : wx) - bird.cx) || 1, tx = bird.cx + side * 110, ty = Math.min(bird.cy + 40, supportBelow(tx, bird.cy).y - 4);
+  const tb = FLOCK.map(f => f.b).find(b => dist(wx, wy, b.cx, b.cy) < 70);
+  if (tb) { // tapping a bird itself: offer the hand nearby rather than lunging at it
+    const side = sign((Hand.present ? Hand.x : wx) - tb.cx) || 1, tx = tb.cx + side * 110, ty = Math.min(tb.cy + 40, supportBelow(tx, tb.cy).y - 4);
     Hand.reachTo(tx, ty, null); if (Hand.reach) Hand.reach.dur = Math.max(Hand.reach.dur, 1.1); return;
   }
   Hand.reachTo(wx, wy, null);
@@ -6388,9 +6885,9 @@ function render() {
   // pond with reflections
   Water.drawBody(ctx);
   if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(ctx);
-  if (bird.cx > W.wx0 - 80 && bird.cx < W.wx1 + 80 && bird.cy > W.waterY - 260) {
-    ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = bird.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; drawBird(ctx, p, { mirror: true }); p.cy = save; ctx.restore();
-  }
+  for (const f of FLOCK) { const b = f.b; if (b.cx > W.wx0 - 80 && b.cx < W.wx1 + 80 && b.cy > W.waterY - 260) {
+    ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = b.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; withBird(b, () => drawBird(ctx, p, { mirror: true })); p.cy = save; ctx.restore();
+  } }
   if (SQ.visible && SQ.x > W.wx0 - 70 && SQ.y > W.waterY - 120 && SQ.loc.k !== 'd') { ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; ctx.translate(0, 2 * W.waterY); ctx.scale(1, -1); drawSquirrel(ctx, SQ, { mirror: true }); ctx.restore(); }
   ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
   Water.drawSurface(ctx); Water.drawFall(ctx);
@@ -6401,16 +6898,22 @@ function render() {
   M('objs');
   // cached items show as tiny mounds
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
-  for (const o of OBJS) { if (o.cached || o.inJar || o.held === bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
+  for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
   // squirrel
   if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(ctx, SQ); }
   M('squirrel');
-  // bird
-  const sup = bird.grounded ? { y: bird.y } : supportBelow(bird.cx, bird.cy); drawBirdShadow(ctx, bird.grounded ? bird.x : bird.cx, sup.y, bird.grounded ? 0 : sup.y - bird.cy - 20, 1);
-  drawBird(ctx, bird.pose);
+  // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
+  drawNestBack(ctx);
+  for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
+    const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
+    const down = sitsIn(b) ? 7 : 0; if (down) { ctx.save(); ctx.translate(0, down); } // settled down into the cup
+    withBird(b, () => drawBird(ctx, b.pose));
+    if (down) ctx.restore();
+    if (b.held) drawObj(ctx, b.held);
+    if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
+  }
+  drawNestFront(ctx);
   M('bird');
-  if (bird.held) drawObj(ctx, bird.held);
-  if (bird.inWater || (bird.grounded && bird.surf === GROUND && isWater(bird.x))) { ctx.save(); ctx.beginPath(); ctx.rect(bird.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
   drawGrass(ctx, GRASS.front, true);
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx);
@@ -6433,13 +6936,20 @@ function render() {
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
+let sqFocus = null;
 function step(dt) {
   pushers.length = 0;
   updateWorld(dt);
   Hand.update(dt);
-  mind.update(dt);
-  bird.update(dt);
-  sqMind.update(dt); SQ.update(dt);
+  for (let i = FLOCK.length - 1; i >= 0; i--) { const f = FLOCK[i];
+    if (f.role === 'leaver') { const gone = leaverUpdate(f, dt); withBird(f.b, () => f.b.update(dt)); if (gone) { if (f.b.held) f.b.drop(); FLOCK.splice(i, 1); } continue; }
+    withBird(f.b, () => { f.m.update(dt); f.b.update(dt); });
+  }
+  famUpdate(dt);
+  // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
+  { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
+    if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
+    const pb = bird, pm = mind; bird = best.b; mind = best.m; try { sqMind.update(dt); SQ.update(dt); } finally { bird = pb; mind = pm; } }
   physics(dt); bushUpdate(dt); Tin.update(dt); Jar.tipping = Math.max(0, Jar.tipping - dt);
   Water.update(dt); Parts.update(dt); Parts.ambient(dt); Ambient.update(dt); Spawner.update(dt);
   Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });
@@ -6512,6 +7022,7 @@ function debugPanel() {
     `trust ${m.trust.toFixed(2)} fam ${m.fam.toFixed(2)} expect ${mind.expect.toFixed(2)} tol ${mind.tolerance().toFixed(0)} skills nut ${m.skills.nut.toFixed(2)} jar ${m.skills.jar.toFixed(2)} tin ${m.skills.tin.toFixed(2)}\n` +
     `day ${W.dayT.toFixed(3)} rain ${W.rain.toFixed(2)} fps ${(1000 / Q.ft).toFixed(0)} dpr ${View.dpr} objs ${OBJS.length}\n` +
     (mind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + mind.notes.join('\n') +
+    `\nFAMILY bond ${FAM.bond.toFixed(2)} nest ${FAM.nest ? FAM.nest.stage + ' sticks ' + FAM.nest.sticks + '/' + FAM.nest.need + ' eggs ' + FAM.nest.eggs + ' inc ' + FAM.nest.inc.toFixed(0) + ' chicks ' + FAM.nest.chicks.map(c => c.g.toFixed(2) + '/' + c.h.toFixed(1)).join(',') : '-'} | ` + FLOCK.map(f => f.role + ':' + (f.m && f.m.task ? f.m.task.name : '-')).join(' ') +
     `\nSQUIRREL task ${sqMind.task ? sqMind.task.name : '-'} loc ${SQ.loc.k} hunger ${sqMind.d.hunger.toFixed(2)} hoard ${sqMind.d.hoard.toFixed(2)} fear ${sqMind.e.fear.toFixed(2)} anger ${sqMind.e.anger.toFixed(2)} rel ${sqMind.rel.val.toFixed(2)}/${MEM.sqRel ? MEM.sqRel.val.toFixed(2) : '-'} caches ${sqMind.mem.caches.length}\n` + (sqMind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + sqMind.notes.join('\n');
 }
 // ---------- boot ----------
@@ -6520,16 +7031,16 @@ function boot() {
   if (MEM.sessions > 1 && MEM.trust < 0) MEM.trust *= 0.7; // time apart softens a bad impression
   initDynamic(); Ambient.init(); Hand.init();
   bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
-  bird.mindHook = (dt) => mind.petBody(dt);
+  const home = flockAdd('main', bird, mind);
   // the squirrel in the walnut tree
   SQ = new Squirrel(); MEM.sq = MEM.sq && MEM.sq.v === 1 ? sanitize(sqDefaultMemory(), MEM.sq) : sqDefaultMemory(); sqMind = new SqMind(SQ, MEM.sq);
   Object.assign(sqMind.d, finiteDrives(MEM.sq.drives));
   { const p0 = MEM.sq.pos, p = p0 && typeof p0 === 'object' && (p0.k === 'd' || Number.isFinite(p0.k === 't' ? p0.y : p0.x)) ? p0 : null, sf = p && p.k === 's' ? (p.s === 'ground' ? GROUND : SQNAV.limbs.find(l => l.id === p.s) || SURFMAP[p.s]) : null;
     if (sf && sqStandable(p.x, sf)) SQ.place({ k: 's', s: sf }, p.x); else if (p && p.k === 't') SQ.place({ k: 't' }, clamp(p.y, SQNAV.top, SQNAV.base - 10)); else { SQ.place({ k: 'd' }); SQ.peekT = 1; } }
   SQ.update(1 / 60);
-  World_onSound = (kind, x, y, s, o) => { mind.hearSound(kind, x, y, s, o); sqMind.hearSound(kind, x, y, s, o); };
+  World_onSound = (kind, x, y, s, o) => { for (const m of flockMinds()) m.hearSound(kind, x, y, s, o); sqMind.hearSound(kind, x, y, s, o); };
   World_onCache = (who, o, x) => { if (who === 'bird') sqMind.sawCache('bird', o, x); else mind.sawSqCache(who, o, x); };
-  { const say = bird.voice.say.bind(bird.voice); bird.voice.say = (type, x, y, emo, o) => { sqMind.hearBird(type, x, y); return say(type, x, y, emo, o); }; }
+  hookVoice(home);
   if (MEM.objects && MEM.objects.length) restoreObjects(MEM.objects); else defaultObjects();
   for (const an of Bush.anchors) if (chance(0.6)) { const o = spawn('berry', an.x, an.y); o.bush = an; o.ripe = chance(0.8) ? 1 : rnd(0.3, 0.9); an.berry = o; }
   Object.assign(mind.d, finiteDrives(MEM.drives));
@@ -6539,7 +7050,8 @@ function boot() {
   const fresh = MEM.sessions <= 1;
   if (fresh) { bird.place(1000, TREE.perches[1]); bird.cx = -120; bird.cy = 520; bird.mode = 'fly'; bird.surf = null; bird.F = 1; bird.action = new Fly(bird, 965, TREE.perches[1], { air: true, speed: 260 }); }
   else { const s = MEM.bird && (MEM.bird.s === 'ground' ? GROUND : SURFMAP[MEM.bird.s]); if (s && Number.isFinite(MEM.bird.x) && standable(MEM.bird.x, s)) bird.place(MEM.bird.x, s); else bird.place(900, TREE.perches[1]); }
-  bird.update(1 / 60); Hand.update(1 / 60);
+  famLoad(MEM.family, fresh);
+  for (const f of FLOCK) withBird(f.b, () => f.b.update(1 / 60)); Hand.update(1 / 60);
   View.cx = (fresh ? 965 : bird.x) + 60; View.cy = Math.min(900, (fresh ? 720 : bird.y) + 140);
   resize();
   if (Cam.auto) { View.z = Cam.zT = autoZoom(); View.cx = bird.cx; View.cy = bird.cy - 20; clampCam(); } // open already framed on the bird
@@ -6577,7 +7089,7 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
 

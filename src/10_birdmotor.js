@@ -1,5 +1,5 @@
 // ---------- bird body & motor control ----------
-const BS = B_SCALE;
+let BS = B_SCALE; // the size of the bird being updated or drawn (each bird sets its own: see withBird)
 const HIP_B = [[-1, 9], [3, 9]];
 class Bird {
   constructor(sig) {
@@ -72,7 +72,7 @@ class Bird {
     this.computeFeet(dt, T);
     this.updateHeld();
     this.buildPose(T);
-    if (this.mode === 'fly' && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
+    if (this.mode === 'fly' && !this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
     this.wet = Math.max(0, this.wet - dt * (0.012 + (W.sunUp ? 0.01 : 0)) * (this.inWater ? 0 : 1));
   }
   baseTargets() {
