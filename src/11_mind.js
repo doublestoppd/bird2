@@ -230,7 +230,7 @@ class Mind {
   lockGaze(target, dur, pri = 1) { if (this.gazeLock && this.gazeLock.pri > pri && this.gazeLock.until > this.t) return; this.gazeLock = { target, until: this.t + dur, pri }; }
   resolve(tg) {
     if (!tg) return null; if (tg === 'hand') return Hand.present ? [Hand.x, Hand.y - 6] : null;
-    if (tg === 'viewer') return null; if (tg instanceof Obj) return tg.removed ? null : [tg.x, tg.y]; if (tg.x !== undefined) return [tg.x, tg.y]; return null;
+    if (tg === 'viewer') return null; if (tg === 'sq') return typeof SQ !== 'undefined' && SQ && SQ.visible ? [SQ.headW[0], SQ.headW[1]] : null; if (tg instanceof Obj) return tg.removed ? null : [tg.x, tg.y]; if (tg.x !== undefined) return [tg.x, tg.y]; return null;
   }
   attention(dt) {
     const b = this.b, a = this.att;
@@ -247,8 +247,10 @@ class Mind {
     }
     // passing dragonflies and butterflies catch its eye
     for (const c of Ambient.critters()) { const d = dist(c.x, c.y, hx, hy); if (d > 380) continue; const s = (0.18 + clamp(Math.hypot(c.vx || 0, c.vy || 0) / 300) * 0.35) * (1 - d / 420) * (0.6 + this.P.curious * 0.5); if (s > bs) { bs = s; best = { kind: 'critter', o: c }; } }
+    // the squirrel: its movement, its strangeness, what it carries
+    if (this.sq && this.sq.seen) { const sp = Math.abs(SQ.v || 0) + Math.hypot(SQ.vx || 0, SQ.vy || 0), r = this.sqRel(); const s = (0.25 + clamp(sp / 200) * 0.5 + (1 - r.fam) * 0.35 + (SQ.held ? 0.15 : 0)) * (1 - this.sq.d / 750) * (0.7 + this.P.curious * 0.4); if (s > bs) { bs = s; best = { kind: 'sq' }; } }
     // hysteresis
-    const same = best && a.kind === best.kind && (best.kind === 'hand' || a.o === best.o);
+    const same = best && a.kind === best.kind && (best.kind === 'hand' || best.kind === 'sq' || a.o === best.o);
     if (best && (same || bs > a.s * 1.3 + 0.08 || this.t - a.t > rnd(2, 5))) { if (!same) { a.t = this.t; } a.kind = best.kind; a.o = best.o || null; a.s = bs; }
     else a.s *= Math.exp(-dt * 0.4);
     // choose gaze target
@@ -257,7 +259,7 @@ class Mind {
     else this.gazeLock = null;
     if (!g && !yaw && (b.mode === 'walk' || b.mode === 'hop') && a.s < 0.5) { const ax = b.x + b.F * 80; g = [ax, (b.surf && b.surf.top(ax)) ?? groundAt(ax) - 8]; }
     if (!g && !yaw) {
-      if (a.s > 0.25) g = a.kind === 'hand' ? this.resolve('hand') : this.resolve(a.o);
+      if (a.s > 0.25) g = a.kind === 'hand' ? this.resolve('hand') : a.kind === 'sq' ? this.resolve('sq') : this.resolve(a.o);
       if (!g) {
         this.scanT -= dt;
         if (this.scanT < 0 || !this.scanPt) {
