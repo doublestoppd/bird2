@@ -326,7 +326,7 @@ function render() {
   if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(ctx, SQ); }
   M('squirrel');
   // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
-  drawNestBack(ctx);
+  drawNestBack(ctx); drawVisitors(ctx);
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
     const down = sitsIn(b) ? 7 : 0; if (down) { ctx.save(); ctx.translate(0, down); } // settled down into the cup
@@ -368,7 +368,7 @@ function step(dt) {
     if (f.role === 'leaver') { const gone = leaverUpdate(f, dt); withBird(f.b, () => f.b.update(dt)); if (gone) { if (f.b.held) f.b.drop(); FLOCK.splice(i, 1); } continue; }
     withBird(f.b, () => { f.m.update(dt); f.b.update(dt); });
   }
-  famUpdate(dt);
+  famUpdate(dt); Visits.update(dt);
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
   { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
     if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
@@ -445,6 +445,7 @@ function debugPanel() {
     `trust ${m.trust.toFixed(2)} fam ${m.fam.toFixed(2)} expect ${mind.expect.toFixed(2)} tol ${mind.tolerance().toFixed(0)} skills nut ${m.skills.nut.toFixed(2)} jar ${m.skills.jar.toFixed(2)} tin ${m.skills.tin.toFixed(2)}\n` +
     `day ${W.dayT.toFixed(3)} rain ${W.rain.toFixed(2)} fps ${(1000 / Q.ft).toFixed(0)} dpr ${View.dpr} objs ${OBJS.length}\n` +
     (mind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + mind.notes.join('\n') +
+    `\nVISITORS ${VISITORS.map(v => v.kind + ':' + v.taskName).join(' ') || '-'}` +
     `\nFAMILY bond ${FAM.bond.toFixed(2)} nest ${FAM.nest ? FAM.nest.stage + ' sticks ' + FAM.nest.sticks + '/' + FAM.nest.need + ' eggs ' + FAM.nest.eggs + ' inc ' + FAM.nest.inc.toFixed(0) + ' chicks ' + FAM.nest.chicks.map(c => c.g.toFixed(2) + '/' + c.h.toFixed(1)).join(',') : '-'} | ` + FLOCK.map(f => f.role + ':' + (f.m && f.m.task ? f.m.task.name : '-')).join(' ') +
     `\nSQUIRREL task ${sqMind.task ? sqMind.task.name : '-'} loc ${SQ.loc.k} hunger ${sqMind.d.hunger.toFixed(2)} hoard ${sqMind.d.hoard.toFixed(2)} fear ${sqMind.e.fear.toFixed(2)} anger ${sqMind.e.anger.toFixed(2)} rel ${sqMind.rel.val.toFixed(2)}/${MEM.sqRel ? MEM.sqRel.val.toFixed(2) : '-'} caches ${sqMind.mem.caches.length}\n` + (sqMind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + sqMind.notes.join('\n');
 }
@@ -461,7 +462,7 @@ function boot() {
   { const p0 = MEM.sq.pos, p = p0 && typeof p0 === 'object' && (p0.k === 'd' || Number.isFinite(p0.k === 't' ? p0.y : p0.x)) ? p0 : null, sf = p && p.k === 's' ? (p.s === 'ground' ? GROUND : SQNAV.limbs.find(l => l.id === p.s) || SURFMAP[p.s]) : null;
     if (sf && sqStandable(p.x, sf)) SQ.place({ k: 's', s: sf }, p.x); else if (p && p.k === 't') SQ.place({ k: 't' }, clamp(p.y, SQNAV.top, SQNAV.base - 10)); else { SQ.place({ k: 'd' }); SQ.peekT = 1; } }
   SQ.update(1 / 60);
-  World_onSound = (kind, x, y, s, o) => { for (const m of flockMinds()) m.hearSound(kind, x, y, s, o); sqMind.hearSound(kind, x, y, s, o); };
+  World_onSound = (kind, x, y, s, o) => { for (const m of flockMinds()) m.hearSound(kind, x, y, s, o); sqMind.hearSound(kind, x, y, s, o); Visits.hearSound(kind, x, y, s); };
   World_onCache = (who, o, x) => { if (who === 'bird') sqMind.sawCache('bird', o, x); else mind.sawSqCache(who, o, x); };
   hookVoice(home);
   if (MEM.objects && MEM.objects.length) restoreObjects(MEM.objects); else defaultObjects();
@@ -512,6 +513,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

@@ -1,0 +1,389 @@
+// ---------- visitors: small songbirds that drop in for a while and move on ----------
+// Three species, each its own shape, posture, flight and song:
+//  - the goldcap, a plump little yellow finch with a black cap and wings, a stubby pink bill and a bouncing flight. It comes
+//    in small flocks, clings to flower heads (bending them) and picks seeds, and twitters as it goes.
+//  - the emberwren, a round little red-breasted bird with a cocked tail and a thin curved bill. It hops on the ground
+//    flicking leaves aside for grubs, raids the berry bush and sings a liquid, falling warble.
+//  - the sootwing, a slim upright glossy-black flycatcher with a long forked tail and red eyes. It watches from high
+//    perches, sallies out after insects, wags its tail, and is bold enough to chase the much bigger jays.
+// They come and go by day. They are wary: of the hand, of the squirrel, of sudden noise and of the jays, who chase them
+// off food and away from the nest; small birds in turn scold a perched jay, and the sootwing harries one in the air.
+// A very still finger may get a visitor landing on it. The jays hear their songs and sometimes mimic them.
+
+const VSPEC = {
+  goldcap: { k: 1.45, weight: 0.42, flock: [2, 4], speed: 230, flight: 'bound', post: -0.35, shy: 0.65, song: 'goldcap', perches: 'low', handPerch: true,
+    col: { body: '#f1cf2b', belly: '#f7e58a', back: '#d9b51e', cap: '#161616', wing: '#1c1c1c', bar: '#f2f0e4', tail: '#1a1a1a', bill: '#e7b49c', leg: '#c9a08a', eye: '#121212' } },
+  emberwren: { k: 1.4, weight: 0.33, flock: [1, 2], speed: 200, flight: 'whirr', post: -0.15, shy: 0.5, song: 'emberwren', perches: 'brush', handPerch: true,
+    col: { head: '#d4322a', breast: '#e04a33', belly: '#ecd2bd', back: '#5c3c30', wing: '#4b3027', bar: '#2c1b14', tail: '#553529', bill: '#2a2320', leg: '#b28a6e', eye: '#140d0b', ring: '#f3e6d8' } },
+  sootwing: { k: 1.4, weight: 0.25, flock: [1, 1], speed: 300, flight: 'agile', post: -0.95, shy: 0.3, song: 'sootwing', perches: 'high', handPerch: false,
+    col: { body: '#17191f', sheen: '#3c4a78', vent: '#e8ebef', wing: '#101217', tail: '#121419', bill: '#0e0f12', leg: '#1d1f24', eye: '#c02a26' } },
+};
+const VISITORS = [];
+let VIS_ID = 1;
+
+// where each kind likes to sit
+function visitorSpots(kind) {
+  const S = SURFMAP, L = [];
+  const on = (s, x) => { if (s && x >= s.x0 + 2 && x <= s.x1 - 2 && s.top(x) !== null && standable(x, s)) L.push({ surf: s, x }); };
+  if (kind === 'high') { on(S.post, 3205); for (const x of [3310, 3420, 3530]) on(S.wall, x); on(S.stump, 990); on(S.fall, 2430); on(S.log, 2800); on(S.log, 3120);
+    for (const s of TREE.perches) { on(s, s.x0 + 14); on(s, s.x1 - 14); } on(S.bush, 1254); }
+  if (kind === 'low') { for (const f of FLOWERS) if (!isWater(f.x)) L.push({ flower: f }); on(S.bush, 1215); on(S.bush, 1290); for (let i = 0; i < 4; i++) { const x = meadowX(); on(GROUND, x); } }
+  if (kind === 'brush') { on(S.bush, 1205); on(S.bush, 1254); on(S.bush, 1300); on(S.log, 2850); on(S.log, 3050); on(S.stump, 980); for (const x of [1120, 1180, 1340, 1400, 2700, 2750]) on(GROUND, x); }
+  return L;
+}
+function flowerHead(f) { // where a flower's head is now (it bends under a bird's weight)
+  const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0);
+  return [f.x + Math.sin(a) * f.h, by - Math.cos(a) * f.h];
+}
+
+class Visitor {
+  constructor(kind, x, y, group) {
+    this.id = VIS_ID++; this.kind = kind; this.S = VSPEC[kind]; this.C = this.S.col; this.group = group;
+    this.x = x; this.y = y; this.vx = 0; this.vy = 0; this.F = x < W.w / 2 ? 1 : -1; this.mode = 'fly'; this.perch = null; this.t = rnd(9); this.fear = 0;
+    this.flapPh = rnd(1); this.wing = 1; this.head = 0; this.peck = 0; this.tailK = 0; this.bill = 0; this.puff = 0; this.hop = 0; this.held = null;
+    this.stay = rnd(130, 300); this.leaving = false; this.task = null; this.taskName = ''; this.boundT = 0; this.lookX = 0;
+  }
+  get cx() { return this.x; } get cy() { return this.y - 7 * this.S.k; }
+  get headPt() { const k = this.S.k; return [this.x + this.F * 6 * k, this.y - 12 * k]; }
+  // ---- the body ----
+  perchPos(p) {
+    if (p.flower) return flowerHead(p.flower);
+    if (p.hand) { const s = Hand.surf; if (!s) return null; const x = lerp(s.x0, s.x1, p.u); const t = s.top(x); return t === null ? null : [x, t]; }
+    const t = p.surf.top(p.x); return t === null ? null : [p.x, t];
+  }
+  land(p) { this.mode = 'perch'; this.perch = p; this.vx = this.vy = 0; if (p.flower) p.flower.load = (p.flower.load || 0) + 0.35 * this.F; pushers.push({ x: this.x, y: this.y, r: 14, s: 0.4 }); }
+  takeoff() { if (this.perch && this.perch.flower) this.perch.flower.load = (this.perch.flower.load || 0) - 0.35 * this.F; this.mode = 'fly'; this.perch = null; this.vy = -60; }
+  update(dt) {
+    this.t += dt; this.stay -= dt; this.fear = Math.max(0, this.fear - dt * 0.07);
+    this.peck = damp(this.peck, 0, 9, dt); this.bill = damp(this.bill, 0, 10, dt); this.puff = damp(this.puff, 0, 4, dt); this.hop = Math.max(0, this.hop - dt);
+    if (this.kind === 'sootwing') this.tailK = damp(this.tailK, Math.max(0, Math.sin(this.t * 2.2)) > 0.97 ? 1 : 0, 12, dt); // the tail wag
+    else if (this.kind === 'emberwren') this.tailK = damp(this.tailK, 0.6 + 0.4 * Math.sin(this.t * 1.3), 3, dt);
+    if (this.mode === 'perch') {
+      const p = this.perchPos(this.perch); if (!p) { this.takeoff(); }
+      else { this.x = p[0]; this.y = p[1]; if (this.perch.flower) this.perch.flower.load = damp(this.perch.flower.load || 0, 0.35 * this.F, 3, dt); }
+      this.wing = damp(this.wing, 0, 12, dt);
+    }
+    if (this.task) { let r; try { r = this.task.next(); } catch (e) { console.error('visitor', e); r = { done: true }; } if (r.done) { this.task = null; this.taskName = ''; } }
+    else this.decide();
+  }
+  // steer toward a point, flapping in the species' own style; true when there
+  stepFly(tx, ty, dt, slow) {
+    const dx = tx - this.x, dy = ty - this.y, d = Math.hypot(dx, dy), sp = this.S.speed * (slow ? 0.6 : 1) * (this.fear > 0.5 ? 1.3 : 1);
+    if (d < Math.max(3, sp * dt * 1.2)) { this.x = tx; this.y = ty; return true; }
+    const arrive = clamp(d / 70, 0.25, 1); let dvx = dx / d * sp * arrive, dvy = dy / d * sp * arrive;
+    // well away from the target, cruise a little higher
+    if (d > 160 && dy > -40) dvy -= 60;
+    let k = this.S.flight === 'agile' ? 7 : 4.5;
+    if (this.S.flight === 'bound' && d > 50) { // a finch's flight: a few quick wingbeats, then a dip with wings shut
+      this.boundT += dt; const ph = this.boundT % 0.6; this.closed = ph > 0.38; if (this.closed) { dvy += 150; k = 2; }
+    } else this.closed = false;
+    this.vx = damp(this.vx, dvx, k, dt); this.vy = damp(this.vy, dvy, k, dt);
+    this.x += this.vx * dt; this.y += this.vy * dt;
+    const floor = Math.min(groundAt(this.x), isWater(this.x) ? W.waterY : 1e9) - 3; if (this.y > floor && ty < floor - 2) { this.y = floor; this.vy = Math.min(0, this.vy); }
+    if (Math.abs(this.vx) > 15) this.F = sign(this.vx);
+    this.flapPh += dt * (this.closed ? 0 : this.S.flight === 'agile' ? 15 : this.S.flight === 'whirr' ? 20 : 17); this.wing = damp(this.wing, this.closed ? 0.05 : 1, 20, dt);
+    return false;
+  }
+  // ---- small routines (generators, one step per frame) ----
+  *wait(s) { const e = this.t + s; while (this.t < e) yield; }
+  *flyTo(p, slow) {
+    if (this.mode === 'perch') this.takeoff();
+    for (let n = 0; n < 1200; n++) { const q = this.perchPos(p); if (!q) return false; if (this.stepFly(q[0], q[1], W.fdt || 1 / 60, slow)) { this.land(p); return true; } yield; }
+    return false;
+  }
+  *flyPoint(x, y) { if (this.mode === 'perch') this.takeoff(); for (let n = 0; n < 1500; n++) { if (this.stepFly(x, y, W.fdt || 1 / 60)) return true; yield; } return false; }
+  *hopTo(x) { // short hops along a surface
+    const p = this.perch; if (!p || !p.surf || p.hand) return;
+    for (let n = 0; n < 12 && Math.abs(x - p.x) > 2; n++) {
+      const nx = p.x + clamp(x - p.x, -10, 10); if (!standable(nx, p.surf)) return; this.F = sign(nx - p.x) || this.F;
+      const x0 = p.x; this.hop = 0.16; const e = this.t + 0.16; while (this.t < e) { const u = 1 - (e - this.t) / 0.16; p.x = lerp(x0, nx, u); yield; } p.x = nx; yield* this.wait(rnd(0.05, 0.25));
+    }
+  }
+  *pecks(n, tx, ty) { for (let i = 0; i < n; i++) { if (tx !== undefined) this.F = sign(tx - this.x) || this.F; this.peck = 1; yield* this.wait(rnd(0.12, 0.3)); } }
+  *look(s) { const e = this.t + s; while (this.t < e) { if (chance(0.04)) this.F = -this.F; if (chance(0.06)) this.lookX = rnd(-1, 1); yield; } }
+  *sing() { this.puff = 1; const d = visitorSong(this.S.song, Snd.ok ? Snd.t() + 0.02 : 0, this.x, this.y, 1); for (const f of FLOCK) if (f.m && dist(f.b.cx, f.b.cy, this.x, this.y) < 700) f.b.voice.hear(this.S.song, 0.5); const e = this.t + d; while (this.t < e) { this.bill = 0.6 + 0.4 * Math.sin(this.t * 40); this.puff = 1; yield; } }
+  *chip(n = 2) { for (let i = 0; i < n; i++) { visitorCall(this, 'chip'); this.bill = 1; yield* this.wait(rnd(0.15, 0.3)); } }
+  // ---- what to do next ----
+  decide() {
+    const S = this.S, sp = this.kind;
+    if (this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) return this.start('leave', this.runLeave());
+    // a visitor already in the air settles first
+    if (this.mode === 'fly') return this.start('settle', this.runSettle());
+    const r = Math.random();
+    // scold a jay (or the squirrel) sitting close by, if there are friends about
+    const jay = nearestJay(this.x, this.y), friends = VISITORS.filter(v => v !== this && dist(v.x, v.y, this.x, this.y) < 220).length;
+    if (jay && jay.d < 180 && jay.f.b.grounded && (friends || sp === 'sootwing') && chance(0.4) && this.t - (this.mobT || -99) > 25) { this.mobT = this.t; return this.start('mob', this.runMob(jay.f)); }
+    if (sp === 'sootwing' && jay && !jay.f.b.grounded && jay.d < 260 && chance(0.3)) return this.start('harry', this.runHarry(jay.f));
+    if (S.handPerch && Hand.surf && Hand.speed < 8 && Hand.stillT > 2.5 && dist(Hand.x, Hand.y, this.x, this.y) < 500 && this.fear < 0.15 && chance(0.25)) return this.start('hand', this.runHand());
+    const food = this.foodNear(); if (food && chance(0.6)) return this.start('food', this.runFood(food));
+    if (r < 0.14 && this.t - (this.drankT || -99) > 60) { this.drankT = this.t; return this.start('drink', this.runDrink()); }
+    if (sp === 'goldcap') { if (r < 0.55) return this.start('seeds', this.runSeeds()); }
+    if (sp === 'emberwren') { if (r < 0.3 && Bush.anchors.some(a => a.berry && !a.berry.removed && !a.berry.held)) return this.start('berries', this.runBerries()); if (r < 0.65) return this.start('forage', this.runGround()); }
+    if (sp === 'sootwing') { if (r < 0.6) return this.start('sally', this.runSally()); }
+    if (r < 0.8) return this.start('move', this.runMove());
+    return this.start('perch', this.runPerch());
+  }
+  start(name, gen) { this.taskName = name; this.task = gen; }
+  foodNear() { let best = null, bd = 260; for (const o of OBJS) { if (!o.def.edible || o.held || o.cached || o.inJar || o.bush || o.removed || o.r > 4.5 || o.def.alive || o.inWater) continue; const d = dist(o.x, o.y, this.x, this.y); if (d < bd && vSafe(o.x, o.y)) { bd = d; best = o; } } return best; }
+  pickSpot(near, ok) { const L = visitorSpots(this.S.perches); if (!L.length) return null; let best = null, bs = -1e9;
+    for (const p of L) { const q = this.perchPos(p); if (!q || ok && !ok(q)) continue; let s = rnd(0, 200) - Math.abs(q[0] - (near ?? this.x)) * 0.8;
+      for (const v of VISITORS) if (v !== this && v.perch && Math.abs(v.x - q[0]) < 12 && Math.abs(v.y - q[1]) < 12) s -= 400; // not on top of another
+      for (const f of FLOCK) if (dist(f.b.cx, f.b.cy, q[0], q[1]) < 90) s -= 300; if (Hand.present && dist(Hand.x, Hand.y, q[0], q[1]) < 150) s -= 400;
+      if (s > bs) { bs = s; best = p; } }
+    return best; }
+  *runSettle() { const lead = this.group && this.group.lead !== this && VISITORS.includes(this.group.lead) ? this.group.lead : null; const p = this.pickSpot(lead ? lead.x + rnd(-80, 80) : undefined); if (p) yield* this.flyTo(p); else yield* this.flyPoint(this.x, this.y - 30); }
+  *runMove() { const p = this.pickSpot(this.x + rnd(-400, 400)); if (p) yield* this.flyTo(p); yield* this.runPerch(); }
+  *runPerch() {
+    const e = this.t + rnd(4, 12);
+    while (this.t < e) { const r = Math.random();
+      if (r < 0.25) yield* this.look(rnd(0.8, 2)); else if (r < 0.4) { this.peck = -0.7; yield* this.wait(0.5); } // preen
+      else if (r < 0.55 && this.fear < 0.3 && chance(0.6)) yield* this.sing();
+      else if (r < 0.65 && this.perch && this.perch.surf && !this.perch.hand) yield* this.hopTo(this.x + rnd(-20, 20));
+      else yield* this.wait(rnd(0.4, 1.2)); }
+  }
+  *runLeave() { this.leaving = true; const side = this.group ? this.group.side : this.x < W.w / 2 ? -1 : 1; yield* this.flyPoint(side < 0 ? -140 : W.w + 140, rnd(300, 460)); this.gone = true; }
+  *runFlee(fx, fy) { // away from a threat; badly scared ones keep going and leave
+    const away = sign(this.x - fx) || (chance(0.5) ? 1 : -1); visitorCall(this, 'alarm');
+    if (this.fear > 0.75) { this.stay = 0; yield* this.flyPoint(this.x + away * 400, this.y - 120); return; }
+    const p = this.pickSpot(this.x + away * rnd(250, 500), q => sign(q[0] - fx) === away && dist(q[0], q[1], fx, fy) > 160); if (p) yield* this.flyTo(p); else yield* this.flyPoint(this.x + away * 200, this.y - 80);
+  }
+  *runFood(o) {
+    const s = o.x < 0 ? null : supportBelow(o.x, o.y - 2); if (!s) return;
+    const side = sign(this.x - o.x) || 1, x = o.x + side * 7 * this.S.k; if (!standable(x, s.s)) return;
+    yield* this.flyTo({ surf: s.s, x }); if (o.removed || o.held) return; this.F = sign(o.x - this.x) || this.F;
+    yield* this.pecks(rndi(3, 6), o.x); if (o.removed || o.held) return;
+    if (dist(o.x, o.y, this.x, this.y) < 18 * this.S.k) { removeObj(o); for (let i = 0; i < 3; i++) Parts.add({ kind: 'crumb', x: o.x, y: o.y, vx: rnd(-30, 30), vy: rnd(-50, -10), life: 1, c: '#d8c690' }); }
+    yield* this.look(rnd(1, 2));
+  }
+  *runSeeds() { // cling to flower heads and pick the seeds
+    for (let i = 0; i < rndi(2, 4); i++) {
+      const fl = FLOWERS.filter(f => !isWater(f.x) && Math.abs(f.x - this.x) < 500 && !VISITORS.some(v => v.perch && v.perch.flower === f) && vSafe(...flowerHead(f))); if (!fl.length) return;
+      const f = pick(fl); if (!(yield* this.flyTo({ flower: f }))) return;
+      for (let k = 0; k < rndi(3, 7); k++) { this.peck = 1; if (chance(0.3)) Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#e8e0b0' }); yield* this.wait(rnd(0.2, 0.45)); if (chance(0.15)) yield* this.look(0.6); }
+      if (chance(0.25)) yield* this.sing();
+    }
+  }
+  *runGround() { // hop through the grass, flick leaves aside, now and then pull up a grub
+    const x0 = clamp(this.x + rnd(-250, 250), 300, 3400); if (isWater(x0) || !standable(x0, GROUND) || !vSafe(x0, groundAt(x0))) return;
+    yield* this.flyTo({ surf: GROUND, x: x0 });
+    for (let i = 0; i < rndi(4, 9); i++) {
+      yield* this.hopTo(this.x + rnd(-30, 30)); if (!this.perch || this.perch.surf !== GROUND) return;
+      if (chance(0.5)) { this.peck = 1; Parts.add({ kind: 'leaf', x: this.x + this.F * 6, y: this.y - 1, vx: -this.F * rnd(30, 70), vy: -rnd(40, 80), a: rnd(TAU), av: rnd(-8, 8), ph: rnd(TAU), life: 6, c: pick(['#9a6a32', '#b88a3a', '#7a5a2a']) }); yield* this.wait(0.3); }
+      else yield* this.pecks(rndi(1, 3), this.x + this.F * 8);
+      if (chance(0.15)) { this.held = 'grub'; yield* this.wait(0.6); this.held = null; this.bill = 1; yield* this.wait(0.3); }
+      if (this.tailK < 0.9) this.tailK = 1;
+    }
+  }
+  *runBerries() { // flutter up to the bush and take a berry
+    const an = Bush.anchors.filter(a => a.berry && !a.berry.removed && !a.berry.held && a.berry.ripe > 0.6); if (!an.length) return;
+    const a = pick(an), o = a.berry; yield* this.flyPoint(o.x - this.F * 6, o.y + 3);
+    if (o.removed || o.held) return; this.peck = 1; yield* this.wait(0.25); Snd.pluck(o.x, o.y); removeObj(o); a.berry = null; this.held = 'berry';
+    const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p); yield* this.wait(0.5); this.held = null; this.bill = 1; yield* this.wait(0.4);
+  }
+  *runSally() { // watch from a high perch; dart out after a passing insect and back
+    if (!this.perch || this.perch.flower || this.perch.surf === GROUND) { const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p); }
+    const home = this.perch && { ...this.perch }; const e = this.t + rnd(8, 20);
+    while (this.t < e) {
+      yield* this.look(rnd(0.5, 1.5));
+      const c = Ambient.critters().find(c => dist(c.x, c.y, this.x, this.y) < 260 && c.y < groundAt(c.x) - 8);
+      if (c && chance(0.5)) { yield* this.flyPoint(c.x, c.y); this.bill = 1; Snd.click(this.x, this.y, 3000, 6, 0.01, 0.12); if (dist(c.x, c.y, this.x, this.y) < 14) { c.x = chance(0.5) ? -900 : W.w + 900; c.tx = c.x; } if (home) yield* this.flyTo(home); }
+      else if (chance(0.2)) yield* this.sing();
+    }
+  }
+  *runDrink() { // a sip at the pond's edge
+    const side = chance(0.5); let x = side ? W.wx0 + 4 : W.wx1 - 4; for (let k = 0; k < 30; k++) { const d = waterDepth(x); if (d > 0.5 && d < 3) break; x += (side ? 1 : -1) * 2; }
+    const sx = x - (side ? 1 : -1) * 6; if (!standable(sx, GROUND)) return; yield* this.flyTo({ surf: GROUND, x: sx }); this.F = side ? 1 : -1;
+    for (let i = 0; i < rndi(2, 4); i++) { this.peck = 1; yield* this.wait(0.25); Water.ripple(x, 0.15); this.peck = -0.4; yield* this.wait(0.45); }
+  }
+  *runMob(f) { // scold a jay sitting too close: chip, flick, edge nearer, back off
+    const e = this.t + rnd(4, 8); for (const v of VISITORS) if (v !== this && v.kind === this.kind && dist(v.x, v.y, this.x, this.y) < 250 && !v.task) v.start('mob', v.runMob(f));
+    while (this.t < e && FLOCK.includes(f)) { this.F = sign(f.b.cx - this.x) || this.F; yield* this.chip(rndi(2, 4)); this.wing = 0.5; if (f.m) { f.m.lockGaze(visitorHead(this), 1, 1); f.m.e.anger = clamp(f.m.e.anger + 0.03); } yield* this.wait(rnd(0.3, 0.7)); if (this.perch && this.perch.surf && chance(0.4)) yield* this.hopTo(this.x + sign(f.b.cx - this.x) * 12); }
+  }
+  *runHarry(f) { // the sootwing chases a flying jay, diving at its back
+    visitorCall(this, 'alarm'); const e = this.t + rnd(2.5, 4.5);
+    while (this.t < e && FLOCK.includes(f) && !f.b.grounded) { const [hx, hy] = [f.b.cx - f.b.F * 8, f.b.cy - 14]; this.stepFly(hx, hy, W.fdt || 1 / 60); if (this.mode === 'perch') this.takeoff();
+      if (dist(this.x, this.y, hx, hy) < 16 && chance(0.05)) { visitorCall(this, 'chip'); if (f.m) { f.m.e.surprise = 0.6; f.m.e.anger = clamp(f.m.e.anger + 0.1); f.b.sp.crest.kick(8); } } yield; }
+    const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p);
+  }
+  *runHand() { // land on a very still finger for a moment
+    const s = Hand.surf; if (!s) return; const u = rnd(0.3, 0.7); if (!(yield* this.flyTo({ hand: true, u }))) return;
+    const e = this.t + rnd(3, 8); while (this.t < e && Hand.surf && Hand.speed < 30) { if (chance(0.03)) this.F = -this.F; if (chance(0.02)) this.peck = 0.5; yield; }
+    if (Hand.speed >= 30) this.fear = clamp(this.fear + 0.4); const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p);
+  }
+  // ---- reacting to danger (every frame, interrupts whatever it is doing) ----
+  sense(dt) {
+    if (this.leaving && this.taskName === 'leave') return;
+    let threat = null, s = 0;
+    if (Hand.present) { const d = dist(Hand.x, Hand.y, this.x, this.y); if (!(this.perch && this.perch.hand) && !(this.taskName === 'hand' && Hand.speed < 30) && (d < 45 || (d < 130 && Hand.speed > 110))) { threat = [Hand.x, Hand.y, 'hand']; s = d < 45 ? 0.6 : 0.4; } }
+    for (const f of FLOCK) { const d = dist(f.b.cx, f.b.cy, this.x, this.y), chasing = f.m && f.m.task && f.m.task.name === 'chaseVisitor' && f.m.chaseV === this;
+      if (this.taskName === 'harry' || this.taskName === 'mob' && d > 35) continue;
+      const closing = ((f.b.vx || 0) * (this.x - f.b.cx) + (f.b.vy || 0) * (this.y - f.b.cy)) / Math.max(d, 1); // how fast it is coming this way
+      if (d < 26 || (chasing && d < 110) || (d < 70 && closing > 60) || (d < 110 && closing > 200)) { threat = [f.b.cx, f.b.cy, 'jay ' + Math.round(d) + ' v' + Math.round(Math.hypot(f.b.vx || 0, f.b.vy || 0))]; s = Math.max(s, chasing ? 0.45 : 0.3); } }
+    if (typeof SQ !== 'undefined' && SQ && SQ.visible) { const d = dist(SQ.x, SQ.y, this.x, this.y); if (d < 70 && (SQ.gaitK > 0.3 || d < 35)) { threat = [SQ.x, SQ.y, 'squirrel']; s = Math.max(s, 0.35); } }
+    if (threat) { this.cause = threat[2]; this.scare(threat[0], threat[1], s); return; }
+    if (this.mode === 'perch' && !['mob', 'flee', 'leave', 'hand'].includes(this.taskName) && this.fear < 0.5 && this.t - (this.mobT || -99) > 25) { const j = nearestJay(this.x, this.y);
+      if (j && j.d < 170 && j.f.b.grounded && (this.kind === 'sootwing' || VISITORS.some(v => v !== this && dist(v.x, v.y, this.x, this.y) < 220)) && chance(dt * 0.35)) { this.mobT = this.t; this.start('mob', this.runMob(j.f)); return; } }
+    if (this.kind === 'sootwing' && this.taskName !== 'harry' && this.fear < 0.4 && this.t - (this.harryT || -99) > 30) { const j = nearestJay(this.x, this.y);
+      if (j && !j.f.b.grounded && j.d < 220 && chance(dt * 1.5)) { this.harryT = this.t; this.start('harry', this.runHarry(j.f)); } }
+  }
+  scare(x, y, s) {
+    if (this.taskName === 'flee' || this.taskName === 'leave') return;
+    this.fear = clamp(this.fear + s * (0.35 + this.S.shy * 0.45)); this.start('flee', this.runFlee(x, y));
+    for (const v of VISITORS) if (v !== this && dist(v.x, v.y, this.x, this.y) < 200 && v.taskName !== 'flee' && v.taskName !== 'leave') { v.fear = clamp(v.fear + s * 0.2); v.cause = 'flockmate'; v.start('flee', v.runFlee(x, y)); } // the flock goes up together
+    for (const f of FLOCK) if (f.m && dist(f.b.cx, f.b.cy, this.x, this.y) < 500) f.m.onVisitorAlarm(this.x, this.y); // and the jays take note
+  }
+}
+const vSafe = (x, y) => !FLOCK.some(f => dist(f.b.cx, f.b.cy, x, y) < 95) && !(Hand.present && dist(Hand.x, Hand.y, x, y) < 130);
+const visitorHead = v => ({ get x() { return v.headPt[0]; }, get y() { return v.headPt[1]; } });
+function nearestJay(x, y) { let best = null, bd = 1e9; for (const f of FLOCK) { if (f.role === 'leaver') continue; const d = dist(f.b.cx, f.b.cy, x, y); if (d < bd) { bd = d; best = f; } } return best ? { f: best, d: bd } : null; }
+
+// ---- songs and calls ----
+function visitorSong(kind, t, x, y, g) { if (!Snd.ok || !t) return 1.2; return visitorSongTo(kind, t, Snd.out(x, y, 0.8, 0.3), g); }
+function visitorSongTo(kind, t, out, g) { // also used by the jays when they mimic one
+  const P = rnd(0.95, 1.05); let tt = 0;
+  const S = (d, f, o = {}) => { Snd.syl(t + tt, Object.assign({ dur: d, f, wave: 'pure', formants: [[f[0], 1, 0.3]], dry: 1, env: [0, 1, 0.8, 0.5, 0], gain: 0.22 * g }, o), out); };
+  if (kind === 'goldcap') { // a bright, twittering run of quick notes
+    const n = rndi(7, 12); for (let i = 0; i < n; i++) { const f = (3200 + 900 * Math.sin(i * 1.9)) * P, d = rnd(0.05, 0.09); S(d, [f * 0.9, f * 1.15, f], { vib: [40, 0.02], gain: 0.17 * g }); tt += d + rnd(0.02, 0.06); }
+    if (chance(0.5)) { S(0.22, [2600 * P, 3400 * P, 2900 * P], { gain: 0.15 * g }); tt += 0.24; }
+  } else if (kind === 'emberwren') { // a liquid warble that tumbles down
+    const n = rndi(6, 9); let f = 4200 * P; for (let i = 0; i < n; i++) { const d = rnd(0.07, 0.12); S(d, [f, f * 1.08, f * 0.92], { vib: [25, 0.03], wave: 'soft', gain: 0.2 * g }); tt += d + 0.02; f *= rnd(0.9, 0.96); }
+    S(0.3, [f * 1.1, f * 0.7], { vib: [18, 0.05], wave: 'soft', gain: 0.16 * g }); tt += 0.3;
+  } else if (kind === 'sootwing') { // a sharp 'tsip' and a buzzy two-note 'fee-bree'
+    S(0.04, [6200 * P, 5400 * P], { gain: 0.18 * g }); tt += 0.12;
+    S(0.22, [3300 * P, 3500 * P], { wave: 'rasp', rasp: 0.5, raspHz: 90, gain: 0.16 * g }); tt += 0.26; S(0.26, [3000 * P, 2600 * P], { wave: 'rasp', rasp: 0.6, raspHz: 110, gain: 0.16 * g }); tt += 0.28;
+  } else return 0;
+  return tt;
+}
+function visitorCall(v, type) {
+  if (!Snd.ok) return; const out = Snd.out(v.x, v.y, 0.7, 0.2), t = Snd.t() + 0.02, hi = v.kind === 'sootwing' ? 5600 : v.kind === 'goldcap' ? 4400 : 4900;
+  if (type === 'chip') Snd.syl(t, { dur: 0.04, f: [hi, hi * 0.8], wave: 'pure', formants: [[hi, 1, 0.3]], dry: 1, env: [0, 1, 0.4, 0], gain: 0.16 }, out);
+  else for (let i = 0; i < 3; i++) Snd.syl(t + i * 0.09, { dur: 0.05, f: [hi * 1.1, hi * 0.85], wave: 'pure', formants: [[hi, 1, 0.3]], dry: 1, env: [0, 1, 0.5, 0], gain: 0.2 }, out);
+  v.bill = 1;
+}
+
+// ---- comings and goings ----
+const Visits = {
+  next: rnd(35, 90), // the first visitors don't keep you waiting long
+  update(dt) {
+    const day = W.dayT > 0.27 && W.dayT < 0.7 && W.rain < 0.4;
+    this.next -= dt;
+    if (this.next < 0) {
+      this.next = rnd(90, 240);
+      if (day && VISITORS.length < 5) { // a new party arrives from one side
+        const kind = weightedPick(Object.keys(VSPEC), k => VSPEC[k].weight * (VISITORS.some(v => v.kind === k) ? 0.3 : 1));
+        const S = VSPEC[kind], n = rndi(S.flock[0], S.flock[1]), side = chance(0.5) ? -1 : 1, group = { side, lead: null };
+        for (let i = 0; i < n; i++) { const v = new Visitor(kind, side < 0 ? -60 - i * 30 : W.w + 60 + i * 30, rnd(330, 470), group); v.F = -side; if (!group.lead) group.lead = v; VISITORS.push(v); }
+        if (DEBUG && mind) mind.note(n + ' ' + kind + (n > 1 ? 's' : '') + ' arrived');
+      }
+    }
+    for (let i = VISITORS.length - 1; i >= 0; i--) { const v = VISITORS[i]; v.sense(dt); v.update(dt); if (v.gone || v.x < -400 || v.x > W.w + 400) { if (v.perch && v.perch.flower) v.perch.flower.load = 0; VISITORS.splice(i, 1); } }
+    // jays glance at a visitor that sings or flits nearby
+    for (const v of VISITORS) if ((v.mode === 'fly' || v.puff > 0.5) && chance(dt * 0.6)) { const j = nearestJay(v.x, v.y); if (j && j.d < 350 && j.f.m) j.f.m.lockGaze(visitorHead(v), rnd(0.8, 1.6), 1); }
+    // flowers spring back once no one sits on them
+    for (const f of FLOWERS) if (f.load && !VISITORS.some(v => v.perch && v.perch.flower === f)) { f.load = damp(f.load, 0, 3, dt); if (Math.abs(f.load) < 0.01) f.load = 0; }
+  },
+  hearSound(kind, x, y, s) { // a sudden noise nearby flushes them
+    if (s < 0.55 || kind === 'impact' && s < 0.85) return; for (const v of VISITORS) if (dist(v.x, v.y, x, y) < 170 && v.taskName !== 'leave') { v.cause = 'sound ' + kind; v.scare(x, y, 0.3 * s); }
+  },
+};
+
+// ---- the jays' side ----
+Mind.prototype.onVisitorAlarm = function (x, y) { // small birds' alarm calls are worth heeding
+  if (this.task && this.task.name === 'sleep') return; this.e.wary = clamp(this.e.wary + 0.08); this.lockGaze({ x, y: y - 20 }, 1, 1);
+};
+const visitorNear = (m, r) => { let best = null, bd = r; for (const v of VISITORS) { if (v.leaving || v.mode === 'fly') continue; const d = dist(v.x, v.y, m.b.cx, m.b.cy); if (d < bd) { bd = d; best = v; } } return best; };
+BEH({ name: 'chaseVisitor', lock: 3, score: m => {
+  if (!VISITORS.length || m.e.fear > 0.3 || m.role === 'juv' && m.b.juv.age < 0.6) return null;
+  let best = null, bs = 0;
+  for (const v of VISITORS) { if (v.leaving || v.mode === 'fly') continue; const d = dist(v.x, v.y, m.b.cx, m.b.cy); if (d > 420) continue;
+    const atFood = v.taskName === 'food' || v.taskName === 'berries' ? 0.3 + m.d.hunger * 0.3 : 0, atNest = nestHasYoung() && dist(v.x, v.y, NEST.x, NEST.y) < 160 && m.isParent && m.isParent() ? 0.6 : 0, mobbing = v.taskName === 'mob' ? 0.3 * m.P.bold : 0;
+    const s = (atFood + atNest + mobbing + m.P.bold * 0.12 + (d < 200 ? 0.08 : 0)) * (1 - d / 600); if (s > bs) { bs = s; best = v; } }
+  return best && bs > 0.12 ? { s: bs, arg: best } : null;
+}, run: function* (m, v) {
+  const b = m.b; m.chaseV = v; m.lockGaze(visitorHead(v), 3, 2); m.say('rattle', { val: -0.3, aro: 0.7 }, { vol: 0.6 });
+  const s = supportBelow(v.x, v.y - 2), x = clamp(v.x, s.s.x0 + 4, s.s.x1 - 4); yield* m.goTo(x, s.s, { quick: true });
+  m.chaseV = null; if (b.grounded && chance(0.5)) { b.sp.crest.kick(8); yield* m.doG(G.bob()); }
+} });
+BEH({ name: 'watchVisitor', score: m => {
+  const v = visitorNear(m, 380); if (!v || m.e.fear > 0.4 || m.t - (m.watchVT || -99) < 40) return null;
+  return { s: (0.1 + m.P.curious * 0.16) * (m.role === 'juv' ? 1.8 : 1), arg: v };
+}, run: function* (m, v) {
+  m.watchVT = m.t; yield* m.face(v.x);
+  for (let i = 0; i < rndi(3, 6) && VISITORS.includes(v); i++) { m.lockGaze(visitorHead(v), 1.5, 2); if (chance(0.3)) m.b.T.cock = rnd(-1, 1); yield* m.wait(rnd(0.8, 1.6)); }
+  if (m.role === 'juv' && VISITORS.includes(v) && v.perch && chance(0.5)) { const s = supportBelow(v.x + 40, v.y - 2); yield* m.goTo(v.x + 40, s.s); } // the young one tries to get closer
+} });
+
+// ---- drawing ----
+function drawVisitor(ctx, v, mirror) {
+  if (!onScreen(v.x, v.y, 60)) return;
+  const S = v.S, C = v.C, k = S.k, fly = v.mode === 'fly';
+  ctx.save(); ctx.translate(v.x, v.y); if (mirror) ctx.scale(1, -1); ctx.scale(v.F * k, k);
+  if (!fly && !mirror) { ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.beginPath(); ctx.ellipse(0, 0.6, 6, 1.2, 0, 0, TAU); ctx.fill(); }
+  const hopY = v.hop > 0 ? -Math.sin((1 - v.hop / 0.16) * PI) * 4 : 0;
+  ctx.translate(0, hopY);
+  const kind = v.kind;
+  // posture: the body's tilt (upright flycatcher, level finch), flattened in flight
+  const post = fly ? -0.05 + clamp(-(v.vy || 0) / 600, -0.3, 0.3) : S.post + v.peck * 0.5;
+  const hip = fly ? [0, -6] : [0, kind === 'emberwren' ? -6.5 : -5];
+  // legs
+  if (!fly) { ctx.strokeStyle = C.leg; ctx.lineWidth = 0.9; ctx.lineCap = 'round'; for (const dx of [-1.2, 1.2]) { ctx.beginPath(); ctx.moveTo(hip[0] + dx * 0.6, hip[1] + 1); ctx.lineTo(dx, 0); ctx.lineTo(dx + 2, 0.2); ctx.stroke(); } }
+  else { ctx.strokeStyle = C.leg; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(-1, hip[1] + 3); ctx.lineTo(-4, hip[1] + 4); ctx.stroke(); }
+  ctx.translate(hip[0], hip[1]); ctx.rotate(post);
+  // tail
+  ctx.save();
+  if (kind === 'goldcap') { ctx.translate(-6, 0.5); ctx.rotate(0.15 + v.tailK * 0.1); ctx.fillStyle = C.tail; ctx.beginPath(); ctx.moveTo(0, -1.3); ctx.lineTo(-8, -1.6); ctx.lineTo(-6.5, 0); ctx.lineTo(-8, 1.4); ctx.lineTo(0, 1.4); ctx.fill(); }
+  else if (kind === 'emberwren') { ctx.translate(-5.5, -1); ctx.rotate(-0.6 - v.tailK * 0.5); ctx.fillStyle = C.tail; ctx.beginPath(); ctx.moveTo(0, -1.4); ctx.lineTo(-8, -1.8); ctx.quadraticCurveTo(-9, 0, -8, 1.8); ctx.lineTo(0, 1.4); ctx.fill(); ctx.strokeStyle = C.bar; ctx.lineWidth = 0.35; for (let i = 2; i < 8; i += 1.6) { ctx.beginPath(); ctx.moveTo(-i, -1.6); ctx.lineTo(-i, 1.6); ctx.stroke(); } }
+  else { ctx.translate(-7, 0.3); ctx.rotate(0.1 + v.tailK * 0.45); ctx.fillStyle = C.tail; ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(-17, -3.2); ctx.lineTo(-12, -0.3); ctx.lineTo(-17, 2.8); ctx.lineTo(0, 1); ctx.fill(); ctx.strokeStyle = 'rgba(90,110,170,0.35)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(-1, -0.6); ctx.lineTo(-16, -2.8); ctx.stroke(); }
+  ctx.restore();
+  // far wing in flight
+  const flap = fly ? Math.sin(v.flapPh * TAU) * v.wing : 0;
+  if (fly) drawVWing(ctx, v, -1, flap);
+  // body
+  ctx.save();
+  const rx = kind === 'sootwing' ? 7.6 : kind === 'goldcap' ? 6.8 : 6.2, ry = kind === 'sootwing' ? 4 : kind === 'goldcap' ? 5.2 : 5.4, puff = 1 + v.puff * 0.08;
+  const g = ctx.createLinearGradient(0, -ry, 0, ry);
+  if (kind === 'goldcap') { g.addColorStop(0, C.back); g.addColorStop(0.5, C.body); g.addColorStop(1, C.belly); }
+  else if (kind === 'emberwren') { g.addColorStop(0, C.back); g.addColorStop(0.45, C.breast); g.addColorStop(1, C.belly); }
+  else { g.addColorStop(0, C.body); g.addColorStop(0.7, C.body); g.addColorStop(1, '#2a2e38'); }
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, rx * puff, ry * puff, 0, 0, TAU); ctx.fill();
+  if (kind === 'sootwing') { ctx.fillStyle = C.vent; ctx.beginPath(); ctx.ellipse(-4.5, 2.6, 2.4, 1.3, 0.3, 0, TAU); ctx.fill(); ctx.strokeStyle = C.sheen; ctx.globalAlpha = 0.5; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.ellipse(0.5, -1, rx * 0.7, ry * 0.55, 0, PI * 1.1, PI * 1.8); ctx.stroke(); ctx.globalAlpha = 1; }
+  if (kind === 'emberwren') { ctx.fillStyle = C.back; ctx.beginPath(); ctx.ellipse(-1.5, -2.5, rx * 0.85, ry * 0.5, -0.1, PI, TAU); ctx.fill(); }
+  // folded wing
+  if (!fly) {
+    ctx.fillStyle = C.wing; ctx.beginPath(); ctx.moveTo(3, -2.5); ctx.quadraticCurveTo(-2, -3.6, -8.5, -0.4); ctx.quadraticCurveTo(-3, 2.2, 3.5, 0.8); ctx.closePath(); ctx.fill();
+    if (kind === 'goldcap') { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.7; for (const xx of [0.5, -2.5]) { ctx.beginPath(); ctx.moveTo(xx, -2.4); ctx.lineTo(xx - 1.5, 0.8); ctx.stroke(); } ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(-4, -1.2); ctx.lineTo(-8, -0.3); ctx.stroke(); }
+    if (kind === 'emberwren') { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.35; for (let i = -6; i < 2; i += 1.4) { ctx.beginPath(); ctx.moveTo(i, -2.2); ctx.lineTo(i - 0.8, 0.8); ctx.stroke(); } }
+    if (kind === 'sootwing') { ctx.strokeStyle = 'rgba(120,140,200,0.25)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(2, -2); ctx.lineTo(-7.5, -0.4); ctx.stroke(); }
+  }
+  ctx.restore();
+  // head
+  const hx = rx * 0.82, hy = -ry * 0.7, hr = kind === 'goldcap' ? 3.9 : kind === 'emberwren' ? 3.6 : 3.3;
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(-post * 0.6 + v.peck * 0.6 + v.lookX * 0.15);
+  ctx.fillStyle = kind === 'goldcap' ? C.body : kind === 'emberwren' ? C.head : C.body; ctx.beginPath(); ctx.arc(0, 0, hr, 0, TAU); ctx.fill();
+  if (kind === 'goldcap') { ctx.fillStyle = C.cap; ctx.beginPath(); ctx.arc(0, 0, hr, PI * 1.05, PI * 1.85); ctx.quadraticCurveTo(0.5, -1.2, -hr * 0.95, -0.6); ctx.fill(); }
+  if (kind === 'sootwing') { ctx.fillStyle = C.body; ctx.beginPath(); ctx.moveTo(-1.5, -hr + 0.3); ctx.lineTo(-3.6, -hr - 1.8); ctx.lineTo(0.5, -hr + 0.6); ctx.fill(); } // a small tuft
+  // bill
+  const op = v.bill * 0.5;
+  if (kind === 'goldcap') { ctx.fillStyle = C.bill; ctx.beginPath(); ctx.moveTo(hr - 0.8, -1.6); ctx.lineTo(hr + 3, -0.2 - op); ctx.lineTo(hr - 0.8, -0.1); ctx.fill(); ctx.beginPath(); ctx.moveTo(hr - 0.8, 0.1); ctx.lineTo(hr + 2.6, 0 + op); ctx.lineTo(hr - 0.8, 1.3); ctx.fill(); }
+  else if (kind === 'emberwren') { ctx.strokeStyle = C.bill; ctx.lineWidth = 0.8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(hr - 0.6, -0.3); ctx.quadraticCurveTo(hr + 2.2, -0.6 - op, hr + 3.8, 0.5 - op); ctx.stroke(); if (op > 0.1) { ctx.beginPath(); ctx.moveTo(hr - 0.6, 0.3); ctx.quadraticCurveTo(hr + 3, 0.6 + op, hr + 4.6, 1.2 + op); ctx.stroke(); } }
+  else { ctx.fillStyle = C.bill; ctx.beginPath(); ctx.moveTo(hr - 0.8, -1); ctx.lineTo(hr + 3.4, -0.2 - op * 0.6); ctx.lineTo(hr + 3.4, 0.4 + op * 0.6); ctx.lineTo(hr - 0.8, 1); ctx.fill(); }
+  // eye
+  const ex = hr * 0.35, ey = -hr * 0.2;
+  if (kind === 'emberwren') { ctx.fillStyle = C.ring; ctx.beginPath(); ctx.arc(ex, ey, 1.25, 0, TAU); ctx.fill(); }
+  ctx.fillStyle = C.eye; ctx.beginPath(); ctx.arc(ex, ey, kind === 'sootwing' ? 0.95 : 0.85, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.arc(ex + 0.3, ey - 0.3, 0.28, 0, TAU); ctx.fill();
+  ctx.restore();
+  // something in the bill
+  if (v.held) { ctx.save(); ctx.translate(hx + hr + 2, hy + 0.5); if (v.held === 'berry') { ctx.fillStyle = '#b8202c'; ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, TAU); ctx.fill(); } else { ctx.strokeStyle = '#7da23a'; ctx.lineWidth = 1.2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-1, 0); ctx.quadraticCurveTo(1, 2, 3, 1); ctx.stroke(); } ctx.restore(); }
+  // near wing in flight
+  if (fly) drawVWing(ctx, v, 1, flap);
+  ctx.restore();
+}
+function drawVWing(ctx, v, side, flap) { // a spread wing, beating
+  const C = v.C, a = -0.2 - flap * 1.1 * (side > 0 ? 1 : 0.8), len = v.kind === 'sootwing' ? 13 : 10;
+  ctx.save(); ctx.translate(1, -1.5); ctx.rotate(a); ctx.globalAlpha *= side > 0 ? 1 : 0.75;
+  ctx.fillStyle = C.wing; ctx.beginPath(); ctx.moveTo(2.5, 0); ctx.quadraticCurveTo(-len * 0.4, -4.2, -len, -1.5); ctx.quadraticCurveTo(-len * 0.6, 1, 0, 1.6); ctx.closePath(); ctx.fill();
+  if (v.kind === 'goldcap') { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(-2, -1.5); ctx.lineTo(-6, -1.2); ctx.stroke(); }
+  ctx.restore();
+}
+function drawVisitors(ctx) { for (const v of VISITORS) drawVisitor(ctx, v, false); }
