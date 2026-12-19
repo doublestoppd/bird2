@@ -6101,12 +6101,13 @@ BEH({ name: 'stealFromSquirrel', lock: 3, score: m => {
 // ---- looks: each bird is drawn with its own size and colours ----
 const BC0 = Object.assign({}, BC);
 const BIRD_PAL = {
-  // the mate: a little softer and less saturated, with a paler breast
-  mate: { back: '#2b4994', body: '#3462c4', breast: '#6489d2', belly: '#a9badb', crown: '#4b7ce8', cheek: '#3460be', covert: '#4f8ef2', covLit: '#7cb0fd', sec: '#3a6bce', prim: '#2c4588', tail: '#3363c6' },
+  // females (think cardinals): a pale grey-buff body, the blue kept for the crest, wings and tail
+  mate: { back: '#68708a', body: '#8a90a6', breast: '#b2ada4', belly: '#d2cbbd', vent: '#ded7ca', crown: '#5a80d4', cheek: '#7f8599', throat: '#d8d2c6',
+    covert: '#4f88e8', covLit: '#7aaaf6', sec: '#3d67c2', prim: '#304b8e', tail: '#3b63bf', under: '#b0b3c0' },
   // a fledgling: dull grey-blue, the blue comes in as it grows
   juv: { back: '#45577f', body: '#5b6f9c', breast: '#8a97b3', belly: '#bfc6d5', vent: '#d0d6e0', crown: '#5f78ae', cheek: '#576c9a', throat: '#ced5e2', covert: '#6984c0', covLit: '#8ca4d4', bar: '#3a4562', sec: '#5a72a6', prim: '#47587f', tail: '#5770a2' },
 };
-function mixPal(a, t) { const o = {}; for (const k in a) { const x = hexToRgb(a[k]), y = hexToRgb(BC0[k]); o[k] = toHex(mixRgb(x, y, t)); } return o; }
+function mixPal(a, t, tgt) { const o = {}; for (const k in a) { const x = hexToRgb(a[k]), y = hexToRgb((tgt && tgt[k]) || BC0[k]); o[k] = toHex(mixRgb(x, y, t)); } return o; }
 // run fn with the drawing and motor constants set for this bird
 function withBird(b, fn) {
   const bs = BS; BS = b.bs || B_SCALE; if (b.pal) Object.assign(BC, b.pal);
@@ -6190,7 +6191,7 @@ function newBirdMem(base) { const m = defaultMemory(); if (base) { m.trust = cla
 function makeJuvenile(x, age, saved) {
   const mem = saved && saved.mem ? sanitize(defaultMemory(), saved.mem) : newBirdMem(MEM);
   if (!saved) { mem.voice.p *= 1.12; mem.pers.bold *= 0.8; }
-  const b = new Bird(mem.voice); b.juv = { age: saved ? clamp(+saved.age || 0, 0, 1) : age };
+  const b = new Bird(mem.voice); b.juv = { age: saved ? clamp(+saved.age || 0, 0, 1) : age, sex: saved && (saved.sex === 'f' || saved.sex === 'm') ? saved.sex : chance(0.5) ? 'f' : 'm' };
   const m = new Mind(b, mem); m.d.hunger = 0.5;
   const s = saved && saved.pos && (saved.pos.s === 'ground' ? GROUND : SURFMAP[saved.pos.s]);
   if (s && Number.isFinite(saved.pos.x) && standable(saved.pos.x, s)) b.place(saved.pos.x, s); else b.place(clamp(x, NEST.surf.x0 + 8, NEST.surf.x1 - 8), NEST.surf);
@@ -6201,7 +6202,7 @@ function juvGrow(f, dt, force) {
   const j = f.b.juv; j.age = Math.min(1, j.age + dt / 2600); // about two days to grow up
   const k = ease(j.age); f.b.bs = B_SCALE * lerp(0.74, 1, k);
   if (j.age < 0.7 && f.m) f.m.d.hunger = clamp(f.m.d.hunger + dt / 500 * (1 - j.age)); // growing: always hungry
-  const step = Math.round(k * 25); if (force || step !== j.palStep) { j.palStep = step; f.b.pal = step >= 25 ? null : mixPal(BIRD_PAL.juv, step / 25); }
+  const step = Math.round(k * 25); if (force || step !== j.palStep) { j.palStep = step; const fem = j.sex === 'f'; f.b.pal = step >= 25 ? (fem ? BIRD_PAL.mate : null) : mixPal(BIRD_PAL.juv, step / 25, fem ? BIRD_PAL.mate : null); }
 }
 function makeLeaver(x, delay) {
   const b = new Bird({ p: rnd(1.05, 1.2), r: rnd(0.3, 0.7), f: rnd(0.95, 1.1) }); b.bs = B_SCALE * 0.76; b.pal = BIRD_PAL.juv; b.noRescue = true;
@@ -6544,7 +6545,7 @@ function famSave() {
   return { bond: FAM.bond, juvStayed: FAM.juvStayed, cool: FAM.cool, broods: FAM.broods,
     nest: N ? { stage: N.stage, sticks: N.sticks, need: N.need, eggs: N.eggs, toLay: N.toLay, inc: N.inc, chicks: N.chicks.map(c => ({ g: c.g, h: c.h })) } : null,
     mate: m2 ? { mem: m2.m.mem, pos: pos(m2.b), drives: m2.m.d } : null,
-    juv: j ? { mem: j.m.mem, pos: pos(j.b), drives: j.m.d, age: j.b.juv.age } : null };
+    juv: j ? { mem: j.m.mem, pos: pos(j.b), drives: j.m.d, age: j.b.juv.age, sex: j.b.juv.sex } : null };
 }
 function famLoad(s, fresh) {
   nestInit();
