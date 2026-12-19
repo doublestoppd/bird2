@@ -3674,7 +3674,7 @@ class Mind {
   lockGaze(target, dur, pri = 1) { if (this.gazeLock && this.gazeLock.pri > pri && this.gazeLock.until > this.t) return; this.gazeLock = { target, until: this.t + dur, pri }; }
   resolve(tg) {
     if (!tg) return null; if (tg === 'hand') return Hand.present ? [Hand.x, Hand.y - 6] : null;
-    if (tg === 'viewer') return null; if (tg instanceof Obj) return tg.removed ? null : [tg.x, tg.y]; if (tg.x !== undefined) return [tg.x, tg.y]; return null;
+    if (tg === 'viewer') return null; if (tg === 'sq') return typeof SQ !== 'undefined' && SQ && SQ.visible ? [SQ.headW[0], SQ.headW[1]] : null; if (tg instanceof Obj) return tg.removed ? null : [tg.x, tg.y]; if (tg.x !== undefined) return [tg.x, tg.y]; return null;
   }
   attention(dt) {
     const b = this.b, a = this.att;
@@ -3691,8 +3691,10 @@ class Mind {
     }
     // passing dragonflies and butterflies catch its eye
     for (const c of Ambient.critters()) { const d = dist(c.x, c.y, hx, hy); if (d > 380) continue; const s = (0.18 + clamp(Math.hypot(c.vx || 0, c.vy || 0) / 300) * 0.35) * (1 - d / 420) * (0.6 + this.P.curious * 0.5); if (s > bs) { bs = s; best = { kind: 'critter', o: c }; } }
+    // the squirrel: its movement, its strangeness, what it carries
+    if (this.sq && this.sq.seen) { const sp = Math.abs(SQ.v || 0) + Math.hypot(SQ.vx || 0, SQ.vy || 0), r = this.sqRel(); const s = (0.25 + clamp(sp / 200) * 0.5 + (1 - r.fam) * 0.35 + (SQ.held ? 0.15 : 0)) * (1 - this.sq.d / 750) * (0.7 + this.P.curious * 0.4); if (s > bs) { bs = s; best = { kind: 'sq' }; } }
     // hysteresis
-    const same = best && a.kind === best.kind && (best.kind === 'hand' || a.o === best.o);
+    const same = best && a.kind === best.kind && (best.kind === 'hand' || best.kind === 'sq' || a.o === best.o);
     if (best && (same || bs > a.s * 1.3 + 0.08 || this.t - a.t > rnd(2, 5))) { if (!same) { a.t = this.t; } a.kind = best.kind; a.o = best.o || null; a.s = bs; }
     else a.s *= Math.exp(-dt * 0.4);
     // choose gaze target
@@ -3701,7 +3703,7 @@ class Mind {
     else this.gazeLock = null;
     if (!g && !yaw && (b.mode === 'walk' || b.mode === 'hop') && a.s < 0.5) { const ax = b.x + b.F * 80; g = [ax, (b.surf && b.surf.top(ax)) ?? groundAt(ax) - 8]; }
     if (!g && !yaw) {
-      if (a.s > 0.25) g = a.kind === 'hand' ? this.resolve('hand') : this.resolve(a.o);
+      if (a.s > 0.25) g = a.kind === 'hand' ? this.resolve('hand') : a.kind === 'sq' ? this.resolve('sq') : this.resolve(a.o);
       if (!g) {
         this.scanT -= dt;
         if (this.scanT < 0 || !this.scanPt) {
@@ -4005,7 +4007,7 @@ Mind.prototype.cacheHeld = function* () {
   }
   if (!b.held || !site) return;
   yield* this.doG(G.dig([site, groundAt(site)]));
-  const ob = b.drop(); if (!ob) return; ob.x = site; ob.y = groundAt(site) - 1; ob.vx = 0; ob.vy = 0; ob.cached = 1; ob.rest = true;
+  const ob = b.drop(); if (!ob) return; ob.x = site; ob.y = groundAt(site) - 1; ob.vx = 0; ob.vy = 0; ob.cached = 1; ob.rest = true; ob.cacheOwner = 'bird'; World_onCache && World_onCache('bird', ob, site);
   yield* this.peck(site, groundAt(site), 'soil', 0.5); yield* this.peck(site + b.F * 3, groundAt(site), 'soil', 0.4);
   for (let i = 0; i < 4; i++) Parts.add({ kind: 'leaf', x: site + rnd(-6, 6), y: groundAt(site) - 2, vx: 0, vy: 0, a: rnd(TAU), av: 0, ph: rnd(TAU), life: 30, c: pick(['#9a6a32', '#b88a3a']), landed: true });
   this.mem.caches.push({ id: ob.id, x: site, t: Date.now(), watched: Hand.present && dist(Hand.x, Hand.y, b.x, b.y) < 380, type: ob.type });
@@ -4254,6 +4256,7 @@ BEH({ name: 'retrieve', score: m => m.mem.caches.length && m.d.hunger > 0.35 && 
   // it's gone: search, then suspicion
   for (let i = 0; i < 3; i++) { const px = c.x + rnd(-14, 14); yield* m.doG(G.dig([px, groundAt(px)])); m.lockGaze({ x: c.x + rnd(-60, 60), y: groundAt(c.x) }, 0.7, 2); yield* m.wait(0.6); }
   m.e.frustr = clamp(m.e.frustr + 0.4); m.say('query', { val: -0.3, aro: 0.5 });
+  if (m.suspectSquirrel && m.suspectSquirrel(c.x)) { const r = m.sqRel(); r.raided++; r.val = clamp(r.val - 0.1, -1, 1); m.e.anger = clamp(m.e.anger + 0.45); m.sqGrudge = m.t; m.lockGaze('sq', 2, 3); m.say('rattle', { val: -0.6, aro: 0.7 }); if (DEBUG) m.note('blames the squirrel for its missing cache'); }
   if (Hand.present || c.watched) { yield* m.glanceViewer(1.2); m.lockGaze('hand', 1.5, 2); m.e.anger = clamp(m.e.anger + 0.25); m.trustDelta(-0.04, 'cache missing'); m.mem.counts.stolen++; m.say('rattle', { val: -0.5, aro: 0.6 }); }
   yield* m.doG(G.wipe());
 } });
@@ -4858,6 +4861,1156 @@ BEH({ name: 'solicit', lock: 4, score: m => {
   if ((m.petK || 0) < 0.2) { m.e.frustr = clamp(m.e.frustr + 0.1); if (chance(0.5)) yield* m.doG(G.shake()); }
 } });
 
+// ===== 15b_squirrel.js =====
+// ---------- the squirrel: body, movement, voice and drawing ----------
+// A red squirrel lives in the hollow of the walnut tree. Like the bird, its body is a posed skeleton driven by springs:
+// body pitch and spine flex, a head with tufted ears, four legs placed by its gait, and a bushy tail simulated as a
+// chain of springy links. It bounds along the ground and the branches, climbs the trunk (head first on the way down),
+// leaps, and slips in and out of its den. Its range is the tree side of the pond.
+const SQC = { back: '#8a3f1e', side: '#b8602d', lit: '#e39a5c', belly: '#f3e8d4', dark: '#55260f', tail: '#a64f1e', tailLit: '#eaa865', tuft: '#3a1a0b',
+  ear: '#c98a6a', nose: '#2b1913', eye: '#100806', ring: '#f2e4c8', claw: '#2a1e16' };
+const SQ_RANGE = [40, 1688];
+let SQ = null, sqMind = null; // the squirrel's body and mind, made at boot
+
+// ---- where it can go ----
+const SQNAV = (() => {
+  const L0 = TREE.limbs[0];
+  const T = L0.pts.map(p => [p[0], p[1]]).concat([[690, 420], [700, 356]]); // the trunk, then the leader, bottom to top
+  const trunkX = y => { for (let i = 0; i < T.length - 1; i++) { const a = T[i], b = T[i + 1]; if (y <= a[1] && y >= b[1]) return lerp(a[0], b[0], (a[1] - y) / ((a[1] - b[1]) || 1)); } return y > T[0][1] ? T[0][0] : T[T.length - 1][0]; };
+  const limbs = [];
+  TREE.limbs.forEach((l, i) => {
+    if (!l.perch) return;
+    const pts = l.pts.map((p, k) => [p[0], p[1] - l.w[k] / 2 + 1.5]);
+    const s = new Surface('sq' + i, pts, 'wood', 'branch', 4);
+    s.dir = sign(l.pts[1][0] - l.pts[0][0]); s.jx = l.pts[0][0] + s.dir * l.w[0] * 0.5; s.jy = s.top(clamp(s.jx, s.x0, s.x1)); s.tip = s.dir > 0 ? s.x1 : s.x0;
+    limbs.push(s);
+  });
+  return { T, trunkX, limbs, top: T[T.length - 1][1] + 8, base: groundAt(T[0][0]) - 2, den: { x: 653, y: 906 } };
+})();
+const SQ_PERCHES = () => ['stump', 'anvil', 'bush', 'tin'].map(k => SURFMAP[k]).filter(Boolean);
+function sqStandable(x, s) {
+  if (!s || x < s.x0 + 2 || x > s.x1 - 2) return false; if (s.top(x) === null) return false;
+  if (s === GROUND) return x > SQ_RANGE[0] && x < SQ_RANGE[1] && waterDepth(x) <= 0 && waterDepth(x + 8) <= 0 && Math.abs(x - Jar.x) > 30;
+  return true;
+}
+// a route from where the squirrel is to a destination: a list of legs for the movement actions
+// locations: { k: 's', s, x } on a surface, { k: 't', y } on the trunk, { k: 'd' } in the den
+function sqRoute(from, to) {
+  const N = SQNAV, L = [];
+  const isLimb = s => s && s.id && s.id.startsWith('sq');
+  const toTrunk = (f) => { // legs to get from f onto the trunk; returns the trunk height arrived at
+    if (f.k === 't') return f.y; if (f.k === 'd') { L.push({ a: 'unden' }); return N.den.y; }
+    if (isLimb(f.s)) { L.push({ a: 'run', s: f.s, x: f.s.jx }); L.push({ a: 'on', y: f.s.jy - 4 }); return f.s.jy - 4; }
+    if (f.s !== GROUND) { const gx = clamp(f.x + (f.x < N.T[0][0] ? 30 : -30), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'leap', s: GROUND, x: gx }); f = { k: 's', s: GROUND, x: gx }; }
+    const side = f.x < N.T[0][0] ? -1 : 1; L.push({ a: 'run', s: GROUND, x: N.T[0][0] + side * 16 }); L.push({ a: 'on', y: N.base - 10 }); return N.base - 10;
+  };
+  const fromTrunk = (t) => { // legs from the trunk to t
+    if (t.k === 't') { L.push({ a: 'climb', y: t.y }); return; }
+    if (t.k === 'd') { L.push({ a: 'climb', y: N.den.y }); L.push({ a: 'den' }); return; }
+    if (isLimb(t.s)) { L.push({ a: 'climb', y: t.s.jy - 4 }); L.push({ a: 'off', s: t.s, x: t.s.jx }); L.push({ a: 'run', s: t.s, x: t.x }); return; }
+    const side = t.x < N.T[0][0] ? -1 : 1; L.push({ a: 'climb', y: N.base - 10 }); L.push({ a: 'off', s: GROUND, x: N.T[0][0] + side * 16 });
+    if (t.s === GROUND) L.push({ a: 'run', s: GROUND, x: t.x });
+    else { const lx = clamp(t.x + (t.x < N.T[0][0] + side * 16 ? -34 : 34), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: t.s, x: t.x }); }
+  };
+  // same surface
+  if (from.k === 's' && to.k === 's' && from.s === to.s) { L.push({ a: 'run', s: to.s, x: to.x }); return L; }
+  if (from.k === 'd' && to.k === 'd') return L;
+  // ground <-> low perches: leap
+  if (from.k === 's' && to.k === 's' && !isLimb(from.s) && !isLimb(to.s)) {
+    if (from.s === GROUND) { const lx = clamp(to.x + (from.x < to.x ? -34 : 34), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L; }
+    const gx = clamp(from.x + (to.x < from.x ? -30 : 30), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'leap', s: GROUND, x: gx });
+    if (to.s === GROUND) { L.push({ a: 'run', s: GROUND, x: to.x }); return L; }
+    const lx = clamp(to.x + (gx < to.x ? -34 : 34), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L;
+  }
+  // branch to branch: a leap through the crown if one is in reach, else by way of the trunk
+  if (from.k === 's' && to.k === 's' && isLimb(from.s) && isLimb(to.s)) {
+    let best = null, bc = 1e9;
+    for (let i = 0; i <= 8; i++) { const x = lerp(from.s.x0 + 4, from.s.x1 - 4, i / 8), y = from.s.top(x);
+      for (let j = 0; j <= 8; j++) { const x2 = lerp(to.s.x0 + 4, to.s.x1 - 4, j / 8), y2 = to.s.top(x2), dx = Math.abs(x2 - x), dy = y2 - y;
+        if (dx > 125 || dx < 14 || dy < -60 || dy > 110 || Math.hypot(dx, dy) > 140) continue;
+        const c = Math.abs(x - from.x) + Math.abs(x2 - to.x) + 25; if (c < bc) { bc = c; best = [x, x2]; } } }
+    const via = Math.abs(from.x - from.s.jx) + Math.abs(from.s.jy - to.s.jy) + Math.abs(to.s.jx - to.x) + 30;
+    if (best && bc < via * 1.15) { L.push({ a: 'run', s: from.s, x: best[0] }); L.push({ a: 'leap', s: to.s, x: best[1] }); L.push({ a: 'run', s: to.s, x: to.x }); return L; }
+  }
+  toTrunk(from); fromTrunk(to); return L;
+}
+
+// ---- movement actions (each returns true when finished) ----
+class SqRun {
+  constructor(s, x, o = {}) { this.s = s; this.x = clamp(x, s.x0 + 2, s.x1 - 2); this.speed = o.speed || 150; this.gait = o.gait || (this.speed > 70 ? 'bound' : 'hop'); }
+  update(q, dt, T) {
+    if (q.loc.k !== 's' || q.loc.s !== this.s) return true;
+    const dx = this.x - q.x, d = Math.abs(dx); if (d < 0.6) { q.v = 0; return true; }
+    const dir = sign(dx); if (dir !== q.F) q.turn(dir);
+    const vmax = Math.min(this.speed, 24 + d * 3.2); q.v = damp(q.v, vmax, 6, dt);
+    const st = Math.min(d, q.v * dt); q.x += dir * st; q.y = this.s.top(q.x);
+    q.gaitK = damp(q.gaitK, this.gait === 'bound' ? 1 : 0.45, 5, dt); q.advance(st, this.gait === 'bound' ? 34 : 15);
+    if (this.s === GROUND) pushers.push({ x: q.x, y: q.y, r: 14, s: dir * 0.6 });
+    return false;
+  }
+}
+class SqClimb { // along the trunk, up or down (head first)
+  constructor(y) { this.y = clamp(y, SQNAV.top, SQNAV.base - 4); }
+  update(q, dt, T) {
+    if (q.loc.k !== 't') return true;
+    const dy = this.y - q.y, d = Math.abs(dy); if (d < 0.6) { q.v = 0; return true; }
+    q.climbDir = sign(dy); const vmax = Math.min(dy < 0 ? 120 : 95, 22 + d * 3); q.v = damp(q.v, vmax, 6, dt);
+    const st = Math.min(d, q.v * dt); q.y += q.climbDir * st; q.x = SQNAV.trunkX(q.y); q.gaitK = damp(q.gaitK, 1, 5, dt); q.advance(st, 30, true);
+    return false;
+  }
+}
+class SqLeap { // a ballistic jump to a point on a surface or the trunk; the body stretches and the tail steers
+  constructor(q, to) {
+    this.to = to; this.x0 = q.x; this.y0 = q.y; this.x1 = to.k === 't' ? SQNAV.trunkX(to.y) : to.x; this.y1 = to.k === 't' ? to.y : to.s.top(to.x);
+    const d = Math.hypot(this.x1 - this.x0, this.y1 - this.y0); this.dur = clamp(0.18 + d / 520, 0.2, 0.62); this.h = 6 + d * 0.16 + Math.max(0, this.y0 - this.y1) * 0.25; this.t = 0; this.ph = 'crouch';
+  }
+  update(q, dt, T) {
+    this.t += dt;
+    if (this.ph === 'crouch') { T.crouch = Math.max(T.crouch, 0.7); T.flex = -0.8; if (this.t > 0.09) { this.ph = 'air'; this.t = 0; q.loc = { k: 'a' }; q.F = sign(this.x1 - this.x0) || q.F; Sqs.leap(q.x, q.y); } return false; }
+    const u = clamp(this.t / this.dur), x = lerp(this.x0, this.x1, u), y = lerp(this.y0, this.y1, u) - Math.sin(u * PI) * this.h;
+    q.vx = (x - q.x) / dt; q.vy = (y - q.y) / dt; q.x = x; q.y = y; q.air = u; T.flex = u < 0.7 ? 1 : -0.5; T.crouch = 0;
+    if (u >= 1) {
+      if (this.to.k === 't') { q.loc = { k: 't' }; q.x = SQNAV.trunkX(this.y1); q.y = this.y1; q.climbDir = -1; }
+      else { q.loc = { k: 's', s: this.to.s }; q.x = this.x1; q.y = this.y1; }
+      q.air = 0; q.sp.hip.kick(40); q.sp.flex.kick(-6); q.vx = q.vy = 0; q.v = 0;
+      Sqs.land(q.x, q.y, this.to.k === 's' ? (this.to.s === GROUND ? groundMat(q.x) : this.to.s.mat) : 'wood', clamp(this.h / 40, 0.3, 1));
+      if (this.to.k === 's' && this.to.s.id && (this.to.s.id.startsWith('sq') || this.to.s.id === 'bush')) { jostleCrown && jostleCrown(q.x, q.y, 1.2); Sqs.rustle(q.x, q.y, 0.6); }
+      if (this.to.k === 's' && this.to.s === GROUND) pushers.push({ x: q.x, y: q.y, r: 22, s: 1.4 });
+      return true;
+    }
+    return false;
+  }
+}
+class SqDen { // into or out of the hollow
+  constructor(inside) { this.inside = inside; this.t = 0; }
+  update(q, dt) {
+    this.t += dt;
+    if (this.inside) { if (q.loc.k !== 't') return true; q.denK = clamp(this.t / 0.45); if (q.denK >= 1) { q.loc = { k: 'd' }; q.peek = 0; return true; } return false; }
+    if (q.loc.k === 'd') { q.loc = { k: 't' }; q.x = SQNAV.den.x; q.y = SQNAV.den.y; q.climbDir = -1; q.denK = 1; }
+    q.denK = 1 - clamp(this.t / 0.4); return q.denK <= 0;
+  }
+}
+
+// ---- the body ----
+const SQ_TAIL_N = 12, SQ_TAIL_L = 4.1, SQS = 1.22; // SQS: overall size, so it stands about as tall as the bird
+// tail shapes: [lift of the first link above the line of the back, bend added at each link]
+const SQ_TAIL = {
+  sit: [1.3, [0.02, 0.05, 0.08, 0.14, 0.2, 0.24, 0.26, 0.22, 0.02, -0.3, -0.42]],
+  relax: [0.85, [0.08, 0.1, 0.12, 0.14, 0.15, 0.16, 0.16, 0.14, 0.12, 0.08, 0.02]],
+  run: [0.3, [0.02, 0.02, 0.03, 0.03, 0.04, 0.04, 0.05, 0.05, 0.06, 0.06, 0.06]],
+  flat: [0.06, [-0.01, -0.01, 0, 0, 0, 0.01, 0.02, 0.02, 0.03, 0.03, 0.03]],
+  alarm: [1.25, [0.05, 0.05, 0.05, 0.05, 0.06, 0.06, 0.06, 0.06, 0.05, 0.05, 0.04]],
+  drape: [-0.5, [-0.12, -0.12, -0.1, -0.08, -0.06, -0.04, -0.02, 0, 0.02, 0.03, 0.03]],
+};
+class Squirrel {
+  constructor() {
+    this.x = 900; this.y = 1100; this.F = 1; this.loc = { k: 'd' }; this.v = 0; this.vx = 0; this.vy = 0; this.climbDir = -1; this.air = 0;
+    this.action = null; this.gest = []; this.held = null; this.t = 0; this.ph = 0; this.gaitK = 0; this.turnT = 1; this.squash = 1;
+    this.denK = 1; this.peek = 0; this.sleeping = 0; this.wet = 0;
+    this.T = {}; this.look = { x: 900, y: 900 }; this.headW = [0, 0]; this.mouthW = [0, 0]; this.visible = false;
+    const S = (f, z, r, x0) => new SOD(f, z, r, x0);
+    this.sp = { sit: S(2.6, 0.7, 0, 0), tall: S(2.4, 0.6, 0, 0), crouch: S(3, 0.7, 0, 0), flex: S(4, 0.5, 0, 0), hip: S(5, 0.45, 0, 0), pitch: S(4, 0.8, 0, 0),
+      ha: S(3.2, 0.65, 0.4, 0), ears: S(3, 0.6, 0, 0), fluff: S(2, 0.8, 0, 0), jaw: S(9, 0.6, 0, 0), lid: S(9, 1, 0, 0), paws: S(4, 0.7, 0, 0), surfA: S(5, 0.9, 0, 0) };
+    this.tw = {}; for (const k in SQ_TAIL) this.tw[k] = k === 'relax' ? 1 : 0; // tail shape weights
+    this.tail = null; this.flickT = 0; this.flickA = 0; this.blinkT = 2; this.sniffT = 0; this.mood = { fear: 0, anger: 0, alert: 0.3, content: 0.4, aro: 0.3 };
+  }
+  get grounded() { return this.loc.k === 's'; }
+  get inDen() { return this.loc.k === 'd'; }
+  place(loc, x) {
+    this.loc = loc; this.action = null; this.v = 0; this.air = 0;
+    if (loc.k === 's') { this.x = clamp(x, loc.s.x0 + 2, loc.s.x1 - 2); this.y = loc.s.top(this.x); this.denK = 0; }
+    else if (loc.k === 't') { this.y = x; this.x = SQNAV.trunkX(x); this.denK = 0; }
+    else { this.x = SQNAV.den.x; this.y = SQNAV.den.y; this.denK = 1; }
+    this.tail = null;
+  }
+  turn(d) { if (d === this.F || this.turnT < 1) return; this.turnFrom = this.F; this.turnT = 0; }
+  advance(dist, stride, climb) { this.ph += dist / stride; const k = Math.floor(this.ph); if (k !== this.lastStep) { this.lastStep = k; if (climb) Sqs.scrabble(this.x, this.y); else if (this.gaitK > 0.7) Sqs.patter(this.x, this.y, this.loc.k === 's' && this.loc.s === GROUND ? groundMat(this.x) : 'wood'); } }
+  gesture(name, dur, fn, end) { const g = { name, dur, t: 0, fn, end, done: false }; this.gest.push(g); return g; }
+  clearGestures() { for (const g of this.gest) { g.done = true; if (g.end) g.end(this); } this.gest.length = 0; }
+  flick(a = 1) { this.flickT = 0.55; this.flickA = a; Sqs.swish(this.x, this.y - 10, 0.4 * a); }
+  grab(o) { if (this.held) this.drop(); if (o.held && o.held !== this && o.held.release) o.held.release(o); o.held = this; o.bush = null; o.cached = 0; o.inJar = false; this.held = o; }
+  release(o) { if (this.held === o) this.held = null; o.held = null; }
+  drop(vx = 0, vy = 0) { const o = this.held; if (!o) return null; this.held = null; o.held = null; o.vx = vx; o.vy = vy; o.rest = false; o.droppedBy = 'sq'; o.dropT = W.t; o.dropY = o.y; return o; }
+  // the world point at the front of the mouth, and where the paws hold things
+  update(dt) {
+    this.t += dt;
+    const T = this.T; Object.assign(T, { sit: 0, tall: 0, crouch: 0.15, flex: 0, ears: 0.2 + this.mood.alert * 0.5 - this.mood.anger * 1.4 - this.mood.fear * 0.8, fluff: this.mood.fear * 0.6 + this.mood.anger * 0.7 + W.night * 0.2,
+      jaw: 0, lid: 0, paws: 0, tail: null, look: null, sploot: 0, headDown: 0, groom: 0, dig: 0 });
+    if (this.turnT < 1) { this.turnT = Math.min(1, this.turnT + dt / 0.14); if (this.turnT >= 0.5 && this.F === this.turnFrom) this.F = -this.turnFrom; this.squash = Math.max(0.15, Math.abs(Math.cos(PI * this.turnT))); } else this.squash = 1;
+    if (this.action) { const a = this.action; if (a.update(this, dt, T)) { a.done = true; if (this.action === a) this.action = null; } }
+    if (!this.action) this.v = damp(this.v, 0, 8, dt);
+    if (!this.action || this.action instanceof SqDen) this.gaitK = damp(this.gaitK, 0, 6, dt);
+    for (let i = this.gest.length - 1; i >= 0; i--) { const g = this.gest[i]; g.t += dt; const u = g.t / g.dur; if (u >= 1) { this.gest.splice(i, 1); g.done = true; if (g.end) g.end(this); continue; } g.fn(this, u, T, dt); }
+    if (this.mindHook) this.mindHook(dt);
+    // blinking and sniffing
+    this.blinkT -= dt; if (this.blinkT < 0) { this.blinkT = rnd(2, 7); this.blink = 0.12; } if (this.blink > 0) { this.blink -= dt; T.lid = Math.max(T.lid, 1); }
+    if (this.sleeping > 0.5) T.lid = 1;
+    const s = this.sp;
+    s.sit.update(dt, T.sit); s.tall.update(dt, T.tall); s.crouch.update(dt, T.crouch); s.flex.update(dt, T.flex); s.ears.update(dt, T.ears); s.fluff.update(dt, T.fluff);
+    s.jaw.update(dt, T.jaw); s.lid.update(dt, T.lid); s.paws.update(dt, T.paws); s.hip.update(dt, 0);
+    // the angle of what it stands on
+    let sa = 0; if (this.loc.k === 't') sa = this.climbDir > 0 ? PI / 2 : -PI / 2; else if (this.loc.k === 's') sa = Math.atan(this.F * (this.loc.s.slope ? this.loc.s.slope(this.x) : 0)); else if (this.loc.k === 'a') sa = clamp(Math.atan2(this.vy, Math.abs(this.vx) + 1), -1.1, 1.1);
+    if (this.loc.k === 't' || this.loc.k === 'd') { if (Math.abs(s.surfA.y - sa) > 2) s.surfA.reset(sa); }
+    s.surfA.update(dt, sa);
+    // tail shape weights
+    const tw = this.tw, want = T.tail || (this.loc.k === 'a' ? 'run' : this.loc.k === 't' ? 'run' : this.gaitK > 0.6 ? 'run' : T.sploot > 0.5 ? 'drape' : this.mood.fear > 0.55 || this.mood.anger > 0.4 ? 'alarm' : s.sit.y > 0.5 ? 'sit' : s.crouch.y > 0.6 ? 'flat' : 'relax');
+    for (const k in tw) tw[k] = damp(tw[k], k === want ? 1 : 0, 4, dt);
+    this.flickT = Math.max(0, this.flickT - dt);
+    this.wet = Math.max(0, this.wet - dt * 0.01);
+    this.updateHeld();
+    this.pose(dt);
+  }
+  updateHeld() {
+    const o = this.held; if (!o) return; const p = this.paws > 0.5 ? this.pawW : this.mouthW; o.x = p[0]; o.y = p[1]; o.vx = o.vy = 0; o.rest = false;
+  }
+  // ---- posing: contact frame → body → head, legs and tail ----
+  pose(dt) {
+    const s = this.sp, P = this.P || (this.P = {}), T = this.T;
+    const sit = clamp(s.sit.y), tall = clamp(s.tall.y), cr = clamp(s.crouch.y), run = clamp(this.gaitK), air = this.air;
+    const u = this.ph % 1;
+    // gait: a half-bound. Gathered (spine arched) → push off (extended, in the air) → forefeet land → hind feet come through
+    const airK = run * Math.max(0, Math.sin(PI * clamp((u - 0.08) / 0.55)));
+    const gFlex = run * -Math.cos(TAU * (u - 0.05));
+    const flex = clamp(s.flex.y + gFlex * (1 - air) + (air ? (air < 0.7 ? 0.9 : -0.4) : 0), -1, 1);
+    P.flex = flex; P.sit = sit; P.tall = tall; P.cr = cr; P.run = run; P.u = u; P.air = air;
+    // hip height above the contact line, and body pitch relative to it
+    const hipH = lerp(lerp(lerp(9.5, 5.5, cr), 5, sit), 13, tall) + airK * (5 + 8 * run) - (T.sploot || 0) * 4 + s.hip.y * 0.04 + Math.sin(this.t * 2.2) * 0.25 * (1 - run);
+    let pitch = lerp(lerp(0, -1.18, sit), -1.42, tall) + (T.headDown || 0) * 0.35 + run * Math.sin(TAU * (u - 0.2)) * 0.12 + (air ? (air - 0.5) * 0.5 : 0);
+    if (this.loc.k === 'a') pitch = 0;
+    P.hip = [lerp(lerp(-8, -4, sit), -2, tall) - airK * 2, -hipH]; P.pitch = pitch;
+    // body frame: from the hip along the spine
+    const Ls = 23 * (1 + flex * 0.14), c = Math.cos(pitch), sn = Math.sin(pitch);
+    const B = (uu, vv) => [P.hip[0] + uu * c - vv * sn, P.hip[1] + uu * sn + vv * c];
+    P.B = B; P.Ls = Ls;
+    // head: rides at the front of the chest; its angle follows the gaze, limited by the neck
+    const nb = B(Ls + 1, -4);
+    // gaze: the look target turned into an angle in the head's frame (it only looks ahead; turning round is the mind's job)
+    if (this.lookAt) { const th = (s.surfA.y) * this.F, dx = this.lookAt.x - this.headW[0], dy = this.lookAt.y - this.headW[1];
+      const lx = (dx * Math.cos(th) + dy * Math.sin(th)) * this.F, ly = -dx * Math.sin(th) + dy * Math.cos(th); this.lookBehind = lx < -6;
+      // running, leaping and climbing it looks where it is going; eating, down at its paws; otherwise toward the target,
+      // tipping its head back only so far (further when it is on the alert)
+      const busy = this.gaitK > 0.5 || this.loc.k === 'a' || (this.loc.k === 't' && this.action);
+      const want = busy ? 0.05 : this.paws > 0.4 || (s.paws && s.paws.y > 0.4) ? 0.22 : clamp(Math.atan2(ly, Math.max(6, lx)), -0.5 - this.mood.alert * 0.35 - clamp(s.tall.y) * 0.2, 0.8);
+      s.ha.update(dt, want); } else s.ha.update(dt, 0.05);
+    const lookA = this.lookA = s.ha.y;
+    const ha = clamp(lookA, -1.25, 0.9) + (T.headDown || 0) * 0.6 + (T.groom ? Math.sin(this.t * 9) * 0.15 : 0);
+    P.ha = ha; P.head = [nb[0] + Math.cos(pitch * 0.55 - 0.5) * 7, nb[1] + Math.sin(pitch * 0.55 - 0.5) * 7 + (T.headDown || 0) * 6];
+    // legs (contact frame; the surface is y = 0)
+    const L = P.legs || (P.legs = [{}, {}, {}, {}]);
+    for (let i = 0; i < 2; i++) { // hind legs: near (0) and far (1)
+      const o = i ? 0.06 : 0; const uu = (u + o) % 1;
+      const back = run * (uu < 0.22 ? uu / 0.22 : 1 - (uu - 0.22) / 0.78);
+      let hx = lerp(lerp(-13, -6, sit), -5, tall) + run * (4 - 20 * back) + (i ? 2 : 0), hy = -run * Math.max(0, Math.sin(PI * clamp((uu - 0.25) / 0.6))) * 4;
+      if (air) { hx = -18 + air * 6; hy = -hipH * 0.4; }
+      if (T.sploot) { hx = lerp(hx, -26, T.sploot); hy = lerp(hy, -1, T.sploot); }
+      L[i].hip = B(1, 4 + (i ? -1 : 0)); L[i].heel = [hx, hy]; L[i].toe = [hx + (air ? 3 : 9), hy];
+    }
+    for (let i = 0; i < 2; i++) { // forelegs
+      const uu = (u + (i ? 0.08 : 0)) % 1; const reach = run * Math.max(0, Math.sin(PI * clamp((uu - 0.15) / 0.5)));
+      let fx = lerp(14, 18, 0) + run * (10 * reach - 4) + (i ? -2 : 0), fy = -reach * 3;
+      const sh = B(Ls - 5, 5);
+      const hold = clamp(s.paws.y), groom = T.groom || 0, dig = T.dig || 0;
+      if (sit > 0.3 || tall > 0.3) { const k = Math.max(sit, tall); const chest = B(Ls - 2, 6 + (i ? -1.5 : 0)); fx = lerp(fx, chest[0] + 2, k); fy = lerp(fy, chest[1] + 3, k); }
+      if (hold > 0.05) { const m = [P.head[0] + Math.cos(ha) * 9 - 1, P.head[1] + 5 + Math.sin(ha) * 4]; fx = lerp(fx, m[0] + (i ? -1.5 : 0), hold); fy = lerp(fy, m[1] + (i ? 0.8 : 0), hold); }
+      if (groom > 0.05) { const m = [P.head[0] + 6 + Math.sin(this.t * 11 + i * 2) * 3, P.head[1] - 1 + Math.cos(this.t * 11 + i * 2) * 2.5]; fx = lerp(fx, m[0], groom); fy = lerp(fy, m[1], groom); }
+      if (dig > 0.05) { const st = Math.sin(this.t * 22 + i * PI); fx = lerp(fx, 18 + st * 4, dig); fy = lerp(fy, -1 - Math.max(0, st) * 3, dig); }
+      if (air) { fx = 24 - air * 4; fy = -hipH * 0.3 + (air > 0.6 ? 6 : 0); }
+      if (T.sploot) { fx = lerp(fx, 24, T.sploot); fy = lerp(fy, -0.5, T.sploot); }
+      L[2 + i].sh = sh; L[2 + i].paw = [fx, fy];
+    }
+    // world transform of the contact frame
+    const sa = s.surfA.y, F = this.F * this.squash, cs = Math.cos(sa), ss = Math.sin(sa);
+    const toW = (p) => { const lx = p[0] * F * SQS, ly = p[1] * SQS; return [this.x + (lx * cs - ly * ss * Math.sign(F || 1)) , this.y + (lx * ss * Math.sign(F || 1) + ly * cs)]; };
+    P.toW = toW; P.sa = sa;
+    const hw = toW(P.head); this.headW = hw;
+    this.mouthW = toW([P.head[0] + Math.cos(ha) * 11, P.head[1] + Math.sin(ha) * 11 + 2.5]);
+    this.pawW = toW(L[2].paw); this.paws = clamp(s.paws.y);
+    // tail: a chain of links pulled toward the chosen shape, with momentum, gravity and a little wind
+    const base = toW(B(-8, -2));
+    const TL = SQ_TAIL_L * SQS;
+    if (!this.tail) { this.tail = []; for (let i = 0; i <= SQ_TAIL_N; i++) this.tail.push({ x: base[0] - this.F * i * TL, y: base[1], px: base[0] - this.F * i * TL, py: base[1] }); }
+    let lift = 0; const bends = new Array(SQ_TAIL_N - 1).fill(0); let wsum = 0;
+    for (const k in this.tw) { const w = this.tw[k]; if (w < 0.002) continue; wsum += w; lift += SQ_TAIL[k][0] * w; for (let i = 0; i < SQ_TAIL_N - 1; i++) bends[i] += SQ_TAIL[k][1][i] * w; }
+    if (wsum > 0) { lift /= wsum; for (let i = 0; i < bends.length; i++) bends[i] /= wsum; }
+    const fk = this.flickT > 0 ? Math.sin((0.55 - this.flickT) / 0.55 * PI) * this.flickA : 0;
+    const tp = this.tail; tp[0].x = base[0]; tp[0].y = base[1];
+    // the shape, in the facing frame: first link points backward and up by `lift` (plus the body's pitch)
+    let a = PI + lift + pitch * 0.85, tx = base[0], ty = base[1];
+    const stiff = this.loc.k === 'a' ? 0.12 : 0.2;
+    for (let i = 1; i <= SQ_TAIL_N; i++) {
+      if (i > 1) a += bends[i - 2] + fk * 0.55 * Math.sin(this.t * 26 - i * 0.75);
+      // facing-frame angle → world: mirror for F, then rotate by the surface angle
+      const ca = Math.cos(a) * this.F, sa2 = Math.sin(a), wx = ca * cs - sa2 * ss * this.F, wy = ca * ss * this.F + sa2 * cs;
+      tx += wx * TL; ty += wy * TL;
+      const p = tp[i]; const vx = (p.x - p.px) * 0.84, vy = (p.y - p.py) * 0.84; p.px = p.x; p.py = p.y;
+      p.x += vx + windAt(p.x) * 0.06 * (i / SQ_TAIL_N); p.y += vy + 0.07;
+      const k = stiff * (1 - 0.55 * i / SQ_TAIL_N) * (1 + this.mood.alert * 0.3);
+      p.x += (tx - p.x) * k; p.y += (ty - p.y) * k;
+    }
+    for (let i = 1; i <= SQ_TAIL_N; i++) { const p = tp[i], q = tp[i - 1]; const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || 1; p.x = q.x + dx / d * TL; p.y = q.y + dy / d * TL; }
+    this.visible = this.loc.k !== 'd' || this.peek > 0.1;
+  }
+}
+
+// ---- voice: barks, scolding chatter, squeaks, plaintive calls; and the sounds of its body ----
+const Sqs = {
+  on: () => Snd.ok,
+  chuk(x, y, n = 3, s = 1) { if (!Snd.ok) return 0; for (let i = 0; i < n; i++) setTimeout(() => { Snd.burst(x, y, rnd(1900, 2500), 2.2, 0.05, 0.22 * s, 'bandpass', 0.2); Snd.tone(x, y, rnd(1300, 1500), 820, 0.06, 0.06 * s, 'square', 0.18, 0.003); }, i * rnd(130, 190)); return n * 0.17; },
+  chatter(x, y, dur = 1, s = 1) { if (!Snd.ok) return 0; const n = Math.round(dur * 24); for (let i = 0; i < n; i++) setTimeout(() => { Snd.click(x, y, rnd(2600, 4200), 3, 0.014, 0.16 * s * (0.7 + 0.3 * Math.sin(i * 0.5)), 0.18); if (i % 3 === 0) Snd.burst(x, y, rnd(1200, 1800), 1.5, 0.03, 0.05 * s, 'bandpass', 0.15); }, i * 42); return dur; },
+  squeak(x, y, s = 1) { if (!Snd.ok) return 0; const f = rnd(3600, 5200); Snd.tone(x, y, f, f * rnd(0.8, 1.2), 0.07, 0.06 * s, 'sine', 0.25, 0.004); return 0.1; },
+  quaa(x, y, s = 1) { if (!Snd.ok) return 0; const f = rnd(780, 950); Snd.tone(x, y, f, f * 1.45, 0.16, 0.06 * s, 'sawtooth', 0.3, 0.02); setTimeout(() => Snd.tone(x, y, f * 1.4, f * 0.85, 0.24, 0.05 * s, 'sawtooth', 0.3, 0.01), 150); return 0.45; },
+  muk(x, y, s = 1) { if (!Snd.ok) return 0; Snd.tone(x, y, 420, 330, 0.08, 0.05 * s, 'triangle', 0.15, 0.006); return 0.12; },
+  teeth(x, y, s = 1) { if (!Snd.ok) return; for (let i = 0; i < 7; i++) setTimeout(() => Snd.click(x, y, rnd(3800, 5200), 6, 0.008, 0.08 * s, 0.1), i * 33); },
+  gnaw(x, y, s = 1) { if (!Snd.ok) return; Snd.burst(x, y, rnd(3000, 4600), 2.5, 0.035, 0.07 * s, 'bandpass', 0.12); if (chance(0.4)) Snd.click(x, y, rnd(1800, 2600), 4, 0.01, 0.05 * s, 0.1); },
+  scrabble(x, y) { if (!Snd.ok) return; Snd.click(x, y, rnd(3200, 5200), 3, 0.01, 0.045, 0.12); if (chance(0.5)) setTimeout(() => Snd.click(x, y, rnd(3200, 5200), 3, 0.01, 0.035, 0.12), 25); },
+  patter(x, y, mat) { if (!Snd.ok) return; Snd.burst(x, y, mat === 'wood' ? 900 : 600, 1, 0.03, 0.05, 'bandpass', 0.12, Snd.pink); },
+  leap(x, y) { if (!Snd.ok) return; Snd.burst(x, y, 1100, 0.8, 0.08, 0.04, 'bandpass', 0.15, Snd.pink, 0.02); },
+  land(x, y, mat, s = 1) { if (!Snd.ok) return; Snd.burst(x, y, mat === 'stone' ? 1500 : mat === 'wood' ? 800 : 500, 1, 0.05, 0.12 * s, 'bandpass', 0.15, Snd.pink); },
+  rustle(x, y, s = 1) { if (!Snd.ok) return; Snd.burst(x, y, 2400, 0.6, 0.25, 0.07 * s, 'bandpass', 0.2, Snd.pink, 0.03); },
+  swish(x, y, s = 1) { if (!Snd.ok) return; Snd.burst(x, y, 800, 0.7, 0.12, 0.05 * s, 'bandpass', 0.1, Snd.pink, 0.03); },
+  dig(x, y, s = 1) { if (!Snd.ok) return; Snd.burst(x, y, rnd(700, 1300), 1.2, 0.05, 0.08 * s, 'bandpass', 0.1, Snd.pink); },
+};
+
+// ---- drawing ----
+// fur marks along the body: [along the spine 0..1, across -1 (back) .. 1 (belly), length, light?]
+const SQ_FUR = [[0.05, -0.6, 3, 0], [0.18, -0.75, 3.4, 1], [0.3, -0.5, 3, 0], [0.42, -0.8, 3.6, 1], [0.55, -0.6, 3.2, 0], [0.68, -0.78, 3.4, 1], [0.8, -0.5, 3, 0], [0.12, -0.2, 2.6, 0],
+  [0.26, 0, 2.8, 1], [0.4, -0.15, 2.6, 0], [0.52, 0.05, 2.8, 1], [0.64, -0.2, 2.6, 0], [0.76, 0.02, 2.4, 1], [0.88, -0.25, 2.4, 0], [0.2, 0.35, 2.4, 1], [0.45, 0.4, 2.2, 1], [0.7, 0.35, 2.2, 1],
+  [0.34, -0.35, 2.4, 1], [0.6, -0.4, 2.2, 1], [0.92, -0.6, 2.6, 1]];
+// hairs fringing the tail: [side, offset along the link 0..1, length, tilt]
+const SQ_TAILHAIR = [[1, 0.1, 3.2, 0.5], [1, 0.45, 4.2, 0.7], [1, 0.8, 3.6, 0.4], [-1, 0.25, 3.4, 0.6], [-1, 0.6, 4, 0.45], [-1, 0.92, 3.2, 0.7], [1, 0.62, 2.6, 0.9], [-1, 0.05, 2.6, 0.8]];
+function sqLimb(ctx, a, b, w0, w1, col) { // a tapered limb segment
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d;
+  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(a[0] + nx * w0, a[1] + ny * w0); ctx.lineTo(b[0] + nx * w1, b[1] + ny * w1); ctx.arc(b[0], b[1], w1, Math.atan2(ny, nx), Math.atan2(ny, nx) + PI); ctx.lineTo(a[0] - nx * w0, a[1] - ny * w0); ctx.arc(a[0], a[1], w0, Math.atan2(-ny, -nx), Math.atan2(-ny, -nx) + PI); ctx.fill();
+}
+function sqIK(a, b, l1, l2, bendSign) { const dx = b[0] - a[0], dy = b[1] - a[1]; let d = Math.hypot(dx, dy); const dm = clamp(d, 0.5, l1 + l2 - 0.01), ang = Math.atan2(dy, dx); const A = Math.acos(clamp((l1 * l1 + dm * dm - l2 * l2) / (2 * l1 * dm), -1, 1)); return [a[0] + Math.cos(ang + bendSign * A) * l1, a[1] + Math.sin(ang + bendSign * A) * l1]; }
+function drawSquirrelTail(ctx, q, wet) {
+  const tp = q.tail; if (!tp) return; const n = tp.length, fl = 1 + clamp(q.sp.fluff.y) * 0.45 - wet * 0.35;
+  const W0 = u => (4.2 + 8.5 * Math.sin(PI * Math.min(1, u * 0.82 + 0.16))) * fl * SQS;
+  const Lp = [], Rp = [];
+  for (let i = 0; i < n; i++) { const a = tp[Math.max(0, i - 1)], b = tp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d; const w = W0(i / (n - 1)); Lp.push([tp[i].x - dy * w, tp[i].y + dx * w]); Rp.push([tp[i].x + dy * w, tp[i].y - dx * w]); }
+  const e = tp[n - 1], e2 = tp[n - 2], ex = e.x + (e.x - e2.x) * 1.4, ey = e.y + (e.y - e2.y) * 1.4;
+  ctx.beginPath(); pathOpen(ctx, Lp, 0.9); ctx.quadraticCurveTo(ex, ey, Rp[n - 1][0], Rp[n - 1][1]); pathOpen(ctx, Rp.slice().reverse(), 0.9, false); ctx.closePath();
+  const g = ctx.createLinearGradient(tp[0].x, tp[0].y, ex, ey); g.addColorStop(0, shade(SQC.tail, -0.15 - wet * 0.3)); g.addColorStop(0.5, shade(SQC.tail, -wet * 0.3)); g.addColorStop(1, shade(SQC.tail, 0.08 - wet * 0.3));
+  ctx.fillStyle = g; ctx.fill();
+  // darker core and a lighter outer fringe of hairs
+  ctx.strokeStyle = shade(SQC.dark, 0, 0.35); ctx.lineWidth = 3.2 * fl * SQS; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(tp[1].x, tp[1].y); for (let i = 2; i < n - 1; i++) ctx.lineTo(tp[i].x, tp[i].y); ctx.stroke();
+  ctx.lineWidth = 0.75; const hairL = new Path2D(), hairD = new Path2D();
+  for (let i = 1; i < n; i++) {
+    const a = tp[i - 1], b = tp[i]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d; const w = W0(i / (n - 1));
+    for (const [sd, f, len, tilt] of SQ_TAILHAIR) {
+      const px = lerp(a.x, b.x, f) - dy * sd * w * 0.92, py = lerp(a.y, b.y, f) + dx * sd * w * 0.92; const L2 = len * fl * SQS * (0.8 + i / n * 0.4);
+      const ox = -dy * sd * Math.cos(tilt) + dx * Math.sin(tilt), oy = dx * sd * Math.cos(tilt) + dy * Math.sin(tilt);
+      const P = (i + (sd > 0 ? 1 : 0)) % 3 ? hairL : hairD; P.moveTo(px, py); P.lineTo(px + ox * L2, py + oy * L2);
+    }
+  }
+  ctx.strokeStyle = shade(SQC.tailLit, -wet * 0.3, 0.8); ctx.stroke(hairL); ctx.strokeStyle = shade(SQC.tail, -0.2 - wet * 0.3, 0.8); ctx.stroke(hairD);
+}
+function drawSquirrel(ctx, q, o = {}) {
+  if (!q.visible) return;
+  const P = q.P; if (!P) return; const wet = q.wet || 0, s = q.sp;
+  const inDen = q.loc.k === 'd', den = SQNAV.den;
+  if (inDen) { drawPeek(ctx, q); return; }
+  // slipping into (or out of) the hollow: it shrinks into the dark of the hole
+  const dk = q.denK > 0.01 ? q.denK : 0;
+  if (dk) { ctx.save(); ctx.translate(den.x, den.y); ctx.scale(1 - 0.6 * dk, 1 - 0.6 * dk); ctx.translate(-den.x, -den.y); ctx.globalAlpha *= 1 - dk * 0.9; }
+  const F = q.F * q.squash, sa = P.sa, sgn = Math.sign(F) || 1;
+  // tail behind everything else
+  if (!inDen) drawSquirrelTail(ctx, q, wet);
+  ctx.save();
+  ctx.translate(q.x, q.y); ctx.rotate(sa * sgn); ctx.scale(F * SQS, SQS);
+  const B = P.B, Ls = P.Ls, L = P.legs, col = (c, k = 0) => shade(c, k - wet * 0.3);
+  // far legs
+  const hindLeg = (Lg, far) => {
+    const knee = sqIK(Lg.hip, Lg.heel, 10, 11, -1), k = far ? -0.35 : 0;
+    if (!far) { // the big haunch
+      const hx = (Lg.hip[0] + knee[0]) / 2, hy = (Lg.hip[1] + knee[1]) / 2; ctx.fillStyle = col(SQC.side, k - 0.02); ctx.beginPath(); ctx.ellipse(hx + 1, hy - 1, 8.5, 7, Math.atan2(knee[1] - Lg.hip[1], knee[0] - Lg.hip[0]), 0, TAU); ctx.fill();
+      ctx.fillStyle = col(SQC.lit, -0.05, 0.35); ctx.beginPath(); ctx.ellipse(hx + 2, hy - 4, 5, 2.6, -0.4, 0, TAU); ctx.fill();
+    }
+    sqLimb(ctx, far ? Lg.hip : knee, Lg.heel, far ? 3 : 2.6, 1.7, col(SQC.side, k - 0.1)); sqLimb(ctx, Lg.heel, Lg.toe, 1.7, 1.1, col(SQC.side, k - 0.15));
+    ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.5; ctx.beginPath(); for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.toe[0] + 0.5, Lg.toe[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.toe[0] + 2.4, Lg.toe[1] + 0.4 + j * 0.4); } ctx.stroke();
+  };
+  const foreLeg = (Lg, far) => {
+    const el = sqIK(Lg.sh, Lg.paw, 7.5, 7.5, 1), k = far ? -0.35 : 0;
+    sqLimb(ctx, Lg.sh, el, 2.4, 1.6, col(SQC.side, k - 0.05)); sqLimb(ctx, el, Lg.paw, 1.6, 1.2, col(SQC.side, k - 0.12));
+    ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.45; ctx.beginPath(); for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.paw[0] + 0.6, Lg.paw[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.paw[0] + 2.2, Lg.paw[1] + j * 0.5); } ctx.stroke();
+  };
+  hindLeg(L[1], true); foreLeg(L[3], true);
+  // body
+  const ar = -P.flex * 3.5, bel = P.sit * 1.5;
+  const pts = [[-9.5, -0.5], [-7.5, -7.5], [Ls * 0.22, -10.5 - ar], [Ls * 0.6, -9.6 - ar * 0.6], [Ls * 0.93, -7.6], [Ls + 4.5, -3], [Ls + 3.6, 4.2], [Ls * 0.65, 8.4 + bel], [Ls * 0.22, 8.8 + bel], [-6, 6.5]].map(([u, v]) => B(u, v));
+  const up = B(Ls * 0.45, -11), dn = B(Ls * 0.45, 9);
+  const gr = ctx.createLinearGradient(up[0], up[1], dn[0], dn[1]); gr.addColorStop(0, col(SQC.back)); gr.addColorStop(0.42, col(SQC.side)); gr.addColorStop(0.7, col(SQC.side, 0.05)); gr.addColorStop(0.86, col(SQC.belly, -0.05)); gr.addColorStop(1, col(SQC.belly));
+  ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.fillStyle = gr; ctx.fill();
+  ctx.save(); ctx.clip();
+  // a soft shadow low on the flank, light along the back
+  const sp0 = B(Ls * 0.3, 7), sg = ctx.createRadialGradient(sp0[0], sp0[1], 1, sp0[0], sp0[1], 16); sg.addColorStop(0, 'rgba(50,18,6,0.28)'); sg.addColorStop(1, 'rgba(50,18,6,0)'); ctx.fillStyle = sg; ctx.fillRect(-60, -60, 120, 120);
+  ctx.lineWidth = 0.45; ctx.lineCap = 'round'; const fl = new Path2D(), fd = new Path2D();
+  for (const [uu, vv, len, lt] of SQ_FUR) { const p = B(uu * Ls, vv * 9), d = B(uu * Ls - len, vv * 9 + 0.6); (lt ? fl : fd).moveTo(p[0], p[1]); (lt ? fl : fd).lineTo(d[0], d[1]); }
+  ctx.lineWidth = 0.34; ctx.strokeStyle = col(SQC.lit, 0, 0.32); ctx.stroke(fl); ctx.strokeStyle = col(SQC.dark, 0, 0.2); ctx.stroke(fd);
+  ctx.restore();
+  ctx.strokeStyle = `rgba(255,214,160,${0.25 * (1 - W.night) * (1 - wet)})`; ctx.lineWidth = 1.4; ctx.beginPath(); pathOpen(ctx, pts.slice(1, 5), 0.9); ctx.stroke();
+  // near legs
+  hindLeg(L[0], false);
+  // head
+  drawSquirrelHead(ctx, q, P.head, P.ha, wet);
+  foreLeg(L[2], false);
+  ctx.restore();
+  if (dk) ctx.restore();
+  // what it holds
+  if (q.held && !o.mirror) drawObj(ctx, q.held);
+}
+function drawSquirrelHead(ctx, q, h, ha, wet) {
+  const s = q.sp, col = (c, k = 0, a = 1) => shade(c, k - wet * 0.3, a), ears = clamp(s.ears.y, -1, 1), jaw = clamp(s.jaw.y), lid = clamp(s.lid.y);
+  ctx.save(); ctx.translate(h[0], h[1]); ctx.rotate(ha);
+  const sniff = q.sniffT > 0 ? Math.sin(q.t * 40) * 0.35 : 0;
+  // far ear, then the near one (both swing back when it is angry or afraid)
+  const ear = (dx, k) => {
+    ctx.save(); ctx.translate(-2.2 + dx, -6); ctx.rotate(-0.35 - ears * 0.45 * (ears < 0 ? 1.3 : 0.6));
+    ctx.fillStyle = col(SQC.side, k); ctx.beginPath(); ctx.moveTo(-2.8, 1); ctx.quadraticCurveTo(-3.4, -5, -0.6, -9.5); ctx.quadraticCurveTo(2.2, -5, 2.6, 1); ctx.closePath(); ctx.fill();
+    if (!k) { ctx.fillStyle = col(SQC.ear, 0, 0.8); ctx.beginPath(); ctx.moveTo(-1.6, 0); ctx.quadraticCurveTo(-1.9, -4.5, -0.6, -7.5); ctx.quadraticCurveTo(1, -4.5, 1.3, 0); ctx.closePath(); ctx.fill(); }
+    // the ear tuft: a slim brush of darker hair rising from the tip
+    ctx.fillStyle = col(SQC.tuft, k, 0.9); ctx.beginPath(); ctx.moveTo(-1.4, -8.4); ctx.quadraticCurveTo(-1.8, -11.5, -0.9, -14.2); ctx.quadraticCurveTo(0, -11.5, 0.3, -8.6); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = col(SQC.tuft, k, 0.8); ctx.lineWidth = 0.32; ctx.lineCap = 'round'; ctx.beginPath(); for (const [dx, len, a] of [[-1, 4.8, -1.75], [-0.4, 5.4, -1.55], [0.1, 4.2, -1.35]]) { ctx.moveTo(dx - 0.4, -9); ctx.lineTo(dx - 0.4 + Math.cos(a) * len, -9 + Math.sin(a) * len); } ctx.stroke();
+    ctx.restore();
+  };
+  ear(2.6, -0.35);
+  // skull and muzzle
+  const hp = [[-7.2, 0.5], [-6, -4.8], [-1.2, -7.2], [4.6, -6], [9.6, -2.8], [12.2, 0.2], [11.6, 2.4], [7.6, 3.8 + jaw * 2.2], [1.6, 6.2], [-4.4, 5]];
+  ctx.beginPath(); pathClosed(ctx, hp, 1);
+  const g = ctx.createLinearGradient(0, -7.5, 0, 6.5); g.addColorStop(0, col(SQC.back)); g.addColorStop(0.5, col(SQC.side, 0.02)); g.addColorStop(0.78, col(SQC.lit, 0.05)); g.addColorStop(1, col(SQC.belly)); ctx.fillStyle = g; ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = col(SQC.belly, 0, 0.85); ctx.beginPath(); ctx.ellipse(6.5, 4.2, 6, 2.6, -0.15, 0, TAU); ctx.fill(); // pale cheek and chin
+  ctx.strokeStyle = col(SQC.dark, 0, 0.3); ctx.lineWidth = 0.4; ctx.beginPath(); for (let i = 0; i < 6; i++) { const x = -5 + i * 1.9, y = -5 + (i % 2) * 1.2; ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 0.6); } ctx.stroke();
+  ctx.restore();
+  ear(0, 0);
+  // mouth, jaw and nose
+  ctx.strokeStyle = col(SQC.nose, 0, 0.7); ctx.lineWidth = 0.55; ctx.beginPath(); ctx.moveTo(11.8, 1.4); ctx.quadraticCurveTo(10.4, 2.8 + jaw * 1.5, 8.2, 3.1 + jaw * 2); ctx.stroke();
+  if (jaw > 0.15) { ctx.fillStyle = 'rgba(60,20,16,0.85)'; ctx.beginPath(); ctx.ellipse(10.2, 2.6 + jaw, 1.4, 0.4 + jaw * 0.9, -0.2, 0, TAU); ctx.fill(); ctx.fillStyle = '#efe2b8'; ctx.fillRect(11.2, 1.6, 0.9, 1.2 + jaw * 0.6); }
+  ctx.fillStyle = SQC.nose; ctx.beginPath(); ctx.ellipse(12 + sniff * 0.4, 0.3, 1.2, 0.95, 0.3, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.arc(12.1, -0.1, 0.35, 0, TAU); ctx.fill();
+  // whiskers
+  ctx.strokeStyle = 'rgba(40,24,16,0.55)'; ctx.lineWidth = 0.3; ctx.beginPath(); for (let i = 0; i < 4; i++) { const a = -0.35 + i * 0.24 + sniff * 0.1; ctx.moveTo(10.4, 1.2); ctx.quadraticCurveTo(10.4 + Math.cos(a) * 4, 1.2 + Math.sin(a) * 4 - 0.6, 10.4 + Math.cos(a) * 7.5, 1.2 + Math.sin(a) * 7.5); } ctx.stroke();
+  // eye: a dark eye in a pale ring
+  const ex = 3.6, ey = -2.4;
+  ctx.fillStyle = col(SQC.ring, 0, 0.95); ctx.beginPath(); ctx.ellipse(ex, ey, 3.15, 2.85, -0.1, 0, TAU); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.ellipse(ex, ey, 2.4, 2.25, -0.1, 0, TAU); ctx.clip();
+  const ig = ctx.createRadialGradient(ex + 0.4, ey - 0.5, 0.2, ex, ey, 2.4); ig.addColorStop(0, '#3a2216'); ig.addColorStop(0.6, SQC.eye); ig.addColorStop(1, '#000'); ctx.fillStyle = ig; ctx.fillRect(ex - 3, ey - 3, 6, 6);
+  if (lid > 0.02) { ctx.fillStyle = col(SQC.side, -0.1); ctx.fillRect(ex - 3, ey - 3, 6, 5 * lid * 0.9); }
+  ctx.restore();
+  if (lid < 0.6) { ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(ex + 0.7, ey - 0.8, 0.6, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.beginPath(); ctx.arc(ex - 0.6, ey + 0.7, 0.3, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+// only its head, looking out of the hollow
+function drawPeek(ctx, q) {
+  const k = clamp(q.peek); if (k < 0.05) return; const den = SQNAV.den;
+  ctx.save(); ctx.beginPath(); ctx.ellipse(den.x, den.y, 9, 14, 0.05, 0, TAU); ctx.clip();
+  const ha = q.lookA !== undefined ? clamp(q.lookA, -0.6, 0.6) : 0;
+  ctx.translate(den.x - q.F * (1 - k) * 10, den.y + 3); ctx.scale(q.F * 0.92, 0.92);
+  drawSquirrelHead(ctx, q, [-2, 0], ha, 0);
+  ctx.restore();
+}
+
+// ===== 15c_squirrel_mind.js =====
+// ---------- the squirrel's mind: drives, emotions, perception, attention, memory, learning, decision ----------
+// Built like the bird's: needs rise, emotions colour the body, attention picks what to look at, and a utility choice
+// runs one behaviour at a time as an interruptible routine. It remembers between visits: where it buried nuts (and
+// roughly, so it must search), where the bird buries things, what the bird has done to it, and what it has learnt.
+function sqDefaultMemory() {
+  const r = Math.random;
+  return {
+    v: 1, born: Date.now(), pers: { bold: 0.35 + r() * 0.4, curious: 0.5 + r() * 0.4, play: 0.45 + r() * 0.45, vocal: 0.4 + r() * 0.5, terr: 0.3 + r() * 0.5 },
+    caches: [], know: {}, skills: { gnaw: 0, tin: 0 }, anvil: null,
+    bird: { fam: 0, val: 0, robbed: 0, stole: 0, chased: 0, mobbed: 0, played: 0, tails: 0 },
+    birdCaches: [], counts: { nuts: 0, cached: 0, recovered: 0, pilfered: 0, lost: 0, fakes: 0, kernels: 0 }, drives: null, pos: null,
+  };
+}
+// gestures (body moments the routines play)
+const SG = {
+  sit: d => ({ name: 'sit', dur: d, fn(q, u, T) { T.sit = 1; } }),
+  alert: d => ({ name: 'alert', dur: d, fn(q, u, T) { T.tall = 1; T.ears = 1; T.paws = 0; } }),
+  sniff: d => ({ name: 'sniff', dur: d, fn(q, u, T) { T.headDown = 1; q.sniffT = 0.2; } }),
+  groom: d => ({ name: 'groom', dur: d, fn(q, u, T) { T.sit = 1; T.groom = smoothstep(0, 0.1, u) * smoothstep(1, 0.85, u); T.lid = 0.35 * T.groom; } }),
+  dig: (d, x) => ({ name: 'dig', dur: d, fn(q, u, T, dt) { T.dig = smoothstep(0, 0.1, u) * smoothstep(1, 0.9, u); T.crouch = 0.4; T.headDown = 0.6; if (chance(dt * 14)) { Parts.add({ kind: 'crumb', x: x + rnd(-3, 3), y: groundAt(x) - 1, vx: -q.F * rnd(40, 110), vy: -rnd(60, 160), life: 1.2, c: pick(['#5a4430', '#6e5438', '#3e2e20']) }); if (chance(0.3)) Sqs.dig(x, groundAt(x), 0.6); } } }),
+  freeze: d => ({ name: 'freeze', dur: d, fn(q, u, T) { T.crouch = 1; T.tail = 'flat'; T.ears = -0.6; } }),
+  sploot: d => ({ name: 'sploot', dur: d, fn(q, u, T) { const k = smoothstep(0, 0.08, u) * smoothstep(1, 0.92, u); T.sploot = k; T.crouch = k; T.tail = 'drape'; T.lid = 0.55 * k; T.headDown = 0.4 * k; } }),
+  stretch: () => ({ name: 'stretch', dur: 1.2, fn(q, u, T) { const k = Math.sin(u * PI); T.flex = k; T.crouch = 0.3 * k; T.jaw = u > 0.4 && u < 0.8 ? 0.8 : 0; } }),
+  stomp: () => ({ name: 'stomp', dur: 0.5, fn(q, u, T) { T.crouch = 0.2; if (Math.floor(u * 4) !== Math.floor((u - 0.04) * 4)) q.sp.hip.kick(-60); } }),
+  shake: () => ({ name: 'shake', dur: 0.6, fn(q, u, T) { T.fluff = 1; q.sp.ha.kick(Math.sin(u * 60) * 6); if (u > 0.1 && u < 0.6 && q.wet > 0.1 && chance(0.4)) Parts.add({ kind: 'drop', x: q.x + rnd(-10, 10), y: q.y - 10, vx: rnd(-80, 80), vy: rnd(-120, -20), life: 0.8 }); }, end(q) { q.wet *= 0.5; } }),
+  chew: d => ({ name: 'chew', dur: d, fn(q, u, T) { T.sit = 1; T.paws = 1; T.jaw = 0.5 + 0.5 * Math.sin(u * d * 30); } }),
+  hop: () => ({ name: 'hop', dur: 0.35, fn(q, u, T) { if (u < 0.05) q.sp.hip.kick(120); T.flex = Math.sin(u * PI); } }),
+};
+class SqMind {
+  constructor(q, mem) {
+    this.q = q; this.mem = mem; this.P = mem.pers; this.t = 0;
+    this.d = { hunger: 0.4, thirst: 0.2, energy: 0.8, hoard: 0.45, explore: 0.5, play: 0.35, groom: 0.3 };
+    this.e = { fear: 0, anger: 0, joy: 0.2, curious: 0.4, frustr: 0, surprise: 0, content: 0.4, wary: 0.25 };
+    this.task = null; this.decideT = 0.4; this.history = []; this.gazeLock = null; this.scanT = 0; this.scanPt = null; this.timers = [];
+    this.bird = { d: 999, appr: 0, seen: false, threat: 0, prevD: 999 }; this.lastStartle = -99; this.vocalT = rnd(12, 30); this.notes = [];
+    this.dug = []; // where it has dug recently (the bird may suspect it)
+  }
+  note(s) { this.notes.push((this.t | 0) + 's ' + s); if (this.notes.length > 8) this.notes.shift(); }
+  know(type) { const k = this.mem.know; return k[type] || (k[type] = { fam: 0, edible: null }); }
+  get rel() { return this.mem.bird; }
+  // ---- drives ----
+  updateDrives(dt) {
+    const d = this.d, asleep = this.q.sleeping > 0.5;
+    d.hunger = clamp(d.hunger + dt / 420 * (asleep ? 0.25 : 1)); d.thirst = clamp(d.thirst + dt / 900 * (asleep ? 0.2 : 1));
+    d.energy = clamp(d.energy + (asleep ? dt / 140 : -dt / 3600 * (this.q.gaitK > 0.5 ? 2 : 1)));
+    d.hoard = clamp(d.hoard + dt / 380 * (1 - d.hunger * 0.5)); d.explore = clamp(d.explore + dt / 260);
+    d.play = clamp(d.play + dt / 300 * (1 - d.hunger * 0.7) * (1 - this.e.fear)); d.groom = clamp(d.groom + dt / 520 + this.q.wet * dt / 60);
+  }
+  // ---- perception: the bird above all ----
+  perceive(dt) {
+    const q = this.q, B = this.bird, hx = q.headW[0], hy = q.headW[1];
+    const canSee = !q.inDen || q.peek > 0.4;
+    if (typeof bird === 'undefined' || !bird) return;
+    const d = dist(bird.cx, bird.cy, hx, hy); B.seen = canSee && d < 700;
+    B.appr = damp(B.appr, (B.prevD - d) / Math.max(dt, 1e-3), 8, dt); B.prevD = d; B.d = d;
+    // a bird flying fast at it is a threat; familiarity and goodwill soften it
+    const sp = Math.hypot(bird.vx || 0, bird.vy || 0), flying = bird.mode === 'fly';
+    const mobbing = mind && mind.task && (mind.task.name === 'mobSquirrel');
+    // what counts as a threat: a bird diving at it (mobbing, or flying to land right where it is). A bird merely flying
+    // past to its own perches in the same tree only makes it start, less so as it gets used to the bird.
+    const fa = flying && bird.action instanceof Fly ? bird.action : null, aimed = fa && fa.tx !== undefined && Math.abs(fa.tx - q.x) < 45 && Math.abs((fa.surf ? fa.surf.top(fa.tx) ?? q.y : (fa.o.ty ?? q.y)) - q.y) < 70;
+    let th = 0, startle = 0;
+    if (B.seen && flying && d < 150) { const k = clamp((B.appr - 60) / 260) * clamp(1 - d / 150); if (aimed || mobbing) th = k * 1.6 + (sp > 200 && d < 70 ? 0.4 : 0); else startle = k * (1 - this.rel.fam * 0.7); }
+    if (B.seen && d < 40 && !flying && bird.grounded && B.appr > 40) th = Math.max(th, 0.35);
+    th *= 1 - clamp(this.rel.val, 0, 1) * 0.5 - this.rel.fam * 0.15; if (mobbing && d < 220) th = Math.max(th, 0.4); if (mobbing && flying && d < 130) th = Math.max(th, 0.75 - this.rel.fam * 0.15);
+    if (startle > 0.4 && this.t - this.lastStartle > 2) { this.lastStartle = this.t; this.e.surprise = 0.7; q.flick(0.8); q.sp.hip.kick(-40); this.e.fear = clamp(this.e.fear + startle * 0.15); }
+    B.threat = th; this.rel.fam = Math.min(1, this.rel.fam + (B.seen && d < 400 ? dt * 0.0015 : 0));
+  }
+  hearSound(kind, x, y, s, o) {
+    const q = this.q, d = dist(x, y, q.x, q.y); if (d > 900) return;
+    if (q.sleeping > 0.5 && (d > 220 || s < 0.4)) return;
+    if (kind === 'crack' && o && o.droppedBy === 'bird') {
+      // it heard the bird crack a walnut: learn where, and think about the kernel
+      if (o.crackedOn === 'stone') this.mem.anvil = { x: o.x };
+      this.lockGaze({ x, y }, 1.5, 2); this.e.curious = clamp(this.e.curious + 0.3);
+      if (o.kernel && !this.task?.pri) this.later(rnd(0.1, 0.4), () => { const k = o.kernel; if (k && !k.removed && !k.held && d < 420 && this.P.bold + this.d.hunger * 0.5 + (this.rel.robbed ? 0.2 : 0) > 0.55 && this.e.fear < 0.4) this.startTask('grabKernel', this.runGrab(k), 6); });
+    } else if (s > 0.35 && d < 260 && kind !== 'distant') { this.e.surprise = 0.8; this.lockGaze({ x, y }, 1, 2); if (s > 0.6 && d < 140) { this.e.fear = clamp(this.e.fear + 0.2); q.flick(1); } }
+  }
+  hearBird(type, x, y) { // the bird's calls: alarms make it take cover, scolding at it makes it angry or scared
+    const q = this.q, d = dist(x, y, q.x, q.y); if (d > 900) return;
+    if (type === 'alarm' || type === 'squawk') {
+      const mine = mind && mind.task && mind.task.name === 'mobSquirrel';
+      this.e.fear = clamp(this.e.fear + (mine ? 0.25 : 0.4) * (1 - this.P.bold * 0.5)); this.lockGaze({ x, y }, 1.2, 2); q.flick(1);
+      if (!mine && this.e.fear > 0.45 && !(this.task && this.task.pri >= 9) && !q.inDen) this.flee(x, y, 0.6);
+    } else if (type === 'rattle' && d < 350) { if (this.P.bold > 0.5) this.e.anger = clamp(this.e.anger + 0.15); else this.e.fear = clamp(this.e.fear + 0.12); this.lockGaze({ x, y }, 1, 1); }
+    else if (d < 500 && chance(0.4)) this.lockGaze({ x, y }, 0.8, 1);
+  }
+  sawCache(who, o, x) { // the bird buried something
+    if (who !== 'bird' || !this.bird.seen || this.bird.d > 480 || this.q.sleeping > 0.5) return;
+    const watching = this.att === 'bird' || chance(0.5 + this.P.curious * 0.3); if (!watching) return;
+    this.mem.birdCaches.push({ id: o.id, x: x + rnd(-6, 6), t: Date.now() }); if (this.mem.birdCaches.length > 6) this.mem.birdCaches.shift();
+    this.lockGaze({ x, y: groundAt(x) }, 1.5, 2); if (DEBUG) this.note('saw the bird bury something at ' + Math.round(x));
+  }
+  // ---- emotions → body ----
+  updateEmotion(dt) {
+    const e = this.e, B = this.bird;
+    e.fear = Math.max(0, e.fear - dt * (0.12 + this.P.bold * 0.1)); e.anger = Math.max(0, e.anger - dt * 0.05); e.surprise = Math.max(0, e.surprise - dt * 1.5);
+    e.frustr = Math.max(0, e.frustr - dt * 0.02); e.joy = Math.max(0, e.joy - dt * 0.03);
+    e.wary = clamp(e.wary + dt * (B.seen && B.d < 200 ? 0.02 * (1 - this.rel.val) : -0.015));
+    e.content = damp(e.content, clamp(0.35 * (1 - this.d.hunger) + 0.3 * (1 - e.fear) + 0.2 * e.joy - e.anger * 0.5 - e.frustr * 0.3 + 0.1), 0.2, dt);
+    const m = this.q.mood; m.fear = e.fear; m.anger = e.anger; m.content = e.content; m.alert = clamp(0.25 + e.fear * 0.7 + e.surprise * 0.5 + e.wary * 0.4); m.aro = clamp(0.2 + Math.max(e.fear, e.anger, e.joy * 0.7, e.surprise));
+  }
+  // ---- reflexes ----
+  reflexes(dt) {
+    const q = this.q, B = this.bird;
+    if ((this.task && this.task.pri >= 9) || (q.inDen && q.peek < 0.3)) return;
+    if (B.threat > 0.55 && this.t - this.lastStartle > 1.2) {
+      this.lastStartle = this.t; this.e.fear = clamp(this.e.fear + B.threat * 0.6); this.e.surprise = 1; q.flick(1.3); q.sp.hip.kick(-60); q.sp.ears.kick(-8);
+      if (mind && mind.task && mind.task.name === 'mobSquirrel') this.rel.val = clamp(this.rel.val - 0.03, -1, 1);
+      if (q.held && chance(0.5)) { const o = q.drop(rnd(-40, 40), -60); if (o) this.lostTo = { o, t: this.t }; }
+      if (this.e.fear > 0.5 || q.loc.k === 's' && q.loc.s === GROUND) this.flee(bird.cx, bird.cy, B.threat);
+      else this.startTask('standoff', this.runStandoff(), 8);
+    }
+  }
+  flee(x, y, s) { this.startTask('flee', this.runFlee(x, y, s), 9); }
+  *runFlee(x, y, s) {
+    const q = this.q; this.say(s > 0.7 ? 'chuk' : 'chatter', { n: rndi(3, 5) });
+    if (q.held && chance(0.6)) q.drop(0, -30);
+    // up the trunk, into the den if it is badly scared
+    if (s > 0.75 || this.e.fear > 0.7) yield* this.goTo({ k: 'd' }, { fast: true });
+    else yield* this.goTo({ k: 't', y: clamp(q.y - rnd(100, 220), SQNAV.top + 20, SQNAV.base - 60) }, { fast: true });
+    this.lockGaze('bird', 3, 3);
+    if (this.q.inDen) { this.q.peekT = 0; yield* this.wait(rnd(2, 5)); this.q.peekT = 1; yield* this.wait(rnd(2, 4)); if (this.e.fear < 0.4) this.q.peekT = 0; return; }
+    yield* this.doG(SG.freeze(rnd(1.5, 3)));
+    if (this.bird.seen && this.bird.d < 400) { this.say('chatter', { dur: rnd(0.8, 1.6) }); q.flick(1); }
+    this.e.wary = clamp(this.e.wary + 0.3);
+  }
+  *runStandoff() { // too close to bolt from: flatten, flag the tail, scold
+    const q = this.q; this.lockGaze('bird', 3, 3); yield* this.face(bird.cx);
+    yield* this.doG(SG.freeze(rnd(0.6, 1.2))); this.say('chatter', { dur: rnd(0.6, 1.2) }); q.flick(1.2); yield* this.doG(SG.stomp());
+    this.e.anger = clamp(this.e.anger + 0.25);
+  }
+  // ---- attention & gaze ----
+  lockGaze(target, dur, pri = 1) { if (this.gazeLock && this.gazeLock.pri > pri && this.gazeLock.until > this.t) return; this.gazeLock = { target, until: this.t + dur, pri }; }
+  resolve(tg) { if (!tg) return null; if (tg === 'bird') return typeof bird !== 'undefined' && bird ? { x: bird.hx, y: bird.hy } : null; if (tg instanceof Obj) return tg.removed ? null : { x: tg.x, y: tg.y }; return tg; }
+  attention(dt) {
+    const q = this.q, B = this.bird; let g = null; this.att = null;
+    if (this.gazeLock && this.gazeLock.until > this.t) g = this.resolve(this.gazeLock.target); else this.gazeLock = null;
+    if (!g && B.seen) { const s = (0.3 + clamp(Math.hypot(bird.vx || 0, bird.vy || 0) / 250) * 0.5) * (1 - B.d / 750) * (1 + this.e.wary + (1 - this.rel.fam) * 0.5); if (s > 0.35) { g = { x: bird.hx, y: bird.hy }; this.att = 'bird'; } }
+    if (!g) {
+      this.scanT -= dt;
+      if (this.scanT < 0 || !this.scanPt) { this.scanT = rnd(0.5, 2.2); const r = Math.random();
+        if (r < 0.35) this.scanPt = { x: q.x + q.F * rnd(40, 200), y: q.y + rnd(-20, 40) }; else if (r < 0.6) this.scanPt = { x: q.x + rnd(-300, 300), y: q.y - rnd(60, 300) };
+        else { const o = pick(OBJS.filter(o => !o.cached && !o.held && dist(o.x, o.y, q.x, q.y) < 300)); this.scanPt = o ? { x: o.x, y: o.y } : { x: q.x + q.F * 120, y: q.y - 20 }; } }
+      g = this.scanPt;
+    }
+    q.lookAt = g;
+    // turn round to look at something behind, when standing about
+    if (g && q.lookBehind && q.grounded && !q.action && !q.gest.length && this.e.fear < 0.6 && chance(dt * 2)) q.turn(-q.F);
+    if (q.inDen && g) q.F = sign(g.x - SQNAV.den.x) || q.F;
+  }
+  // ---- deciding ----
+  decide(dt) {
+    if (this.frozen) return; this.decideT -= dt;
+    if (this.task && this.task.pri >= 8) return; if (this.task && this.decideT > 0) return;
+    this.decideT = rnd(0.6, 1.4);
+    const cands = [], fm = this.failMemo || (this.failMemo = {});
+    for (const B of SQB) { let r; try { r = B.score(this); } catch (err) { console.error('sq ' + B.name, err); r = null; }
+      if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
+    cands.sort((p, q) => q.s - p.s); this.cands = cands; const best = cands[0]; if (!best) return;
+    if (!this.task) { this.begin(best); return; }
+    const cur = this.task; if (best.B.name === cur.name) { cur.score = best.s; return; }
+    if (cur.lock && this.t < cur.lock) return;
+    if (best.s > (cur.score || 0) * 1.35 + 0.12 + (best.B.pri || 0) * 0.05) this.begin(best);
+  }
+  begin(c) { this.startTask(c.B.name, c.B.run(this, c.arg), c.B.pri || 1); this.task.score = c.s; this.task.lock = this.t + (c.B.lock || 1.5); this.task.fk = c.B.name + ':' + (c.arg && c.arg.id || ''); this.history.push(c.B.name); if (this.history.length > 12) this.history.shift(); }
+  startTask(name, gen, pri) { if (this.task) this.abortTask(); this.task = { name, gen, pri, t0: this.t, score: 0 }; }
+  abortTask() { const t = this.task; if (!t) return; this.task = null; try { t.gen.return(); } catch (err) { console.error(err); } this.cleanup(); }
+  cleanup() { const q = this.q; q.clearGestures(); q.sleeping = 0; if (q.action instanceof SqRun || q.action instanceof SqClimb) q.action = null; }
+  stepTask() {
+    const t = this.task; if (!t) return; let r;
+    try { r = t.gen.next(); } catch (err) { console.error('sq task ' + t.name, err); r = { done: true }; this.cleanup(); }
+    if (r.done && this.task === t) { this.task = null; this.cleanup(); this.decideT = rnd(0.2, 0.7); if (t.fk && this.t - t.t0 < 3) (this.failMemo || (this.failMemo = {}))[t.fk] = this.t; }
+  }
+  later(dt, fn) { this.timers.push({ t: this.t + dt, fn }); }
+  runTimers() { for (let i = this.timers.length - 1; i >= 0; i--) if (this.t >= this.timers[i].t) { const f = this.timers[i].fn; this.timers.splice(i, 1); f(); } }
+  // ---- voice ----
+  say(type, o = {}) {
+    const q = this.q, [x, y] = q.mouthW; if (q.inDen && q.peek < 0.3 && type !== 'muk') return 0;
+    let d = 0; if (type === 'chuk') d = Sqs.chuk(x, y, o.n || 3); else if (type === 'chatter') d = Sqs.chatter(x, y, o.dur || 1); else if (type === 'squeak') d = Sqs.squeak(x, y); else if (type === 'quaa') d = Sqs.quaa(x, y); else if (type === 'muk') d = Sqs.muk(x, y); else if (type === 'teeth') Sqs.teeth(x, y);
+    q.sp.jaw.kick(12); const n = Math.max(1, Math.round(d * 6)); for (let i = 1; i < n; i++) this.later(i * 0.16, () => q.sp.jaw.kick(10));
+    if (typeof mind !== 'undefined' && mind && mind.hearSquirrel) mind.hearSquirrel(type, x, y);
+    return d;
+  }
+  ambientVocal(dt) {
+    if (this.q.sleeping > 0.5) return; this.vocalT -= dt; if (this.vocalT > 0) return; this.vocalT = rnd(14, 40) / (0.5 + this.P.vocal);
+    if (this.e.fear > 0.4) return; const r = Math.random();
+    if (this.e.anger > 0.25 && this.bird.seen) { this.say('chatter', { dur: rnd(0.5, 1.2) }); this.q.flick(1); }
+    else if (r < 0.35) this.say('muk'); else if (r < 0.55 && this.e.content > 0.45) this.say('quaa'); else if (r < 0.7) { this.say('squeak'); }
+  }
+  // ---- helpers for routines ----
+  *wait(t) { const end = this.t + t; while (this.t < end) yield; }
+  *waitFor(fn, max = 5) { const end = this.t + max; while (!fn() && this.t < end) yield; }
+  *doG(g) { const h = this.q.gesture(g.name, g.dur, g.fn, g.end); while (!h.done) yield; }
+  here() { const q = this.q; return q.loc.k === 's' ? { k: 's', s: q.loc.s, x: q.x } : q.loc.k === 't' ? { k: 't', y: q.y } : q.loc.k === 'd' ? { k: 'd' } : null; }
+  *goTo(dest, o = {}) {
+    const q = this.q; while (q.loc.k === 'a' || q.action instanceof SqLeap || q.action instanceof SqDen) yield;
+    q.action = null; const from = this.here(); if (!from || !dest) return false;
+    if (dest.k === 's' && !sqStandable(dest.x, dest.s)) { let ok = false; for (let k = 1; k < 14 && !ok; k++) for (const sd of [1, -1]) if (sqStandable(dest.x + sd * k * 6, dest.s)) { dest = { k: 's', s: dest.s, x: dest.x + sd * k * 6 }; ok = true; break; } if (!ok) return false; }
+    const legs = sqRoute(from, dest), speed = o.fast ? 220 : o.speed || (this.e.fear > 0.4 ? 200 : 150);
+    for (const L of legs) {
+      let act;
+      if (L.a === 'run') act = new SqRun(L.s, L.x, { speed: L.s === GROUND || o.speed ? speed : Math.min(speed, 130) });
+      else if (L.a === 'climb') act = new SqClimb(L.y);
+      else if (L.a === 'leap' || L.a === 'off') act = new SqLeap(q, { k: 's', s: L.s, x: L.x });
+      else if (L.a === 'on') act = new SqLeap(q, { k: 't', y: L.y });
+      else if (L.a === 'den') act = new SqDen(true); else if (L.a === 'unden') act = new SqDen(false);
+      if (!act) continue; q.action = act;
+      while (!act.done) { if (q.action !== act) return false; yield; }
+    }
+    return true;
+  }
+  *face(x) { const q = this.q, d = sign(x - q.x); if (Math.abs(x - q.x) > 3 && d !== q.F && q.loc.k === 's') { q.turn(d); yield* this.waitFor(() => q.turnT >= 1, 0.5); } }
+  spot(kind) {
+    const N = SQNAV, L = [];
+    const along = (s, a, b) => ({ k: 's', s, x: lerp(s.jx, s.tip, rnd(a, b)) });
+    if (kind === 'perch' || kind === 'sun' || kind === 'lookout') { for (const s of N.limbs) L.push(along(s, 0.25, 0.85)); for (const s of SQ_PERCHES()) if (s.id !== 'tin') L.push({ k: 's', s, x: lerp(s.x0, s.x1, rnd(0.3, 0.7)) }); }
+    if (kind === 'ground') for (let i = 0; i < 5; i++) { const x = chance(0.6) ? rnd(260, 1060) : rnd(1060, 1660); if (sqStandable(x, GROUND)) L.push({ k: 's', s: GROUND, x }); }
+    if (kind === 'trunk') L.push({ k: 't', y: rnd(SQNAV.top + 40, SQNAV.base - 80) });
+    return L;
+  }
+  pickSpot(kind, fn) { let best = null, bs = -1e9; for (const p of this.spot(kind)) { const s = fn ? fn(p) : rnd(); if (s > bs) { bs = s; best = p; } } return best; }
+  locY(p) { return p.k === 's' ? p.s.top(p.x) : p.k === 't' ? p.y : SQNAV.den.y; }
+  canReach(o) { const q = this.q; return q.loc.k === 's' && !q.action && dist(q.mouthW[0], q.mouthW[1], o.x, o.y) < 15 + o.r; }
+  objSurf(o) { // a surface the squirrel could stand on to reach o, if any
+    const sup = supportBelow(o.x, o.y + o.r * 0.5 - 2), s = sup.s; if (s === GROUND) return sqStandable(o.x, GROUND) ? GROUND : null;
+    return SQ_PERCHES().includes(s) ? s : null;
+  }
+  *approach(o) {
+    for (let i = 0; i < 3; i++) {
+      if (o.removed || (o.held && o.held !== this.q)) return false; if (this.canReach(o)) { yield* this.face(o.x); return true; }
+      const s = this.objSurf(o); if (!s) return false; const side = sign(this.q.x - o.x) || -this.q.F;
+      let x = o.x + side * 11; if (!sqStandable(x, s)) x = o.x - side * 11; if (!sqStandable(x, s)) return false;
+      this.lockGaze(o, 1.5, 1); if (!(yield* this.goTo({ k: 's', s, x }))) return false; yield* this.face(o.x);
+    }
+    return this.canReach(o);
+  }
+  *pickUp(o) {
+    const q = this.q; if (o.removed || !this.canReach(o) || (o.held && o.held !== q)) return false;
+    this.lockGaze(o, 1, 2); yield* this.doG(SG.sniff(0.35)); if (o.removed || (o.held && o.held !== q) || !this.canReach(o)) return false;
+    q.grab(o); Snd.peck(o.x, o.y, 'nut', 0.15); const k = this.know(o.type); k.fam = Math.min(1, k.fam + 0.1); return true;
+  }
+  *fetch(o) { for (let i = 0; i < 3; i++) { if (o.removed) return false; if (this.q.held === o) return true; if (!(yield* this.approach(o))) { if (o.removed) return false; continue; } if (yield* this.pickUp(o)) return true; } return this.q.held === o; }
+  // carry to somewhere a little safer to eat: a perch if the bird is near, else stay
+  *settleToEat() { const q = this.q; if (this.bird.seen && this.bird.d < 220 && this.rel.val < 0.3) { const p = this.pickSpot('perch', p => -dist(p.x, this.locY(p), q.x, q.y) * 0.3 + dist(p.x, this.locY(p), bird.cx, bird.cy) * 0.5 + rnd(0, 80)); if (p) yield* this.goTo(p); } }
+  *eatHeld() {
+    const q = this.q, o = q.held; if (!o || !o.def.edible) return false;
+    const dur = o.type === 'kernel' ? rnd(3, 5) : o.type === 'berry' ? rnd(1.2, 2) : rnd(2, 3.5);
+    q.paws = 1; const end = this.t + dur; const g = q.gesture('chew', dur, SG.chew(dur).fn);
+    while (this.t < end) { if (q.held !== o) { g.done = true; return false; } if (chance(0.12)) { Sqs.gnaw(q.mouthW[0], q.mouthW[1], 0.5); if (chance(0.3)) Parts.add({ kind: 'crumb', x: q.mouthW[0], y: q.mouthW[1], vx: rnd(-30, 30), vy: rnd(-40, 10), life: 1.5, c: '#d8c690' }); } o.a += 0.05; yield; }
+    if (q.held === o) { q.held = null; o.held = null; removeObj(o); }
+    this.d.hunger = clamp(this.d.hunger - (o.type === 'kernel' ? 0.4 : o.food * 1.6)); this.e.joy = clamp(this.e.joy + 0.12); this.know(o.type).edible = true;
+    if (o.type === 'kernel') this.mem.counts.kernels++;
+    if (chance(0.4)) yield* this.doG(SG.groom(rnd(1, 2)));
+    return true;
+  }
+  *gnawHeld() { // walnuts: it can open them with its teeth, given time; practice makes it quicker
+    const q = this.q, o = q.held; if (!o || o.type !== 'walnut') return false; const sk = this.mem.skills;
+    const dur = rnd(7, 11) * (1 - sk.gnaw * 0.5); const end = this.t + dur; const g = q.gesture('gnaw', dur + 1, SG.chew(dur + 1).fn);
+    let nextShell = this.t + 1;
+    while (this.t < end) {
+      if (q.held !== o || this.e.fear > 0.55) { g.done = true; return false; }
+      if (chance(0.16)) Sqs.gnaw(q.mouthW[0], q.mouthW[1], 0.8);
+      o.a += Math.sin(this.t * 3) * 0.04 + 0.02;
+      if (this.t > nextShell) { nextShell = this.t + rnd(0.8, 1.6); Parts.add({ kind: 'crumb', x: q.mouthW[0], y: q.mouthW[1] + 2, vx: rnd(-50, 50), vy: rnd(-60, 0), life: 2.5, c: '#6a4a2a' }); }
+      yield;
+    }
+    g.done = true; if (q.held !== o) return false;
+    q.held = null; o.held = null; removeObj(o); this.mem.counts.nuts++; sk.gnaw = Math.min(1, sk.gnaw + 0.08);
+    for (const sx of [-1, 1]) spawn('shell', q.mouthW[0] + sx * 3, q.mouthW[1] + 2, { vx: sx * rnd(20, 60), vy: rnd(-80, -30) });
+    const k = spawn('kernel', q.mouthW[0], q.mouthW[1], {}); q.grab(k); q.paws = 1;
+    this.e.joy = clamp(this.e.joy + 0.2); if (chance(0.3)) this.say('muk');
+    return yield* this.eatHeld();
+  }
+  // bury what it holds: dig, place, pat down. If the bird is watching and has robbed it before, it may only pretend.
+  *cacheHeld() {
+    const q = this.q, o = q.held; if (!o) return false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let best = null, bs = -1e9;
+      for (let i = 0; i < 6; i++) { const x = chance(0.55) ? rnd(200, 1080) : rnd(1080, 1660); if (!sqStandable(x, GROUND)) continue; const bd = this.bird.seen ? Math.abs(x - bird.cx) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 30);
+        const s = Math.min(bd, 500) * (0.5 + this.rel.robbed * 0.2) - Math.abs(x - q.x) * 0.25 - (old ? 180 : 0) + rnd(0, 120); if (s > bs) { bs = s; best = x; } }
+      if (best === null) return false;
+      if (!(yield* this.goTo({ k: 's', s: GROUND, x: best }))) return false;
+      // look round: is it being watched?
+      yield* this.doG(SG.alert(rnd(0.5, 0.9))); this.lockGaze('bird', 0.6, 2); yield* this.wait(0.3);
+      const watched = typeof bird !== 'undefined' && bird && this.bird.seen && this.bird.d < 420 && mind && mind.task && mind.task.name !== 'sleep';
+      if (watched && attempt < 2 && chance(clamp(0.15 + this.rel.robbed * 0.3 + this.rel.stole * 0.05))) {
+        // a feint: dig, pretend to bury, keep the nut and go elsewhere
+        const site = q.x + q.F * 12; yield* this.doG(SG.dig(rnd(1.2, 1.8), site)); this.mem.counts.fakes++; this.dug.push({ x: site, t: this.t });
+        if (DEBUG) this.note('fake cache: the bird is watching'); World_onCache && World_onCache('sqFake', o, site); continue;
+      }
+      const site = q.x + q.F * 12; if (!sqStandable(site, GROUND)) continue;
+      yield* this.doG(SG.dig(rnd(1.3, 2), site)); if (q.held !== o) return false;
+      const ob = q.drop(); ob.x = site; ob.y = groundAt(site) - 1; ob.vx = ob.vy = 0; ob.cached = 1; ob.rest = true; ob.cacheOwner = 'sq';
+      yield* this.doG(SG.dig(0.6, site)); for (let i = 0; i < 3; i++) Parts.add({ kind: 'leaf', x: site + rnd(-5, 5), y: groundAt(site) - 2, vx: 0, vy: 0, a: rnd(TAU), av: 0, ph: rnd(TAU), life: 30, c: pick(['#9a6a32', '#b88a3a', '#7a5a2a']), landed: true });
+      this.mem.caches.push({ id: ob.id, x: site + rnd(-8, 8), t: Date.now() }); if (this.mem.caches.length > 10) this.mem.caches.shift();
+      this.mem.counts.cached++; this.d.hoard = clamp(this.d.hoard - 0.35); this.e.content = clamp(this.e.content + 0.06);
+      World_onCache && World_onCache('sq', ob, site);
+      return true;
+    }
+    return false;
+  }
+  // dig around a remembered spot, sniffing; finds whatever is buried there (its own, or the bird's)
+  *search(x, tries = 3) {
+    const q = this.q;
+    for (let i = 0; i < tries; i++) {
+      const sx = clamp(x + (i ? rnd(-26, 26) : 0), SQ_RANGE[0] + 10, SQ_RANGE[1] - 10); if (!sqStandable(sx - q.F * 10, GROUND)) continue;
+      if (!(yield* this.goTo({ k: 's', s: GROUND, x: sx - 12 }))) return null; yield* this.face(sx);
+      yield* this.doG(SG.sniff(rnd(0.6, 1.1)));
+      const found = OBJS.find(o => o.cached && !o.held && Math.abs(o.x - (q.x + q.F * 12)) < 18 + i * 4);
+      yield* this.doG(SG.dig(rnd(0.9, 1.5), q.x + q.F * 12)); this.dug.push({ x: q.x + q.F * 12, t: this.t }); if (this.dug.length > 8) this.dug.shift();
+      if (found && !found.removed && !found.held) { found.cached = 0; found.rest = false; yield* this.wait(0.1); if (yield* this.fetch(found)) return found; }
+    }
+    return null;
+  }
+  dugAt(x, within = 60) { return this.dug.some(d => Math.abs(d.x - x) < 30 && this.t - d.t < within * 10); }
+  // ---- grabbing a kernel the bird just cracked ----
+  *runGrab(k) {
+    const q = this.q; this.lockGaze(k, 1, 3);
+    if (!(yield* this.goTo({ k: 's', s: GROUND, x: k.x + (q.x < k.x ? -11 : 11) }, { fast: true }))) return;
+    if (k.removed || k.held) { this.e.frustr = clamp(this.e.frustr + 0.2); this.say('chatter', { dur: 0.6 }); return; }
+    if (!(yield* this.fetch(k))) return;
+    this.rel.stole++; this.e.joy = clamp(this.e.joy + 0.3); this.mem.skills.gnaw = this.mem.skills.gnaw; if (DEBUG) this.note('stole a kernel from the bird');
+    if (mind && mind.onSquirrelTook) mind.onSquirrelTook(k);
+    const p = this.pickSpot('perch', p => dist(p.x, this.locY(p), bird.cx, bird.cy) * 0.6 - dist(p.x, this.locY(p), q.x, q.y) * 0.3); if (p) yield* this.goTo(p, { fast: true });
+    if (q.held === k) yield* this.eatHeld();
+  }
+  // ---- events from the bird ----
+  onRobbed(o) { // the bird snatched something from it
+    this.rel.robbed++; this.rel.val = clamp(this.rel.val - 0.12, -1, 1); this.e.anger = clamp(this.e.anger + 0.6); this.e.surprise = 1; this.q.flick(1.4);
+    this.say('chatter', { dur: 1.4 }); this.later(0.6, () => { if (!(this.task && this.task.pri >= 8) && this.P.bold > 0.35) this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'robbed'), 7); });
+  }
+  onCacheRaided(o) { // it saw the bird dig up one of its caches
+    const c = this.mem.caches.find(c => c.id === o.id); if (c) this.mem.caches.splice(this.mem.caches.indexOf(c), 1);
+    if (!this.bird.seen || this.bird.d > 520 || this.q.sleeping > 0.5) return;
+    this.rel.robbed++; this.rel.val = clamp(this.rel.val - 0.12, -1, 1); this.e.anger = clamp(this.e.anger + 0.55); this.lockGaze('bird', 2.5, 3); this.q.flick(1.3);
+    this.later(0.2, () => this.say('chatter', { dur: 1.4 })); if (DEBUG) this.note('saw the bird dig up its cache');
+    if (this.P.bold + this.e.anger * 0.4 > 0.6 && !(this.task && this.task.pri >= 8)) this.later(0.8, () => this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'robbed'), 7));
+  }
+  onTailPulled() {
+    const q = this.q; this.rel.tails++; this.e.surprise = 1; q.sp.hip.kick(140); q.flick(1.5); q.turn(-q.F);
+    const playful = this.rel.val > 0.15 && this.e.fear < 0.3; this.rel.val = clamp(this.rel.val + (playful ? 0.02 : -0.05), -1, 1);
+    if (playful) { this.say('squeak'); this.e.joy = clamp(this.e.joy + 0.2); this.later(0.3, () => this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'play'), 7)); }
+    else { this.e.anger = clamp(this.e.anger + 0.4); this.say('chatter', { dur: 1 }); this.later(0.3, () => { if (this.P.bold + this.e.anger * 0.5 > 0.55) this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'tail'), 7); else this.flee(bird.cx, bird.cy, 0.5); }); }
+  }
+  // ---- main update ----
+  update(dt) {
+    this.t += dt; const q = this.q;
+    this.updateDrives(dt); this.perceive(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
+    q.peek = damp(q.peek, q.inDen ? (q.peekT || 0) : 0, 3, dt);
+    // slowly, a quiet life side by side makes the bird familiar and less of a threat
+    if (this.bird.seen && this.bird.d < 300 && this.e.fear < 0.2 && this.e.anger < 0.2) this.rel.val = clamp(this.rel.val + dt * 0.0004, -1, 0.6);
+  }
+}
+
+// ---------- the squirrel's behaviours ----------
+const SQB = [];
+const SQBEH = o => SQB.push(o);
+const sqFood = o => o.def.edible && !o.held && !o.bush && !o.cached && !o.inJar && !o.def.alive && !o.removed && o.x > SQ_RANGE[0] && o.x < SQ_RANGE[1];
+SQBEH({ name: 'rest', lock: 3, score: m => ({ s: 0.13 + m.e.content * 0.05 }), run: function* (m) {
+  const q = m.q;
+  if (q.loc.k === 'd') yield* m.goTo({ k: 't', y: SQNAV.den.y - 30 });
+  if (q.loc.k === 's' && q.loc.s === GROUND && chance(0.6)) { const p = m.pickSpot('perch', p => -dist(p.x, m.locY(p), q.x, q.y) * 0.2 + rnd(0, 150)); if (p) yield* m.goTo(p); }
+  if (q.loc.k === 't') { const p = m.pickSpot('perch', p => -Math.abs(m.locY(p) - q.y) * 0.5 + rnd(0, 100)); if (p) yield* m.goTo(p); }
+  const end = m.t + rnd(5, 12);
+  while (m.t < end) {
+    const r = Math.random();
+    if (r < 0.3) yield* m.doG(SG.sit(rnd(1.5, 4))); else if (r < 0.42) yield* m.doG(SG.alert(rnd(1, 2.5)));
+    else if (r < 0.55 + m.d.groom * 0.2) { yield* m.doG(SG.groom(rnd(1.5, 3.5))); m.d.groom = clamp(m.d.groom - 0.15); }
+    else if (r < 0.62) { q.flick(0.7); yield* m.wait(0.6); } else if (r < 0.68) yield* m.doG(SG.stretch());
+    else if (r < 0.75 && q.loc.k === 's') { q.turn(-q.F); yield* m.wait(0.5); }
+    else if (r < 0.82 && q.loc.k === 's' && q.loc.s !== GROUND) { const nx = q.x + rnd(-25, 25); if (sqStandable(nx, q.loc.s)) yield* m.goTo({ k: 's', s: q.loc.s, x: nx }); }
+    else yield* m.wait(rnd(0.6, 1.8));
+  }
+} });
+SQBEH({ name: 'den', pri: 2, lock: 20, score: m => {
+  const dusk = W.dayT > 0.77 || W.dayT < 0.23, s = (dusk ? 0.5 : 0) + W.night * 1.3 + (1 - m.d.energy) * 0.7 + W.rain * 0.9 - (m.d.hunger > 0.8 ? 0.3 : 0); return s > 0.3 ? { s } : null;
+}, run: function* (m) {
+  const q = m.q; yield* m.goTo({ k: 'd' }); if (q.loc.k !== 'd') return;
+  while (W.night > 0.15 || W.rain > 0.3 || m.d.energy < 0.85) {
+    q.sleeping = 1; q.peekT = 0; yield* m.wait(rnd(20, 50)); q.sleeping = 0;
+    q.peekT = 1; m.lockGaze({ x: q.x + rnd(-300, 300), y: q.y + rnd(-50, 200) }, 2, 1); yield* m.wait(rnd(2, 5)); q.peekT = 0;
+    if (m.d.hunger > 0.85 && W.night < 0.5) break;
+  }
+  q.peekT = 1; yield* m.wait(rnd(1, 3)); m.say('muk');
+} });
+SQBEH({ name: 'forage', lock: 4, score: m => (W.night > 0.5 || W.rain > 0.5) ? null : { s: (m.d.hunger * 0.5 + m.d.explore * 0.15 + m.d.hoard * 0.1) * (1 - m.e.fear) * (m.bird.seen && m.bird.d < 150 && m.rel.val < 0 ? 0.6 : 1) }, run: function* (m) {
+  const q = m.q, p = m.pickSpot('ground'); if (!p) return; if (!(yield* m.goTo(p))) return;
+  const end = m.t + rnd(10, 22);
+  while (m.t < end) {
+    const nx = q.x + rnd(-50, 50); if (sqStandable(nx, GROUND)) yield* m.goTo({ k: 's', s: GROUND, x: nx }, { speed: 45 });
+    yield* m.doG(SG.sniff(rnd(0.5, 1.2)));
+    // a buried thing nearby? it can smell it
+    const sx = q.x + q.F * 12, smelled = OBJS.find(o => o.cached && !o.held && Math.abs(o.x - sx) < 30 && chance(0.55));
+    if (smelled) { const f = yield* m.search(smelled.x, 2);
+      if (f) { if (f.cacheOwner === 'bird') { m.mem.counts.pilfered++; if (DEBUG) m.note('dug up one of the bird\'s caches'); if (mind && mind.onCacheRaided) mind.onCacheRaided(f, 'sq'); } else { m.mem.counts.recovered++; m.mem.caches = m.mem.caches.filter(c => c.id !== f.id); }
+        if (f.type === 'walnut') { if (m.d.hunger > 0.45) yield* m.gnawHeld(); else yield* m.cacheHeld(); } else if (f.def.edible) yield* m.eatHeld(); else yield* m.drop(); return; } }
+    if (chance(0.35)) { yield* m.doG(SG.dig(rnd(0.6, 1.2), sx)); if (chance(0.4)) { Parts.add({ kind: 'crumb', x: sx, y: groundAt(sx) - 2, vx: 0, vy: -30, life: 0.5, c: '#d8c690' }); yield* m.doG(SG.chew(rnd(0.8, 1.4))); m.d.hunger = clamp(m.d.hunger - 0.05); } }
+    if (chance(0.3)) yield* m.doG(SG.alert(rnd(0.6, 1.4)));
+  }
+  m.d.explore = clamp(m.d.explore - 0.2);
+} });
+SqMind.prototype.drop = function* () { this.q.drop(0, -20); yield* this.wait(0.1); };
+SQBEH({ name: 'nut', lock: 5, score: m => {
+  if (m.e.fear > 0.45 || W.night > 0.6) return null; let best = null, bs = 0;
+  for (const o of OBJS) { if (o.type !== 'walnut' || o.held || o.cached || o.inJar || o.removed || !m.objSurf(o)) continue; if (o.x < SQ_RANGE[0] || o.x > SQ_RANGE[1]) continue;
+    const d = dist(o.x, o.y, m.q.x, m.q.y), bn = typeof bird !== 'undefined' && bird ? dist(o.x, o.y, bird.x, bird.y) : 999;
+    const s = (m.d.hunger * 0.65 + m.d.hoard * 0.55 + 0.1) / (1 + d / 700) * (bn < 60 ? 0.4 + m.P.bold * 0.5 : 1); if (s > bs) { bs = s; best = o; } }
+  return best ? { s: bs, arg: best } : null;
+}, run: function* (m, o) {
+  const q = m.q; m.lockGaze(o, 0.8, 2); yield* m.wait(rnd(0.2, 0.5));
+  if (!(yield* m.fetch(o))) return;
+  if (m.d.hunger > 0.4 || m.d.hoard < 0.3) { yield* m.settleToEat(); yield* m.gnawHeld(); }
+  else yield* m.cacheHeld();
+} });
+SQBEH({ name: 'eat', score: m => {
+  if (m.d.hunger < 0.12 || m.e.fear > 0.5) return null; let best = null, bs = 0;
+  for (const o of OBJS) { if (!sqFood(o) || !m.objSurf(o)) continue; const k = m.know(o.type); const known = k.edible === false ? 0 : k.edible ? 1 : 0.5; const d = dist(o.x, o.y, m.q.x, m.q.y);
+    const s = (m.d.hunger + 0.15) * known / (1 + d / 600) * (o.type === 'kernel' ? 1.3 : 1); if (s > bs) { bs = s; best = o; } }
+  return best ? { s: bs * 1.1, arg: best } : null;
+}, run: function* (m, o) { if (!(yield* m.fetch(o))) return; yield* m.settleToEat(); yield* m.eatHeld(); } });
+SQBEH({ name: 'berries', score: m => {
+  if (m.d.hunger < 0.15 || W.night > 0.6 || m.e.fear > 0.4) return null; const ripe = Bush.anchors.filter(a => a.berry && a.berry.ripe >= 1 && !a.berry.held); if (!ripe.length) return null;
+  return { s: (m.d.hunger * 0.7 + 0.05) * (m.bird.seen && Math.abs(bird.cx - 1255) < 120 ? 0.5 : 1) };
+}, run: function* (m) {
+  const q = m.q, bush = SURFMAP.bush; let n = rndi(1, 3);
+  while (n-- > 0) {
+    const ripe = Bush.anchors.filter(a => a.berry && a.berry.ripe >= 1 && !a.berry.held); if (!ripe.length) break;
+    ripe.sort((p, r) => Math.abs(p.x - q.x) - Math.abs(r.x - q.x)); const an = ripe[0], berry = an.berry;
+    const x = clamp(an.x + (an.x < 1255 ? 10 : -10), bush.x0 + 4, bush.x1 - 4);
+    if (!(yield* m.goTo({ k: 's', s: bush, x }))) return; yield* m.face(an.x); Sqs.rustle(q.x, q.y, 0.5);
+    // stretch up for it
+    const g = q.gesture('reach', 0.6, (q, u, T) => { T.tall = 1; T.paws = 0.6; });
+    yield* m.wait(0.35); if (!berry.removed && !berry.held && dist(q.mouthW[0], q.mouthW[1], berry.x, berry.y) < 40) { q.grab(berry); Snd.pluck(berry.x, berry.y); } g.done = true;
+    if (q.held === berry) yield* m.eatHeld(); else break;
+    if (m.d.hunger < 0.12) break;
+  }
+} });
+SQBEH({ name: 'retrieve', score: m => m.mem.caches.length && m.d.hunger > 0.38 && W.night < 0.6 && m.e.fear < 0.4 ? { s: m.d.hunger * 0.8, arg: m.mem.caches[0] } : null, run: function* (m, c) {
+  m.mem.caches.splice(m.mem.caches.indexOf(c), 1);
+  // memory blurs with time: the older the cache, the wider it searches
+  const age = (Date.now() - c.t) / 1000, err = Math.min(30, age / 60 * 6);
+  const f = yield* m.search(c.x + rnd(-err, err), 3 + (err > 15 ? 1 : 0));
+  if (f) { m.mem.counts.recovered++; if (f.type === 'walnut') { yield* m.settleToEat(); yield* m.gnawHeld(); } else if (f.def.edible) yield* m.eatHeld(); return; }
+  // gone. Who took it? If it saw the bird near there lately, it knows
+  m.mem.counts.lost++; m.e.frustr = clamp(m.e.frustr + 0.3);
+  const suspect = mind && mind.dugNear && mind.dugNear(c.x);
+  if (suspect) { m.rel.robbed++; m.rel.val = clamp(m.rel.val - 0.1, -1, 1); m.e.anger = clamp(m.e.anger + 0.4); m.lockGaze('bird', 2, 2); m.say('chatter', { dur: 1.2 }); m.q.flick(1.2); if (DEBUG) m.note('the bird stole its cache'); }
+  else yield* m.doG(SG.alert(1));
+} });
+SQBEH({ name: 'pilfer', lock: 4, score: m => {
+  if (!m.mem.birdCaches.length || W.night > 0.6 || m.e.fear > 0.35) return null; const c = m.mem.birdCaches[m.mem.birdCaches.length - 1];
+  const watched = m.bird.seen && m.bird.d < 300; return { s: (0.3 + m.d.hunger * 0.35 + m.d.hoard * 0.15) * (watched ? 0.3 : 1) * (0.6 + m.P.bold * 0.5), arg: c };
+}, run: function* (m, c) {
+  m.mem.birdCaches.splice(m.mem.birdCaches.indexOf(c), 1);
+  if (m.bird.seen && m.bird.d < 300) { yield* m.doG(SG.alert(1)); if (m.bird.d < 220) return; }
+  const f = yield* m.search(c.x, 2); if (!f) return;
+  m.mem.counts.pilfered++; m.e.joy = clamp(m.e.joy + 0.25); if (mind && mind.onCacheRaided) mind.onCacheRaided(f, 'sq');
+  if (f.type === 'walnut') { if (m.d.hunger > 0.4) { yield* m.settleToEat(); yield* m.gnawHeld(); } else yield* m.cacheHeld(); } else if (f.def.edible) yield* m.eatHeld(); else yield* m.drop();
+} });
+SQBEH({ name: 'watchBird', score: m => {
+  if (!m.bird.seen || m.bird.d > 520 || m.e.fear > 0.5 || !mind) return null; const t = mind.task ? mind.task.name : '';
+  const interesting = (t === 'crackNut' ? 0.45 : 0) + (t === 'cache' || t === 'eat' ? 0.2 : 0) + (bird.held && bird.held.type === 'walnut' ? 0.15 : 0);
+  return { s: ((1 - m.rel.fam) * 0.3 + interesting) * m.P.curious * (m.history.slice(-2).includes('watchBird') ? 0.5 : 1) };
+}, run: function* (m) {
+  const q = m.q; const p = m.pickSpot('lookout', p => -Math.abs(dist(p.x, m.locY(p), bird.cx, bird.cy) - 160) + rnd(0, 80)); if (p) yield* m.goTo(p);
+  const end = m.t + rnd(4, 9);
+  while (m.t < end && m.bird.seen) { m.lockGaze('bird', 1.2, 2); yield* m.face(bird.cx); yield* m.doG(chance(0.6) ? SG.alert(rnd(0.8, 1.8)) : SG.sit(rnd(1, 2))); if (chance(0.25)) q.flick(0.6); }
+  m.rel.fam = Math.min(1, m.rel.fam + 0.05);
+} });
+SQBEH({ name: 'scrounge', lock: 6, score: m => {
+  if (!m.mem.anvil || !mind || !mind.task || mind.task.name !== 'crackNut' || m.e.fear > 0.35 || m.P.bold < 0.3) return null;
+  return { s: (m.d.hunger * 0.5 + 0.3) * m.P.bold };
+}, run: function* (m) { // wait near the anvil stone while the bird drops its walnut, ready to dash in
+  const q = m.q, ax = m.mem.anvil.x, side = q.x < ax ? -1 : 1; yield* m.goTo({ k: 's', s: GROUND, x: clamp(ax + side * rnd(60, 90), SQ_RANGE[0], SQ_RANGE[1]) });
+  const end = m.t + 20; while (m.t < end && mind.task && mind.task.name === 'crackNut') { m.lockGaze('bird', 0.5, 2); yield* m.doG(SG.alert(rnd(0.6, 1.2))); }
+} });
+SQBEH({ name: 'chaseBird', pri: 1, lock: 4, score: m => {
+  if (!m.bird.seen || m.e.fear > 0.4 || typeof bird === 'undefined' || !bird) return null;
+  const nearDen = dist(bird.cx, bird.cy, SQNAV.den.x, SQNAV.den.y) < 120, onMyTree = bird.surf && bird.surf.kind === 'branch' && Math.abs(bird.cy - m.q.y) < 120 && m.bird.d < 160;
+  const atMyCache = bird.grounded && m.mem.caches.some(c => Math.abs(c.x - bird.x) < 40);
+  const play = m.rel.val > 0.2 && m.d.play > 0.5 && m.bird.d < 260;
+  const s = (nearDen ? 0.45 : 0) + (onMyTree ? 0.25 : 0) + (atMyCache ? 0.45 : 0) + m.e.anger * 0.6 + (play ? m.d.play * m.P.play * 0.5 : 0);
+  return s > 0.15 ? { s: s * (0.4 + m.P.terr * 0.4 + m.P.bold * 0.4) * (1 - m.e.fear), arg: play && !nearDen && !atMyCache ? 'play' : 'drive' } : null;
+}, run: function* (m, why) {
+  const q = m.q, playful = why === 'play'; m.rel.chased++;
+  if (!playful) { yield* m.doG(SG.stomp()); m.say('chatter', { dur: rnd(0.6, 1.2) }); q.flick(1.3); } else m.say('squeak');
+  if (mind && mind.onSquirrelCharge) mind.onSquirrelCharge(playful);
+  // rush at the bird where it is; it usually goes
+  for (let i = 0; i < 3; i++) {
+    if (!m.bird.seen) break; const bx = bird.cx, by = bird.cy;
+    let dest = null; const s = supportBelow(bx, by + 10).s;
+    if (s === GROUND) dest = { k: 's', s: GROUND, x: clamp(bx + (q.x < bx ? -14 : 14), SQ_RANGE[0], SQ_RANGE[1]) };
+    else if (s.kind === 'branch' && s.id && s.id.startsWith('branch')) { const sl = SQNAV.limbs.find(l => bx > l.x0 && bx < l.x1 && Math.abs(l.top(bx) - s.top(bx)) < 18); if (sl) dest = { k: 's', s: sl, x: bx + (q.x < bx ? -14 : 14) }; }
+    else if (SQ_PERCHES().includes(s)) dest = { k: 's', s, x: bx };
+    if (!dest || !sqStandable(dest.x, dest.s)) break;
+    yield* m.goTo(dest, { fast: true });
+    if (m.bird.d > 60 || bird.mode === 'fly') break;
+  }
+  m.lockGaze('bird', 2, 2); yield* m.face(bird.cx);
+  if (playful) { m.e.joy = clamp(m.e.joy + 0.2); m.d.play = clamp(m.d.play - 0.3); m.rel.played++; m.rel.val = clamp(m.rel.val + 0.03, -1, 1); yield* m.doG(SG.hop()); if (chance(0.5)) m.say('squeak'); }
+  else { m.e.anger = clamp(m.e.anger - 0.4); yield* m.doG(SG.alert(1)); m.say('chuk', { n: 2 }); q.flick(1); }
+} });
+SQBEH({ name: 'scold', score: m => m.bird.seen && m.e.anger > 0.3 && m.bird.d < 400 ? { s: m.e.anger * 0.8 } : null, run: function* (m) {
+  const q = m.q; m.lockGaze('bird', 3, 2); yield* m.face(bird.cx);
+  for (let i = 0; i < rndi(2, 4); i++) { yield* m.doG(SG.freeze(0.4)); m.say(chance(0.6) ? 'chatter' : 'chuk', { dur: rnd(0.6, 1.3), n: 3 }); q.flick(1.2); yield* m.doG(SG.stomp()); yield* m.wait(rnd(0.3, 0.8)); }
+  m.e.anger = clamp(m.e.anger - 0.35);
+} });
+SQBEH({ name: 'play', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 || m.e.fear > 0.3 || m.d.hunger > 0.7) ? null : { s: m.d.play * m.P.play * 0.7 }, run: function* (m) {
+  // zoomies: a burst of racing up and down the tree, leaping between branches, and twisting hops
+  const q = m.q; m.e.joy = clamp(m.e.joy + 0.2);
+  for (let i = 0; i < rndi(3, 6); i++) {
+    const r = Math.random();
+    if (r < 0.35) yield* m.goTo({ k: 't', y: rnd(SQNAV.top + 40, SQNAV.base - 40) }, { fast: true });
+    else if (r < 0.7) { const p = m.pickSpot('perch'); if (p) yield* m.goTo(p, { fast: true }); }
+    else { if (q.loc.k === 's') { yield* m.doG(SG.hop()); q.turn(-q.F); yield* m.doG(SG.hop()); if (chance(0.5)) m.say('squeak'); } }
+    if (chance(0.3)) q.flick(0.8);
+  }
+  m.d.play = clamp(m.d.play - 0.5);
+} });
+SQBEH({ name: 'sploot', lock: 8, score: m => (!W.sunUp || W.sunEl < 0.4 || W.rain > 0.1 || m.e.fear > 0.2 || m.d.hunger > 0.7) ? null : { s: 0.1 + m.e.content * 0.12 - (m.history.includes('sploot') ? 0.08 : 0) }, run: function* (m) {
+  const q = m.q, p = m.pickSpot('sun', p => (p.s.id && p.s.id.startsWith('sq') ? 80 : 0) - Math.abs(m.locY(p) - q.y) * 0.2 + rnd(0, 100)); if (!p || !(yield* m.goTo(p))) return;
+  yield* m.doG(SG.sploot(rnd(15, 35))); m.e.content = clamp(m.e.content + 0.2); m.d.energy = clamp(m.d.energy + 0.05);
+} });
+SQBEH({ name: 'groom', score: m => ({ s: (m.d.groom * 0.4 + m.q.wet * 0.6) * (1 - m.e.fear) }), run: function* (m) {
+  const q = m.q; if (q.wet > 0.2) yield* m.doG(SG.shake());
+  for (let i = 0; i < rndi(2, 4); i++) yield* m.doG(SG.groom(rnd(1.5, 3)));
+  m.d.groom = clamp(m.d.groom - 0.5);
+} });
+SQBEH({ name: 'drink', score: m => m.d.thirst > 0.3 && W.night < 0.6 ? { s: m.d.thirst * 0.85 * (1 - m.e.fear) } : null, run: function* (m) {
+  const q = m.q; let x = W.wx0 - 4; for (let k = 0; k < 30 && !sqStandable(x, GROUND); k++) x -= 3;
+  if (!(yield* m.goTo({ k: 's', s: GROUND, x }))) return; yield* m.face(x + 40);
+  const g = q.gesture('drink', rnd(2, 3.5), (q, u, T) => { T.crouch = 0.8; T.headDown = 1; T.jaw = 0.4 + 0.4 * Math.sin(u * 60); }); while (!g.done) yield;
+  m.d.thirst = 0; yield* m.doG(SG.groom(1));
+} });
+SQBEH({ name: 'explore', lock: 4, score: m => W.night > 0.5 ? null : { s: m.d.explore * 0.35 * (1 - m.e.fear) }, run: function* (m) {
+  const q = m.q, targets = [...SQ_PERCHES().filter(s => s.id !== 'tin').map(s => ({ k: 's', s, x: lerp(s.x0, s.x1, rnd(0.3, 0.7)) })), { k: 's', s: GROUND, x: rnd(1350, 1660) }];
+  const p = pick(targets); if (!(yield* m.goTo(p))) return;
+  for (let i = 0; i < rndi(2, 4); i++) { yield* m.doG(chance(0.5) ? SG.sniff(rnd(0.6, 1.2)) : SG.alert(rnd(0.8, 1.6))); if (chance(0.3)) q.flick(0.6); }
+  // something new nearby? sniff it, maybe pick it up
+  const o = OBJS.find(o => !o.held && !o.cached && !o.removed && !o.def.alive && dist(o.x, o.y, q.x, q.y) < 160 && m.know(o.type).fam < 0.4 && m.objSurf(o));
+  if (o && (yield* m.approach(o))) { yield* m.doG(SG.sniff(1)); m.know(o.type).fam = Math.min(1, m.know(o.type).fam + 0.4); if (!o.def.edible && chance(0.3) && (yield* m.pickUp(o))) { yield* m.doG(SG.sit(1.2)); q.drop(q.F * 20, -40); } }
+  m.d.explore = clamp(m.d.explore - 0.4);
+} });
+SQBEH({ name: 'tin', lock: 5, score: m => {
+  if (m.e.fear > 0.3 || W.night > 0.6 || (m.tinT && m.t - m.tinT < 90)) return null; return { s: (m.d.hunger * 0.35 + m.e.curious * 0.15) * (0.3 + m.mem.skills.tin) };
+}, run: function* (m) { // gnaw at the lid of the treat tin; it learns that it opens
+  const q = m.q, sk = m.mem.skills; m.tinT = m.t; const s = SURFMAP.tin; if (!s) return;
+  if (!(yield* m.goTo({ k: 's', s, x: Tin.x + (q.x < Tin.x ? -8 : 8) }))) return; yield* m.face(Tin.x);
+  for (let i = 0; i < rndi(3, 6); i++) {
+    const g = q.gesture('gnaw', 0.8, (q, u, T) => { T.headDown = 0.8; T.jaw = 0.5 + 0.5 * Math.sin(u * 30); T.dig = 0.4; }); while (!g.done) yield;
+    Snd.peck(Tin.x, Tin.y - 24, 'metal', 0.5); Tin.pry = 0.4 + rnd(0.4); World_onSound && World_onSound('tin', Tin.x, Tin.y, 0.3, null);
+    if (chance(0.05 + sk.tin * 0.3)) { Tin.open(); sk.tin = Math.min(1, sk.tin + 0.15); m.e.joy = clamp(m.e.joy + 0.4); const t = spawn('treat', Tin.x - 6, Tin.y - 26, { vx: -30, vy: -100 }); yield* m.wait(0.5); if (yield* m.fetch(t)) yield* m.eatHeld(); return; }
+  }
+  sk.tin = Math.min(1, sk.tin + 0.03);
+} });
+
+// ===== 15d_interactions.js =====
+// ---------- the bird and the squirrel: how the bird perceives the squirrel and deals with it ----------
+// Each keeps a relationship with the other (familiarity, and a feeling from -1 to 1 built from what has happened between
+// them), remembered between visits. They watch each other, compete for walnuts, kernels, berries and treats, raid each
+// other's caches (the squirrel fakes burials when the bird watches; the bird learns where the squirrel digs), chase,
+// mob, tease and sometimes play, and each takes the other's alarm calls seriously.
+let World_onCache = null; // (who, object, x): someone buried something (or pretended to)
+Mind.prototype.sqRel = function () { return this.mem.sqRel || (this.mem.sqRel = { fam: 0, val: 0, robbed: 0, raided: 0, chasedBy: 0, teased: 0, stole: 0, fakes: 0 }); };
+Mind.prototype.sqSeen = function () { return typeof SQ !== 'undefined' && SQ && SQ.visible && this.sq && this.sq.seen; };
+Mind.prototype.perceiveSquirrel = function (dt) {
+  const s = this.sq || (this.sq = { d: 999, seen: false, prevD: 999, appr: 0 }); if (typeof SQ === 'undefined' || !SQ) return;
+  const b = this.b, [hx, hy] = b.headPos, d = dist(SQ.headW[0], SQ.headW[1], hx, hy), asleep = this.task && this.task.name === 'sleep' && b.sleeping > 0.5;
+  s.seen = SQ.visible && !asleep && d < 700; s.appr = damp(s.appr, (s.prevD - d) / Math.max(dt, 1e-3), 8, dt); s.prevD = d; s.d = d;
+  const r = this.sqRel(); if (s.seen && d < 400) r.fam = Math.min(1, r.fam + dt * 0.0015);
+  // a quiet life side by side slowly makes it less of a stranger
+  if (s.seen && d < 300 && this.e.fear < 0.2 && this.e.anger < 0.2) r.val = clamp(r.val + dt * 0.0004, -1, 0.6);
+  // the squirrel bounding right up to it: step or flutter aside
+  if (s.seen && b.grounded && !b.action && d < 34 && s.appr > 60 && !(this.task && this.task.pri >= 8) && this.t - (this.sqFlinchT || -9) > 2) {
+    this.sqFlinchT = this.t; this.flinch(clamp(0.5 - r.val * 0.4, 0.2, 0.8), SQ.x, SQ.y);
+  }
+};
+Mind.prototype.hearSquirrel = function (type, x, y) {
+  const b = this.b, d = dist(x, y, b.cx, b.cy); if (d > 900 || (this.task && this.task.name === 'sleep' && b.sleeping > 0.5 && d > 200)) return;
+  const r = this.sqRel(), atMe = this.sq && this.sq.seen && d < 360 && sqMind && sqMind.att === 'bird';
+  if (type === 'chuk') { // its alarm barks: something may be about, look round
+    this.e.fear = clamp(this.e.fear + 0.12 * (1 - this.P.bold * 0.5)); this.e.wary = clamp(this.e.wary + 0.2); b.sp.crest.kick(6);
+    this.lockGaze({ x, y }, 0.8, 2); this.later(0.8, () => this.lockGaze({ x: b.x + rnd(-400, 400), y: b.y - rnd(150, 400) }, 1, 2));
+  } else if (type === 'chatter' && atMe) { // scolding it: bold birds bristle, shy ones keep away
+    if (this.P.bold + this.e.anger * 0.5 > 0.55) { this.e.anger = clamp(this.e.anger + 0.12); b.sp.crest.kick(8); if (chance(0.3)) this.later(rnd(0.3, 0.8), () => this.say('rattle', { val: -0.4, aro: 0.6 })); }
+    else this.e.fear = clamp(this.e.fear + 0.1);
+    r.val = clamp(r.val - 0.01, -1, 1);
+  } else if (d < 500 && chance(0.4)) this.lockGaze({ x, y }, 0.8, 1);
+};
+Mind.prototype.onSquirrelCharge = function (playful) { // the squirrel rushes at it
+  const b = this.b, r = this.sqRel(); if (!this.sq || this.sq.d > 220) return; r.chasedBy++;
+  if (this.task && this.task.pri >= 8) return;
+  if (playful && r.val > 0.1) { this.e.joy = clamp(this.e.joy + 0.15); this.startTask('evade', this.runEvade(true), 8); }
+  else { this.e.fear = clamp(this.e.fear + 0.25 * (1 - this.P.bold * 0.6)); this.e.anger = clamp(this.e.anger + 0.15 * this.P.bold); r.val = clamp(r.val - 0.03, -1, 1); this.startTask('evade', this.runEvade(false), 8); }
+};
+Mind.prototype.runEvade = function* (playful) {
+  const b = this.b; this.say(playful ? 'rattle' : 'squawk', { val: playful ? 0.5 : -0.5, aro: 0.8 }, { vol: 0.7 });
+  if (playful && b.grounded && chance(0.5)) { const nx = b.x + sign(b.x - SQ.x) * rnd(30, 60); if (standable(nx, b.surf)) { yield* this.goTo(nx, b.surf, { hop: true }); this.lockGaze('sq', 2, 2); yield* this.wait(rnd(0.6, 1.4)); return; } }
+  const p = this.safePerch(SQ.x, SQ.y); yield* this.goTo(p.x, p.surf, { quick: true });
+  this.lockGaze('sq', 2.5, 2); yield* this.wait(rnd(1, 2.5));
+  if (!playful && this.e.anger > 0.3) { yield* this.doG(G.threat(0.8)); this.say('rattle', { val: -0.5, aro: 0.6 }); }
+};
+Mind.prototype.onSquirrelTook = function (k) { // it saw the squirrel snatch the kernel it had just cracked
+  if (!this.sq || !this.sq.seen) return; const r = this.sqRel(); r.robbed++; r.val = clamp(r.val - 0.12, -1, 1);
+  this.e.anger = clamp(this.e.anger + 0.5); this.e.frustr = clamp(this.e.frustr + 0.3); this.lockGaze('sq', 2, 3); this.later(0.3, () => this.say('rattle', { val: -0.7, aro: 0.8 }));
+  this.sqGrudge = this.t;
+};
+Mind.prototype.onCacheRaided = function (o, who) {
+  const c = this.mem.caches.find(c => c.id === o.id); if (c) this.mem.caches.splice(this.mem.caches.indexOf(c), 1);
+  if (!c || !this.sq || !this.sq.seen || dist(o.x, o.y, this.b.hx, this.b.hy) > 520) return; // it did not see
+  const r = this.sqRel(); r.raided++; r.val = clamp(r.val - 0.15, -1, 1); this.e.anger = clamp(this.e.anger + 0.55); this.lockGaze('sq', 2.5, 3);
+  this.later(0.2, () => this.say('alarm', { val: -0.8, aro: 0.9 }, { n: 2 })); this.sqGrudge = this.t; if (DEBUG) this.note('saw the squirrel dig up its cache');
+};
+Mind.prototype.sawSqCache = function (who, o, x) { // the squirrel buried something, or pretended to
+  if (!this.sq || !this.sq.seen || this.sq.d > 650 || (this.task && this.task.name === 'sleep')) return;
+  if (!(this.att.kind === 'sq' || (this.task && this.task.name === 'watchSquirrel') || chance(0.45 + this.P.curious * 0.35 - this.sq.d / 2000))) return;
+  const L = this.mem.sqCaches || (this.mem.sqCaches = []); L.push({ id: who === 'sq' ? o.id : -1, x: x + rnd(-5, 5), t: Date.now() }); if (L.length > 6) L.shift();
+  this.lockGaze({ x, y: groundAt(x) }, 1.5, 2); if (DEBUG) this.note('watched the squirrel bury something');
+};
+Mind.prototype.suspectSquirrel = function (x) { return typeof sqMind !== 'undefined' && sqMind && sqMind.dugAt(x); };
+Mind.prototype.dugNear = function (x) { return (this.dugLog || []).some(d => Math.abs(d.x - x) < 40 && this.t - d.t < 900); };
+Mind.prototype.logDig = function (x) { (this.dugLog || (this.dugLog = [])).push({ x, t: this.t }); if (this.dugLog.length > 8) this.dugLog.shift(); };
+{ const up = Mind.prototype.update; Mind.prototype.update = function (dt) { this.perceiveSquirrel(dt); up.call(this, dt); }; }
+
+// ---------- the bird's behaviours toward the squirrel ----------
+BEH({ name: 'watchSquirrel', score: m => {
+  if (!m.sqSeen() || m.sq.d > 520 || m.e.fear > 0.4) return null; const r = m.sqRel(), t = sqMind.task ? sqMind.task.name : '';
+  const interesting = (t === 'nut' || t === 'retrieve' || t === 'forage' ? 0.25 : 0) + (SQ.held ? 0.1 : 0);
+  return { s: ((1 - r.fam) * 0.35 + interesting) * m.P.curious * (m.history.slice(-2).includes('watchSquirrel') ? 0.5 : 1) };
+}, run: function* (m) {
+  const b = m.b; const p = m.pickSpot('view', p => -Math.abs(dist(p.x, p.surf.top(p.x), SQ.x, SQ.y) - 150) - Math.max(0, p.surf.top(p.x) - SQ.y) * 0.3 + rnd(0, 60)); yield* m.goTo(p.x, p.surf);
+  const end = m.t + rnd(4, 9);
+  while (m.t < end && m.sqSeen()) { m.lockGaze('sq', 1.2, 2); yield* m.face(SQ.x); if (chance(0.25)) yield* m.doG(chance(0.5) ? G.tailflick() : G.bob()); yield* m.wait(rnd(0.6, 1.4)); if (chance(0.12)) m.say('query', { val: 0, aro: 0.4 }, { vol: 0.5 }); }
+  const r = m.sqRel(); r.fam = Math.min(1, r.fam + 0.05);
+} });
+BEH({ name: 'mobSquirrel', lock: 4, score: m => {
+  if (!m.sqSeen() || m.sq.d > 460 || m.e.fear > 0.35 || W.night > 0.6) return null; const r = m.sqRel();
+  const atCache = SQ.grounded && m.mem.caches.some(c => Math.abs(c.x - SQ.x) < 60), atStash = Math.abs(SQ.x - SCN.stump.x) < 50 && SQ.y < SCN.stump.top + 5;
+  const grudge = m.sqGrudge && m.t - m.sqGrudge < 120 ? 0.3 : 0, robbedFood = SQ.held && SQ.held.def.edible && m.d.hunger > 0.4 ? 0.15 : 0;
+  const s = (atCache ? 0.5 : 0) + (atStash ? 0.2 : 0) + grudge + robbedFood + m.e.anger * 0.5 + (r.val < -0.2 ? 0.15 : 0);
+  return s > 0.15 ? { s: s * (0.4 + m.P.bold * 0.6) * (1 - m.e.fear) * (r.val > 0.4 ? 0.4 : 1) } : null;
+}, run: function* (m) {
+  const b = m.b; b.T.crest = 1;
+  // a perch near it, above if possible; then scold, and a diving pass or two
+  const p = m.pickSpot('view', p => -Math.abs(dist(p.x, p.surf.top(p.x), SQ.x, SQ.y) - 90) + (SQ.y - p.surf.top(p.x)) * 0.25 + rnd(0, 50)); yield* m.goTo(p.x, p.surf);
+  for (let i = 0; i < rndi(1, 3); i++) { m.lockGaze('sq', 1.5, 3); yield* m.face(SQ.x); yield* m.doG(G.threat(0.9)); m.say(chance(0.5) ? 'rattle' : 'alarm', { val: -0.7, aro: 0.8 }, { n: 2 }); yield* m.wait(rnd(0.4, 1)); }
+  for (let i = 0; i < rndi(1, 2) && m.sqSeen(); i++) {
+    const tx = SQ.x, ty = SQ.headW[1] - 34; const f = new Fly(b, tx, null, { ty, hoverT: 0.15, air: !b.grounded, speed: 360 }); yield* m.freeAction(); b.action = f;
+    m.say('squawk', { val: -0.6, aro: 0.9 }); while (!f.done) { f.tx = SQ.x; yield; }
+    const q = m.safePerch(SQ.x, SQ.y); yield* m.goTo(q.x, q.surf); m.lockGaze('sq', 1.5, 2); yield* m.wait(rnd(0.5, 1.2));
+  }
+  m.e.anger = clamp(m.e.anger - 0.4); m.sqRel().val = clamp(m.sqRel().val - 0.02, -1, 1); if (sqMind) sqMind.rel.mobbed++;
+} });
+BEH({ name: 'teaseSquirrel', lock: 4, score: m => {
+  if (!m.sqSeen() || m.sq.d > 420 || m.e.fear > 0.25 || !SQ.grounded || SQ.action || !SQ.tail || m.d.hunger > 0.7) return null; const r = m.sqRel();
+  if (r.val < -0.45 || (m.teaseT && m.t - m.teaseT < 90)) return null;
+  const tip = SQ.tail[SQ.tail.length - 1], s = supportBelow(tip.x, tip.y - 6).s; if (!standable(tip.x - SQ.F * 14, s)) return null;
+  return { s: m.d.play * m.P.play * (0.4 + m.P.bold * 0.6) * 0.6 * (1 + r.fam * 0.3) };
+}, run: function* (m) { // sneak up behind it and give its tail a tug, then off
+  const b = m.b; m.teaseT = m.t; if (!SQ.tail) return;
+  // the lowest part of the tail it can get its beak to (the tip often curls up over the squirrel's back)
+  const tailPt = () => { const T = SQ.tail; if (!T) return null; let best = null; for (let i = 5; i < T.length; i++) if (!best || T[i].y > best.y) best = T[i]; return best; };
+  const tip0 = tailPt(), s = supportBelow(tip0.x, tip0.y - 6).s, side = -SQ.F;
+  yield* m.goTo(tip0.x + side * 18, s); if (!m.sqSeen() || !SQ.tail) return; yield* m.face(SQ.x);
+  b.gesture('stalk', 0.6, (b, u, T) => { T.crouch = 0.8; T.ba = -0.2; T.neck = 0.3; }); yield* m.wait(rnd(0.3, 0.7));
+  let tip = tailPt(); if (tip && !m.canReach(tip.x, tip.y)) { const nx = tip.x + side * 15; if (standable(nx, b.surf)) yield* m.goTo(nx, b.surf, { hop: true }); yield* m.face(SQ.x); tip = tailPt(); }
+  if (!tip) return;
+  if (m.canReach(tip.x, tip.y)) { yield* m.peck(tip.x, tip.y, 'soft', 0.5); if (sqMind) sqMind.onTailPulled(); m.sqRel().teased++; m.e.joy = clamp(m.e.joy + 0.3); m.d.play = clamp(m.d.play - 0.4); }
+  const p = m.safePerch(SQ.x, SQ.y); yield* m.goTo(p.x, p.surf, { quick: true }); m.lockGaze('sq', 2, 2); if (chance(0.6)) m.say('rattle', { val: 0.7, aro: 0.7 }); yield* m.wait(1);
+  if (chance(0.4)) yield* m.glanceViewer(0.8);
+} });
+BEH({ name: 'raidSquirrel', lock: 4, score: m => {
+  const L = m.mem.sqCaches; if (!L || !L.length || W.night > 0.6 || m.e.fear > 0.35) return null;
+  const watched = m.sqSeen() && m.sq.d < 280 && sqMind && sqMind.att === 'bird';
+  return { s: (0.28 + m.d.hunger * 0.35) * (watched ? 0.3 : 1) * (1 - m.sqRel().fakes * 0.08), arg: L[L.length - 1] };
+}, run: function* (m, c) {
+  const b = m.b; m.mem.sqCaches.splice(m.mem.sqCaches.indexOf(c), 1);
+  yield* m.goTo(c.x - b.F * 14, GROUND); yield* m.face(c.x);
+  for (let i = 0; i < 2; i++) {
+    const px = c.x + (i ? rnd(-14, 14) : 0); yield* m.doG(G.dig([px, groundAt(px)])); m.logDig(px);
+    const o = OBJS.find(q => q.cached && !q.held && Math.abs(q.x - px) < 18);
+    if (o) { o.cached = 0; o.rest = false; if (yield* m.fetch(o)) { if (sqMind) sqMind.onCacheRaided(o);
+      m.e.joy = clamp(m.e.joy + 0.25); if (DEBUG) m.note('dug up the squirrel\'s cache');
+      if (o.def.edible && m.d.hunger > 0.25) yield* m.eatHeld(); else if (o.type === 'walnut') { /* it knows what to do with those */ yield* m.cacheHeld(); } else yield* m.dropHere(); return; } }
+  }
+  // nothing there: the squirrel only pretended
+  m.e.frustr = clamp(m.e.frustr + 0.25); m.sqRel().fakes++; yield* m.doG(G.wipe()); m.lockGaze('sq', 1.5, 2); if (chance(0.5)) m.say('query', { val: -0.3, aro: 0.5 });
+} });
+BEH({ name: 'stealFromSquirrel', lock: 3, score: m => {
+  if (!m.sqSeen() || !SQ.held || !SQ.held.def.edible || SQ.paws < 0.5 || m.sq.d > 420 || m.e.fear > 0.3 || (m.robSqT && m.t - m.robSqT < 60)) return null;
+  const r = m.sqRel(); return { s: m.d.hunger * 0.65 * (0.3 + m.P.bold * 0.7) * (1 - Math.max(0, r.val) * 0.6) * (SQ.held.type === 'kernel' ? 1.2 : 1), arg: SQ.held };
+}, run: function* (m, o) { // a hover-snatch from its paws
+  const b = m.b; m.robSqT = m.t; m.lockGaze(o, 1, 3); yield* m.wait(rnd(0.2, 0.6));
+  const f = new Fly(b, o.x - sign(o.x - b.x || 1) * 24, null, { ty: o.y + 24, hoverT: 0.4, air: !b.grounded, speed: 380 }); yield* m.freeAction(); b.action = f;
+  while (!f.done) { if (o.held !== SQ && o.held !== b) { if (f.ph === 'hover') f.o.hoverT = 0; } f.tx = o.x - b.F * 24; f.o.ty = o.y + 24;
+    if (f.ph === 'hover' && o.held === SQ) { b.reach = [o.x, o.y]; if (dist(...b.beakPoint(), o.x, o.y) < 13) { b.grab(o); f.o.hoverT = 0; Snd.flap(b.cx, b.cy, 1); if (sqMind) sqMind.onRobbed(o); } } yield; }
+  b.reach = null; const p = m.safePerch(SQ.x, SQ.y); yield* m.goTo(p.x, p.surf);
+  if (b.held === o) { m.sqRel().stole++; m.e.joy = clamp(m.e.joy + 0.3); m.sqRel().val = clamp(m.sqRel().val - 0.05, -1, 1); if (chance(0.5)) m.say('rattle', { val: 0.6, aro: 0.7 }); yield* m.eatHeld(); }
+} });
+
 // ===== 16_main.js =====
 // ---------- main: setup, input, camera, persistence, loop ----------
 const canvas = document.getElementById('c');
@@ -4872,8 +6025,9 @@ function loadMem() {
 function saveMem() {
   if (!MEM || !bird) return;
   MEM.lastSeen = Date.now(); MEM.heard = bird.voice.heard;
-  MEM.objects = OBJS.filter(o => !o.bush && !o.def.alive && o.type !== 'shell').map(o => ({ id: o.id, t: o.type, x: Math.round(o.x), y: Math.round(o.y), c: o.cached, col: o.col, j: o.inJar ? 1 : 0 }));
+  MEM.objects = OBJS.filter(o => !o.bush && !o.def.alive && o.type !== 'shell').map(o => ({ id: o.id, t: o.type, x: Math.round(o.x), y: Math.round(o.y), c: o.cached, ow: o.cacheOwner || undefined, col: o.col, j: o.inJar ? 1 : 0 }));
   if (bird.surf && bird.surf.kind !== 'hand') MEM.bird = { x: bird.x, s: bird.surf.id };
+  if (sqMind) { MEM.sq = sqMind.mem; MEM.sq.drives = sqMind.d; MEM.sq.pos = SQ.loc.k === 's' ? { k: 's', s: SQ.loc.s.id, x: Math.round(SQ.x) } : SQ.loc.k === 't' ? { k: 't', y: Math.round(SQ.y) } : { k: 'd' }; }
   MEM.drives = mind.d; MEM.dayT = W.dayT;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(MEM)); } catch (e) { }
 }
@@ -4883,7 +6037,7 @@ function defaultObjects() {
   P(1612, 'marble'); P(2712, 'bell'); P(880, 'stick'); P(760, 'walnut'); P(1180, 'walnut'); P(3330, 'cap'); P(1340, 'feather', { col: '#2f62d8' }); P(3250, 'leaf', { col: '#c49a3e' });
 }
 function restoreObjects(list) {
-  for (const s of list) { if (!OBJDEF[s.t]) continue; const o = spawn(s.t, s.x, s.y, { id: s.id, col: s.col }); o.cached = s.c || 0; if (s.j) { o.inJar = true; o.x = Jar.x + rnd(-6, 6); } }
+  for (const s of list) { if (!OBJDEF[s.t]) continue; const o = spawn(s.t, s.x, s.y, { id: s.id, col: s.col }); o.cached = s.c || 0; o.cacheOwner = s.ow || null; if (s.j) { o.inJar = true; o.x = Jar.x + rnd(-6, 6); } }
   if (!OBJS.some(o => o.type === 'pebble')) for (let i = 0; i < 6; i++) spawn('pebble', 2460 + i * 30, 1080);
 }
 // ---------- spawning: the world keeps offering things ----------
@@ -5123,6 +6277,7 @@ function render() {
   if (bird.cx > W.wx0 - 80 && bird.cx < W.wx1 + 80 && bird.cy > W.waterY - 260) {
     ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = bird.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; drawBird(ctx, p, { mirror: true }); p.cy = save; ctx.restore();
   }
+  if (SQ.visible && SQ.x > W.wx0 - 70 && SQ.y > W.waterY - 120 && SQ.loc.k !== 'd') { ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; ctx.translate(0, 2 * W.waterY); ctx.scale(1, -1); drawSquirrel(ctx, SQ, { mirror: true }); ctx.restore(); }
   ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.restore();
   Water.drawSurface(ctx); Water.drawFall(ctx);
   M('water');
@@ -5132,7 +6287,10 @@ function render() {
   M('objs');
   // cached items show as tiny mounds
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
-  for (const o of OBJS) { if (o.cached || o.inJar || o.held === bird || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
+  for (const o of OBJS) { if (o.cached || o.inJar || o.held === bird || o.held === SQ || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
+  // squirrel
+  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(ctx, SQ); }
+  M('squirrel');
   // bird
   const sup = bird.grounded ? { y: bird.y } : supportBelow(bird.cx, bird.cy); drawBirdShadow(ctx, bird.grounded ? bird.x : bird.cx, sup.y, bird.grounded ? 0 : sup.y - bird.cy - 20, 1);
   drawBird(ctx, bird.pose);
@@ -5167,6 +6325,7 @@ function step(dt) {
   Hand.update(dt);
   mind.update(dt);
   bird.update(dt);
+  sqMind.update(dt); SQ.update(dt);
   physics(dt); bushUpdate(dt); Tin.update(dt); Jar.tipping = Math.max(0, Jar.tipping - dt);
   Water.update(dt); Parts.update(dt); Parts.ambient(dt); Ambient.update(dt); Spawner.update(dt);
   Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });
@@ -5224,7 +6383,8 @@ function debugPanel() {
     `fear ${e.fear.toFixed(2)} anger ${e.anger.toFixed(2)} joy ${e.joy.toFixed(2)} cur ${e.curious.toFixed(2)} frus ${e.frustr.toFixed(2)} cont ${e.content.toFixed(2)} wary ${e.wary.toFixed(2)}\n` +
     `trust ${m.trust.toFixed(2)} fam ${m.fam.toFixed(2)} expect ${mind.expect.toFixed(2)} tol ${mind.tolerance().toFixed(0)} skills nut ${m.skills.nut.toFixed(2)} jar ${m.skills.jar.toFixed(2)} tin ${m.skills.tin.toFixed(2)}\n` +
     `day ${W.dayT.toFixed(3)} rain ${W.rain.toFixed(2)} fps ${(1000 / Q.ft).toFixed(0)} dpr ${View.dpr} objs ${OBJS.length}\n` +
-    (mind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + mind.notes.join('\n');
+    (mind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + mind.notes.join('\n') +
+    `\nSQUIRREL task ${sqMind.task ? sqMind.task.name : '-'} loc ${SQ.loc.k} hunger ${sqMind.d.hunger.toFixed(2)} hoard ${sqMind.d.hoard.toFixed(2)} fear ${sqMind.e.fear.toFixed(2)} anger ${sqMind.e.anger.toFixed(2)} rel ${sqMind.rel.val.toFixed(2)}/${MEM.sqRel ? MEM.sqRel.val.toFixed(2) : '-'} caches ${sqMind.mem.caches.length}\n` + (sqMind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + sqMind.notes.join('\n');
 }
 // ---------- boot ----------
 function boot() {
@@ -5232,7 +6392,15 @@ function boot() {
   initDynamic(); Ambient.init(); Hand.init();
   bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
   bird.mindHook = (dt) => mind.petBody(dt);
-  World_onSound = (kind, x, y, s, o) => mind.hearSound(kind, x, y, s, o);
+  // the squirrel in the walnut tree
+  SQ = new Squirrel(); MEM.sq = MEM.sq && MEM.sq.v === 1 ? Object.assign(sqDefaultMemory(), MEM.sq) : sqDefaultMemory(); sqMind = new SqMind(SQ, MEM.sq);
+  if (MEM.sq.drives) Object.assign(sqMind.d, MEM.sq.drives);
+  { const p = MEM.sq.pos, sf = p && p.k === 's' ? (p.s === 'ground' ? GROUND : SQNAV.limbs.find(l => l.id === p.s) || SURFMAP[p.s]) : null;
+    if (sf && sqStandable(p.x, sf)) SQ.place({ k: 's', s: sf }, p.x); else if (p && p.k === 't') SQ.place({ k: 't' }, clamp(p.y, SQNAV.top, SQNAV.base - 10)); else { SQ.place({ k: 'd' }); SQ.peekT = 1; } }
+  SQ.update(1 / 60);
+  World_onSound = (kind, x, y, s, o) => { mind.hearSound(kind, x, y, s, o); sqMind.hearSound(kind, x, y, s, o); };
+  World_onCache = (who, o, x) => { if (who === 'bird') sqMind.sawCache('bird', o, x); else mind.sawSqCache(who, o, x); };
+  { const say = bird.voice.say.bind(bird.voice); bird.voice.say = (type, x, y, emo, o) => { sqMind.hearBird(type, x, y); return say(type, x, y, emo, o); }; }
   if (MEM.objects && MEM.objects.length) restoreObjects(MEM.objects); else defaultObjects();
   for (const an of Bush.anchors) if (chance(0.6)) { const o = spawn('berry', an.x, an.y); o.bush = an; o.ripe = chance(0.8) ? 1 : rnd(0.3, 0.9); an.berry = o; }
   if (MEM.drives) Object.assign(mind.d, MEM.drives);
@@ -5279,7 +6447,7 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam };
+  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 boot();
 

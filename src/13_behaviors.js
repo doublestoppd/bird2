@@ -107,7 +107,7 @@ Mind.prototype.cacheHeld = function* () {
   }
   if (!b.held || !site) return;
   yield* this.doG(G.dig([site, groundAt(site)]));
-  const ob = b.drop(); if (!ob) return; ob.x = site; ob.y = groundAt(site) - 1; ob.vx = 0; ob.vy = 0; ob.cached = 1; ob.rest = true;
+  const ob = b.drop(); if (!ob) return; ob.x = site; ob.y = groundAt(site) - 1; ob.vx = 0; ob.vy = 0; ob.cached = 1; ob.rest = true; ob.cacheOwner = 'bird'; World_onCache && World_onCache('bird', ob, site);
   yield* this.peck(site, groundAt(site), 'soil', 0.5); yield* this.peck(site + b.F * 3, groundAt(site), 'soil', 0.4);
   for (let i = 0; i < 4; i++) Parts.add({ kind: 'leaf', x: site + rnd(-6, 6), y: groundAt(site) - 2, vx: 0, vy: 0, a: rnd(TAU), av: 0, ph: rnd(TAU), life: 30, c: pick(['#9a6a32', '#b88a3a']), landed: true });
   this.mem.caches.push({ id: ob.id, x: site, t: Date.now(), watched: Hand.present && dist(Hand.x, Hand.y, b.x, b.y) < 380, type: ob.type });
@@ -356,6 +356,7 @@ BEH({ name: 'retrieve', score: m => m.mem.caches.length && m.d.hunger > 0.35 && 
   // it's gone: search, then suspicion
   for (let i = 0; i < 3; i++) { const px = c.x + rnd(-14, 14); yield* m.doG(G.dig([px, groundAt(px)])); m.lockGaze({ x: c.x + rnd(-60, 60), y: groundAt(c.x) }, 0.7, 2); yield* m.wait(0.6); }
   m.e.frustr = clamp(m.e.frustr + 0.4); m.say('query', { val: -0.3, aro: 0.5 });
+  if (m.suspectSquirrel && m.suspectSquirrel(c.x)) { const r = m.sqRel(); r.raided++; r.val = clamp(r.val - 0.1, -1, 1); m.e.anger = clamp(m.e.anger + 0.45); m.sqGrudge = m.t; m.lockGaze('sq', 2, 3); m.say('rattle', { val: -0.6, aro: 0.7 }); if (DEBUG) m.note('blames the squirrel for its missing cache'); }
   if (Hand.present || c.watched) { yield* m.glanceViewer(1.2); m.lockGaze('hand', 1.5, 2); m.e.anger = clamp(m.e.anger + 0.25); m.trustDelta(-0.04, 'cache missing'); m.mem.counts.stolen++; m.say('rattle', { val: -0.5, aro: 0.6 }); }
   yield* m.doG(G.wipe());
 } });
