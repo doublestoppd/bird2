@@ -9,10 +9,10 @@ Mind.prototype.sqSeen = function () { return typeof SQ !== 'undefined' && SQ && 
 Mind.prototype.perceiveSquirrel = function (dt) {
   const s = this.sq || (this.sq = { d: 999, seen: false, prevD: 999, appr: 0 }); if (typeof SQ === 'undefined' || !SQ) return;
   const b = this.b, [hx, hy] = b.headPos, d = dist(SQ.headW[0], SQ.headW[1], hx, hy), asleep = this.task && this.task.name === 'sleep' && b.sleeping > 0.5;
-  s.seen = SQ.visible && !asleep && d < 700; s.appr = damp(s.appr, (s.prevD - d) / Math.max(dt, 1e-3), 8, dt); s.prevD = d; s.d = d;
+  s.seen = SQ.visible && !asleep && d < 700; if (s.prevD < 900) s.appr = damp(s.appr, (s.prevD - d) / Math.max(dt, 1e-3), 8, dt); s.prevD = d; s.d = d;
   const r = this.sqRel(); if (s.seen && d < 400) r.fam = Math.min(1, r.fam + dt * 0.0015);
   // a quiet life side by side slowly makes it less of a stranger
-  if (s.seen && d < 300 && this.e.fear < 0.2 && this.e.anger < 0.2) r.val = clamp(r.val + dt * 0.0004, -1, 0.6);
+  if (s.seen && d < 420 && this.e.fear < 0.2 && this.e.anger < 0.2) r.val = clamp(r.val + dt * 0.0009, -1, 0.6);
   // the squirrel bounding right up to it: step or flutter aside
   if (s.seen && b.grounded && !b.action && d < 34 && s.appr > 60 && !(this.task && this.task.pri >= 8) && this.t - (this.sqFlinchT || -9) > 2) {
     this.sqFlinchT = this.t; this.flinch(clamp(0.5 - r.val * 0.4, 0.2, 0.8), SQ.x, SQ.y);
@@ -78,7 +78,8 @@ BEH({ name: 'watchSquirrel', score: m => {
 } });
 BEH({ name: 'mobSquirrel', lock: 4, score: m => {
   if (!m.sqSeen() || m.sq.d > 460 || m.e.fear > 0.35 || W.night > 0.6) return null; const r = m.sqRel();
-  const atCache = SQ.grounded && m.mem.caches.some(c => Math.abs(c.x - SQ.x) < 60), atStash = Math.abs(SQ.x - SCN.stump.x) < 50 && SQ.y < SCN.stump.top + 5;
+  const digging = sqMind && sqMind.task && ['pilfer', 'retrieve', 'forage'].includes(sqMind.task.name); // only actually digging near a cache is provoking
+  const atCache = digging && SQ.grounded && m.mem.caches.some(c => Math.abs(c.x - SQ.x) < 45), atStash = Math.abs(SQ.x - SCN.stump.x) < 50 && SQ.y < SCN.stump.top + 5;
   const grudge = m.sqGrudge && m.t - m.sqGrudge < 120 ? 0.3 : 0, robbedFood = SQ.held && SQ.held.def.edible && m.d.hunger > 0.4 ? 0.15 : 0;
   const s = (atCache ? 0.5 : 0) + (atStash ? 0.2 : 0) + grudge + robbedFood + m.e.anger * 0.5 + (r.val < -0.2 ? 0.15 : 0);
   return s > 0.15 ? { s: s * (0.4 + m.P.bold * 0.6) * (1 - m.e.fear) * (r.val > 0.4 ? 0.4 : 1) } : null;
@@ -117,11 +118,12 @@ BEH({ name: 'raidSquirrel', lock: 4, score: m => {
   const watched = m.sqSeen() && m.sq.d < 280 && sqMind && sqMind.att === 'bird';
   return { s: (0.28 + m.d.hunger * 0.35) * (watched ? 0.3 : 1) * (1 - m.sqRel().fakes * 0.08), arg: L[L.length - 1] };
 }, run: function* (m, c) {
-  const b = m.b; m.mem.sqCaches.splice(m.mem.sqCaches.indexOf(c), 1);
+  const b = m.b;
   yield* m.goTo(c.x - b.F * 14, GROUND); yield* m.face(c.x);
+  { const ci = m.mem.sqCaches.indexOf(c); if (ci >= 0) m.mem.sqCaches.splice(ci, 1); }
   for (let i = 0; i < 2; i++) {
     const px = c.x + (i ? rnd(-14, 14) : 0); yield* m.doG(G.dig([px, groundAt(px)])); m.logDig(px);
-    const o = OBJS.find(q => q.cached && !q.held && Math.abs(q.x - px) < 18);
+    const o = OBJS.find(q => q.cached && !q.held && q.cacheOwner !== 'bird' && Math.abs(q.x - px) < 18);
     if (o) { o.cached = 0; o.rest = false; if (yield* m.fetch(o)) { if (sqMind) sqMind.onCacheRaided(o);
       m.e.joy = clamp(m.e.joy + 0.25); if (DEBUG) m.note('dug up the squirrel\'s cache');
       if (o.def.edible && m.d.hunger > 0.25) yield* m.eatHeld(); else if (o.type === 'walnut') { /* it knows what to do with those */ yield* m.cacheHeld(); } else yield* m.dropHere(); return; } }

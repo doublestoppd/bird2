@@ -1,6 +1,6 @@
 // ---------- procedural audio ----------
 const Snd = {
-  ctx: null, ok: false, cam: { x: 0, y: 0, hw: 400 }, vocalEnvs: [], muted: false,
+  ctx: null, _ok: false, get ok() { return this._ok && this.ctx.state === 'running'; }, cam: { x: 0, y: 0, hw: 400 }, vocalEnvs: [], muted: false,
   init() {
     if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -17,18 +17,17 @@ const Snd = {
     this.verbIn.connect(vlp); vlp.connect(this.verb); const vg = ctx.createGain(); vg.gain.value = 0.55; this.verb.connect(vg); vg.connect(this.master);
     // buses
     this.sfx = ctx.createGain(); this.sfx.gain.value = 1; this.sfx.connect(this.master);
-    this.amb = ctx.createGain(); this.amb.gain.value = 0.0; this.amb.connect(this.master); this.amb.gain.setTargetAtTime(1, ctx.currentTime + 0.5, 2.5);
+    this.amb = ctx.createGain(); this.amb.gain.value = 0.0; this.amb.connect(this.master); this.amb.gain.setTargetAtTime(1.8, ctx.currentTime + 0.5, 2.5);
     // buffers
-    const sr = ctx.sampleRate, N = sr * 2;
-    const white = ctx.createBuffer(1, N, sr), pink = ctx.createBuffer(1, N, sr), brown = ctx.createBuffer(1, N, sr);
-    const w = white.getChannelData(0), p = pink.getChannelData(0), b = brown.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
-    for (let i = 0; i < N; i++) {
-      const x = Math.random() * 2 - 1; w[i] = x;
+    // noise beds: a few seconds each, of different lengths so their repeats never line up, crossfaded so the loop point is seamless
+    const sr = ctx.sampleRate;
+    const loop = (sec, gen) => { const N = Math.round(sec * sr), F = Math.round(sr * 0.25), tmp = new Float32Array(N + F); gen(tmp); const buf = ctx.createBuffer(1, N, sr), d = buf.getChannelData(0);
+      for (let i = 0; i < N; i++) d[i] = tmp[i]; for (let i = 0; i < F; i++) { const u = i / F; d[i] = tmp[i] * u + tmp[N + i] * (1 - u); } return buf; };
+    const white = loop(4.3, a => { for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; });
+    const pink = loop(5.9, a => { let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0; for (let i = 0; i < a.length; i++) { const x = Math.random() * 2 - 1;
       b0 = 0.99886 * b0 + x * 0.0555179; b1 = 0.99332 * b1 + x * 0.0750759; b2 = 0.969 * b2 + x * 0.153852; b3 = 0.8665 * b3 + x * 0.3104856; b4 = 0.55 * b4 + x * 0.5329522; b5 = -0.7616 * b5 - x * 0.016898;
-      p[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + x * 0.5362) * 0.11; b6 = x * 0.115926;
-      last = (last + 0.02 * x) / 1.02; b[i] = last * 3.5;
-    }
+      a[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + x * 0.5362) * 0.11; b6 = x * 0.115926; } });
+    const brown = loop(7.1, a => { let last = 0; for (let i = 0; i < a.length; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; a[i] = last * 3.5; } });
     this.white = white; this.pink = pink; this.brown = brown;
     // periodic waves
     const mk = (fn, n = 40) => { const re = new Float32Array(n), im = new Float32Array(n); for (let k = 1; k < n; k++) im[k] = fn(k); return ctx.createPeriodicWave(re, im); };
@@ -39,7 +38,7 @@ const Snd = {
       nasal: mk(k => Math.exp(-Math.pow((k - 4) / 3, 2)) * 0.9 + 0.3 / k),
       pure: mk(k => k === 1 ? 1 : k === 2 ? 0.06 : 0),
     };
-    this.ok = true;
+    this._ok = true;
     this.startAmbience();
   },
   makeIR(sec, decay) {
@@ -60,12 +59,12 @@ const Snd = {
     const c = this.cam; const dx = x - c.x, dy = y - c.y; const d = Math.hypot(dx * 0.85, dy * 1.2);
     const pan = clamp(dx / (c.hw * 1.7), -0.85, 0.85);
     const g = 1 / (1 + Math.pow(d / (c.hw * 1.6 + 120), 2));
-    return { pan, g };
+    return Number.isFinite(pan) && Number.isFinite(g) ? { pan, g } : { pan: 0, g: 0 }; // a bad position must never reach an AudioParam
   },
   // returns an input node routed with panning & reverb send
   out(x, y, gain = 1, wet = 0.22, bus) {
     const ctx = this.ctx; const s = x === undefined ? { pan: 0, g: 1 } : this.spatial(x, y);
-    const g = ctx.createGain(); g.gain.value = gain * s.g;
+    const g = ctx.createGain(); g.gain.value = Number.isFinite(gain) ? gain * s.g : 0;
     let node = g;
     if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = s.pan; g.connect(p); node = p; }
     node.connect(bus || this.sfx);
@@ -79,7 +78,7 @@ const Snd = {
   env(param, t0, a, peak, d, shape = 0.012) { // simple AD envelope
     param.setValueAtTime(0.0001, t0); param.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + a); param.setTargetAtTime(0.0001, t0 + a, d * shape / 0.012 * 0.3 + d * 0.25);
   },
-  filt(type, f, q = 1, g) { const b = this.ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (g !== undefined) b.gain.value = g; return b; },
+  filt(type, f, q = 1, g) { const b = this.ctx.createBiquadFilter(); b.type = type; b.frequency.value = Number.isFinite(f) ? f : 1000; b.Q.value = Number.isFinite(q) ? q : 1; if (g !== undefined) b.gain.value = g; return b; },
 
   // ---------- generic syllable synth (used for all vocalisations) ----------
   // p: {dur, f:[...contour], wave, rasp, raspHz, jitter, noise, nf, nq, formants:[[f,q,g]], env:[...], gain, vib:[rate,depth], v2:{ratio,gain}}
@@ -262,7 +261,7 @@ const Snd = {
     this.waterG.gain.setTargetAtTime(0.025 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
     // trickle bubbles
     this.nextBubble -= dt;
-    while (this.nextBubble < 0) { this.nextBubble += rnd(0.03, 0.12); if (ws.g > 0.08) this.bubble(env.waterX + rnd(-30, 30), env.waterY, 0.55 * ws.g, rnd(600, 2000)); }
+    while (this.nextBubble < 0) { this.nextBubble += rnd(0.07, 0.2); if (ws.g > 0.12) this.bubble(env.waterX + rnd(-30, 30), env.waterY, 0.7 * ws.g, rnd(600, 2000)); }
     // raindrops
     if (env.rain > 0.05) { this.nextDrop -= dt; while (this.nextDrop < 0) { this.nextDrop += rnd(0.01, 0.08) / env.rain; this.click(this.cam.x + rnd(-1, 1) * this.cam.hw * 2, this.cam.y + rnd(-200, 200), rnd(2500, 7000), 3, 0.012, 0.035 * env.rain, 0.3); } }
     // crickets at night

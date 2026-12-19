@@ -30,7 +30,7 @@ const Hand = {
   grabObj(o) { if (o.held && o.held !== this && o.held.release) o.held.release(o); o.held = this; o.bush = null; o.inJar = false; o.cached = 0; this.holding = o; o.release = (ob) => { if (this.holding === ob) this.holding = null; ob.held = null; }; o.droppedBy = 'hand'; Snd.click(o.x, o.y, 1800, 2, 0.02, 0.1); mind && mind.onHandTook(o); },
   catchObj(o) { if (this.holding) return; this.grabObj(o); },
   letGo(throwIt) {
-    const o = this.holding; if (!o) return; this.holding = null; o.held = null; o.rest = false; o.droppedBy = 'hand'; o.dropT = W.t; o.dropY = o.y;
+    const o = this.holding; if (!o) return; this.letGoT = W.t; this.holding = null; o.held = null; o.rest = false; o.droppedBy = 'hand'; o.dropT = W.t; o.dropY = o.y;
     o.vx = throwIt ? clamp(this.vx, -900, 900) : this.vx * 0.3; o.vy = throwIt ? clamp(this.vy, -900, 900) : this.vy * 0.3;
     if (throwIt) { Snd.swish(this.x, this.y, 1); mind && mind.onThrow(o); }
   },
@@ -47,7 +47,7 @@ const Hand = {
     // tin
     if (Math.abs(px - Tin.x) < 26 && py > Tin.y - 50 && py < Tin.y + 6) { Tin.open(this); World_onSound && World_onSound('tin', Tin.x, Tin.y, 0.8, null); const t = spawn('treat', px, py); this.grabObj(t); mind && mind.cue('tin'); return; }
     // jar: tip it out
-    if (Math.abs(px - Jar.x) < 32 && py > Jar.rim - 20 && py < Jar.base) { Jar.reset(); return; }
+    if (Math.abs(px - Jar.x) < 32 && py > Jar.rim - 20 && py < Jar.base) { if (W.t - (this.letGoT || -9) > 1.5) Jar.reset(); return; } // a quick second tap after dropping something in isn't a request to tip it out
     // objects
     let best = null, bd = 22;
     for (const o of OBJS) { if (o.held || o.def.flies && !o.grounded) { if (!(o.def.flies && dist(o.x, o.y, px, py) < 16)) continue; } const d = dist(o.x, o.y, px, py) - o.r * 0.5; if (d < bd) { bd = d; best = o; } }

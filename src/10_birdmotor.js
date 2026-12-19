@@ -96,10 +96,10 @@ class Bird {
   rescue() { // lift a bird that has somehow ended up below the ground, deep in the pond, or outside the world
     if (!isFinite(this.cx) || !isFinite(this.cy)) { this.cx = W.w / 2; this.cy = 900; }
     this.cx = clamp(this.cx, 30, W.w - 30); this.cy = Math.min(this.cy, Math.min(groundAt(this.cx), W.waterY) - 34 * BS);
-    this.x = this.cx; this.y = this.cy + 22 * BS; this.surf = null; if (!(this.action instanceof Flutter)) this.action = new Flutter(this);
+    this.x = this.cx; this.y = this.cy + 22 * BS; this.surf = null; if (!(this.action instanceof Flutter)) { if (this.action) this.action.done = true; this.action = new Flutter(this); }
   }
   fallOff() { // surface vanished from under us (e.g. hand moved away)
-    this.mode = 'fly'; this.action = new Flutter(this); this.surf = null;
+    this.mode = 'fly'; if (this.action) this.action.done = true; this.action = new Flutter(this); this.surf = null;
   }
   headTargets(dt, T) {
     // looking down at something in front: lean the body and push the head forward rather than bending the neck
@@ -201,7 +201,7 @@ class Bird {
   }
   updateHeld() {
     if (!this.held) return;
-    const [bx, by] = this.beakPoint(0.6); const o = this.held; o.x = bx; o.y = by + (o.type === 'stick' ? 0 : o.r * 0.3); o.vx = 0; o.vy = 0;
+    const o = this.held, big = o.type !== 'stick' && o.r > 4; const [bx, by] = this.beakPoint(big ? 0.92 : 0.7); o.x = bx; o.y = by + (o.type === 'stick' ? 0 : o.r * 0.25); o.vx = 0; o.vy = 0; // held between the beak tips, not against the face
     if (o.type === 'stick') o.a = this.sp.ha.y * this.F + (this.F < 0 ? PI : 0); else if (o.type === 'feather') o.a = this.F > 0 ? 0.3 : PI - 0.3;
   }
   grab(o) { if (this.held) this.drop(); if (o.held && o.held !== this) { if (o.held.release) o.held.release(o); } o.held = this; o.bush = null; o.inJar = false; o.cached = 0; this.held = o; o.release = (ob) => { if (this.held === ob) this.held = null; ob.held = null; }; }
@@ -326,7 +326,7 @@ class Fly {
   }
   setTarget(b, tx, surf) { this.tx = tx; this.surf = surf; this.hover = !surf; this.ty0 = this.o.ty; }
   targetY() {
-    if (!this.surf) return this.o.ty;
+    if (!this.surf) return Math.min(this.o.ty, groundAt(this.tx) - 2, W.waterY - 2); // never hover below the ground or the water
     const t = this.surf.top(this.tx);
     if (t === null && this.surf.dynamic) { this.tx = clamp(this.tx, this.surf.x0 + 3, this.surf.x1 - 3); return this.surf.top(this.tx) ?? this.surf.y; }
     return t ?? groundAt(this.tx);
@@ -395,7 +395,7 @@ class Fly {
       b.legTuck = 0.35;
       T.flapN = 0.3 + Math.cos(this.t * 12 * TAU) * 0.9; b.flapBob = -Math.sin(this.t * 12 * TAU) * 1.2; T.flapF = T.flapN; T.foldN = 0.1; T.foldF = 0.1; T.ba = -0.5; b.cy += Math.sin(this.t * 6) * 0.3;
       if (Math.floor(this.t * 12) !== Math.floor((this.t - dt) * 12)) Snd.flap(b.cx, b.cy, 0.5);
-      return this.t > (this.o.hoverT || 0.6);
+      return this.t > (this.o.hoverT ?? 0.6);
     }
     if (this.ph === 'land') {
       const u = this.t / 0.45;

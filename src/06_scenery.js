@@ -625,7 +625,7 @@ function crownSprite(sp, res) {
     CROWN.renders++; const [x0, y0, x1, y1] = sp.box, c = makeCanvas((x1 - x0) * res, (y1 - y0) * res), g = c.getContext('2d');
     g.scale(c.width / (x1 - x0), c.height / (y1 - y0)); g.translate(-x0, -y0); sp.draw(g);
     e = { c, r: res, last: View.frame, key }; CROWN.cache.set(key, e); CROWN.px += c.width * c.height;
-    if (CROWN.px > 24e6) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; } }
+    if (CROWN.px > 24e6 * TILE_MEM) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6 * TILE_MEM) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; v.c.width = v.c.height = 0; } }
   }
   e.last = View.frame; return e;
 }
@@ -640,7 +640,7 @@ const CROWN_BOX = [228, 168, 1172, 1062];
 let crownC = null, crownG = null, crownKey = '', crownN = 0, crownPend = false;
 function drawCrown(ctx) {
   const v = View, cv = ctx.canvas; if (v.cx - v.hw > 1180 || v.cx + v.hw < 220 || v.cy - v.hh > 1070) return;
-  const t = W.t, w = windAt(660), gu = W.gust, dt = 0.016;
+  const t = W.t, w = windAt(660), gu = W.gust, dt = W.fdt || 0.016;
   for (const sp of CROWN.spr) { // springs for knocks: a landing bird, or wingbeats brushing through
     const [x0, y0, x1, y1] = sp.box;
     for (const p of pushers) if (p.x > x0 - p.r && p.x < x1 + p.r && p.y > y0 - p.r && p.y < y1 + p.r) sp.jv += p.s * 0.0006 * (p.x < sp.piv[0] ? 1 : -1);

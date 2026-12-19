@@ -12,7 +12,8 @@ function defaultMemory() {
     know: {}, assoc: { snap: 0, tin: 0, handFood: 0, handNear: 0 },
     caches: [], prefs: { head: 0.6, neck: 0.4, back: 0.1, breast: -0.1, wing: -0.4, tail: -0.6 },
     counts: { fed: 0, poked: 0, petted: 0, gifts: 0, stolen: 0, thrownAt: 0, nutsCracked: 0, jarSolved: 0, tinOpened: 0 },
-    anvil: null, objects: null, bird: null, heard: {},
+    anvil: null, objects: null, bird: null, heard: {}, fav: null, hints: {}, sqCaches: [],
+    sqRel: { fam: 0, val: 0, robbed: 0, raided: 0, chasedBy: 0, teased: 0, stole: 0, fakes: 0 },
   };
 }
 class Mind {
@@ -30,6 +31,7 @@ class Mind {
   }
   // ---------- knowledge ----------
   know(type) { const k = this.mem.know; return k[type] || (k[type] = { fam: 0, val: 0, edible: null, displace: null, rolls: null, rings: null, tries: 0 }); }
+  pruneObjMem() { const ids = new Set(OBJS.map(o => o.id)); for (const k of this.objMem.keys()) if (!ids.has(k)) this.objMem.delete(k); const fm = this.failMemo; if (fm) for (const k in fm) if (this.t - fm[k] > 120) delete fm[k]; }
   inst(o) { let m = this.objMem.get(o.id); if (!m) { m = { seen: 0, fam: 0, lastX: o.x, lastY: o.y, firstT: this.t }; this.objMem.set(o.id, m); } return m; }
   novelty(o) { const k = this.know(o.type), m = this.inst(o); return clamp(1 - Math.max(k.fam, m.fam)); }
   likes(o) { // learnt & innate preference for an object
@@ -51,7 +53,7 @@ class Mind {
   // ---------- drives ----------
   updateDrives(dt) {
     const d = this.d, sleeping = this.task && this.task.name === 'sleep' && this.b.sleeping > 0.5;
-    d.hunger = clamp(d.hunger + dt / 520 * (sleeping ? 0.2 : 1));
+    d.hunger = clamp(d.hunger + dt / 420 * (sleeping ? 0.2 : 1));
     d.thirst = clamp(d.thirst + dt / 800 * (sleeping ? 0.2 : 1) * (W.sunUp ? 1.3 : 0.8));
     d.energy = clamp(d.energy + (sleeping ? dt / 120 : -dt / 2600 * (this.b.mode === 'fly' ? 4 : 1)));
     d.dirt = clamp(d.dirt + dt / 1300);
@@ -111,7 +113,7 @@ class Mind {
       // watched the hand crack a nut: learn where and how
       const sk = this.mem.skills; if (s.o.crackedOn === 'stone') this.mem.anvil = { x: s.x, h: Math.max(110, (s.o.dropY ? groundAt(s.x) - s.o.dropY : 140)) };
       sk.nut = Math.min(1, sk.nut + 0.15); this.e.surprise = 0.8; this.lockGaze({ x: s.x, y: s.y }, 2, 3); if (DEBUG) this.note('learned nut-dropping by watching');
-      if (s.o.kernel) this.later(0.8, () => { if (this.d.hunger > 0.1 && s.o.kernel && !s.o.kernel.removed && !s.o.kernel.held) { this.startTask('eat', BEHAVIORS.find(B => B.name === 'eat').run(this, s.o.kernel), 2); } });
+      if (s.o.kernel) this.later(0.8, () => { if (this.d.hunger > 0.1 && s.o.kernel && !s.o.kernel.removed && !s.o.kernel.held && !(this.task && this.task.pri >= 2)) { this.startTask('eat', BEHAVIORS.find(B => B.name === 'eat').run(this, s.o.kernel), 2); } });
     }
     if (s.kind === 'snap') { this.cue('snap'); this.lockGaze('hand', 1.2, 2); if (this.task && this.task.name === 'sleep') this.wake(0.3); }
     if (s.kind === 'tin') { this.cue('tin'); this.lockGaze({ x: s.x, y: s.y }, 1.5, 2); }
@@ -165,10 +167,12 @@ class Mind {
     this.threat = threat;
     if (threat > 0.62 && this.t - this.lastStartle > 0.8) {
       this.lastStartle = this.t; this.e.fear = clamp(this.e.fear + threat * 0.7); this.e.surprise = 1;
-      this.trustDelta(-0.02 * threat, 'looming hand');
+      if (H.vis > 0.9) this.trustDelta(-0.02 * threat, 'looming hand'); // the first flinch as it appears costs nothing
       if (threat > 0.8 || d < tol * 0.5 || perched) this.flee(H.x, H.y, threat);
       else this.flinch(threat, H.x, H.y);
     } else if (threat > 0.35) { this.e.wary = clamp(this.e.wary + dt * 0.8); this.e.fear = clamp(this.e.fear + dt * 0.25 * threat); }
+    // habituation: a hand that stays still and keeps its distance slowly becomes part of the scenery
+    else if (threat < 0.15 && speed < 45 && d > tol * 0.7 && d < tol * 2.5 + 200 && this.mem.trust < 0.3 && this.t - (h.lastBadT || -99) > 20) this.mem.trust = Math.min(0.3, this.mem.trust + dt * (this.mem.trust < 0 ? 0.004 : 0.0015));
   }
   flinch(s, x, y) {
     const b = this.b; this.e.surprise = 1; this.e.fear = clamp(this.e.fear + s * 0.3); this.lockGaze({ x, y }, 1.4, 3);
@@ -210,7 +214,7 @@ class Mind {
   // ---------- emotions → body ----------
   updateEmotion(dt) {
     const e = this.e, d = this.d, tr = this.mem.trust;
-    e.fear = Math.max(0, e.fear - dt * (0.12 + 0.12 * this.P.bold + (Hand.present ? 0 : 0.1)));
+    e.fear = Math.max(0, e.fear - dt * (0.06 + 0.07 * this.P.bold + (Hand.present ? 0 : 0.05)));
     e.anger = Math.max(0, e.anger - dt * 0.06); e.surprise = Math.max(0, e.surprise - dt * 1.5);
     e.frustr = Math.max(0, e.frustr - dt * 0.02); e.joy = Math.max(0, e.joy - dt * 0.03);
     e.wary = clamp(e.wary + dt * ((Hand.present && this.hand.d < this.tolerance() * 1.6 ? 0.03 : -0.02) - (tr > 0.5 ? 0.02 : 0)));
@@ -297,18 +301,19 @@ class Mind {
   }
   begin(c, alt) {
     const b = this.b; if (b.held && c.arg !== b.held && !['flee', 'idle', 'watch', 'visit'].includes(c.B.name) && b.grounded) { const o = b.drop(); if (o) { o.vy = -20; } }
-    this.startTask(c.B.name, c.B.run(this, c.arg, alt), c.B.pri || 1); this.task.score = c.s; this.task.lock = this.t + (c.B.lock || 1.5); this.task.fk = c.B.name + ':' + (c.arg && c.arg.id || '');
+    if (!this.startTask(c.B.name, c.B.run(this, c.arg, alt), c.B.pri || 1)) return; this.task.score = c.s; this.task.lock = this.t + (c.B.lock || 1.5); this.task.fk = c.B.name + ':' + (c.arg && c.arg.id || '');
     this.history.push(c.B.name); if (this.history.length > 12) this.history.shift();
   }
-  startTask(name, gen, pri) { if (this.task) this.abortTask(); this.task = { name, gen, pri, t0: this.t, score: 0 }; }
+  startTask(name, gen, pri) { if (this.task && this.task.pri >= 8 && pri < this.task.pri) { try { gen.return(); } catch (e) { } return false; } if (this.task) this.abortTask(); this.task = { name, gen, pri, t0: this.t, score: 0, lock: this.t + (pri >= 7 ? 8 : 3) }; return true; } // reactions started directly get a lock so decide() lets them play out
   abortTask() {
     const t = this.task; if (!t) return; this.task = null;
     try { t.gen.return(); } catch (err) { console.error(err); }
     this.cleanup();
   }
   cleanup() {
-    const b = this.b; b.clearGestures(); b.reach = null; b.quiver = 0; b.shake = 0; b.sleeping = 0;
-    if (b.action && (b.action instanceof Walk || (b.action instanceof Hop && b.action.ph !== 'air'))) { b.action = null; b.mode = b.surf ? 'stand' : b.mode; }
+    const b = this.b; b.clearGestures(); b.reach = null; b.quiver = 0; b.shake = 0; b.sleeping = 0; b.inWater = false;
+    if (b.action instanceof Walk && b.action.hop && b.action.hop.ph === 'air') b.action = b.action.hop; // mid-hop: let that hop land
+    else if (b.action && (b.action instanceof Walk || (b.action instanceof Hop && b.action.ph !== 'air'))) { b.action = null; b.mode = b.surf ? 'stand' : b.mode; }
     if (b.action instanceof Fly && b.action.ph === 'hover') b.action.o.hoverT = 0;
   }
   stepTask() {
@@ -342,6 +347,7 @@ class Mind {
     this.t += dt;
     this.updateDrives(dt); this.perceive(dt); this.reflexes(dt); this.updateEmotion(dt); this.mapMood();
     this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt); this.extinguish(dt);
+    if ((this.pruneT = (this.pruneT || 0) + dt) > 30) { this.pruneT = 0; this.pruneObjMem(); }
     this.mem.timeTogether += dt; this.recentNeg = Math.max(0, (this.recentNeg || 0) - dt * 0.01);
     // anticipation of food from cues
     this.expect = damp(this.expect, this.expectFood(), 2, dt);

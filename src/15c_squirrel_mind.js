@@ -7,7 +7,7 @@ function sqDefaultMemory() {
   return {
     v: 1, born: Date.now(), pers: { bold: 0.35 + r() * 0.4, curious: 0.5 + r() * 0.4, play: 0.45 + r() * 0.45, vocal: 0.4 + r() * 0.5, terr: 0.3 + r() * 0.5 },
     caches: [], know: {}, skills: { gnaw: 0, tin: 0 }, anvil: null,
-    bird: { fam: 0, val: 0, robbed: 0, stole: 0, chased: 0, mobbed: 0, played: 0, tails: 0 },
+    bird: { fam: 0, val: 0, robbed: 0, stole: 0, chased: 0, mobbed: 0, played: 0, tails: 0 }, handTrust: 0,
     birdCaches: [], counts: { nuts: 0, cached: 0, recovered: 0, pilfered: 0, lost: 0, fakes: 0, kernels: 0 }, drives: null, pos: null,
   };
 }
@@ -52,7 +52,7 @@ class SqMind {
     const canSee = !q.inDen || q.peek > 0.4;
     if (typeof bird === 'undefined' || !bird) return;
     const d = dist(bird.cx, bird.cy, hx, hy); B.seen = canSee && d < 700;
-    B.appr = damp(B.appr, (B.prevD - d) / Math.max(dt, 1e-3), 8, dt); B.prevD = d; B.d = d;
+    if (B.prevD < 900) B.appr = damp(B.appr, (B.prevD - d) / Math.max(dt, 1e-3), 8, dt); B.prevD = d; B.d = d;
     // a bird flying fast at it is a threat; familiarity and goodwill soften it
     const sp = Math.hypot(bird.vx || 0, bird.vy || 0), flying = bird.mode === 'fly';
     const mobbing = mind && mind.task && (mind.task.name === 'mobSquirrel');
@@ -66,6 +66,20 @@ class SqMind {
     if (startle > 0.4 && this.t - this.lastStartle > 2) { this.lastStartle = this.t; this.e.surprise = 0.7; q.flick(0.8); q.sp.hip.kick(-40); this.e.fear = clamp(this.e.fear + startle * 0.15); }
     B.threat = th; this.rel.fam = Math.min(1, this.rel.fam + (B.seen && d < 400 ? dt * 0.0015 : 0));
   }
+  // the hand: a big, strange thing. It keeps its distance, bolts if it comes fast or close, and slowly gets used to a calm one
+  perceiveHand(dt) {
+    const q = this.q, h = this.hand || (this.hand = { d: 999, appr: 0, prevD: 999, calmT: 0 });
+    if (typeof Hand === 'undefined' || !Hand.present || Hand.vis < 0.3 || (q.inDen && q.peek < 0.3)) { h.d = 999; h.prevD = 999; h.appr = 0; return; }
+    const d = dist(Hand.x, Hand.y, q.headW[0], q.headW[1]); if (h.prevD < 900) h.appr = damp(h.appr, (h.prevD - d) / Math.max(dt, 1e-3), 8, dt); h.prevD = d; h.d = d;
+    const tr = clamp(this.mem.handTrust || 0), tol = lerp(230, 60, tr) * (1.2 - this.P.bold * 0.4) * (1 + this.e.fear * 0.6);
+    const fast = Hand.speed > 170 - tr * 80 || h.appr > 90 - tr * 40;
+    if (d < tol && (fast || d < tol * 0.45) && !(this.task && this.task.pri >= 9) && this.t - (this.handStartle || -9) > 1.5) {
+      this.handStartle = this.t; this.e.fear = clamp(this.e.fear + 0.5); this.e.surprise = 1; q.flick(1.3);
+      this.mem.handTrust = clamp(tr - 0.03, -1, 1); if (q.held && chance(0.6)) q.drop(0, -40); this.flee(Hand.x, Hand.y, fast ? 0.8 : 0.6); return;
+    }
+    if (d < 420 && Hand.speed < 60 && this.e.fear < 0.3) { h.calmT += dt; this.mem.handTrust = clamp(tr + dt * 0.0015, -1, 0.8); } else h.calmT = 0;
+    if (d < tol * 1.6) this.e.wary = clamp(this.e.wary + dt * 0.1);
+  }
   hearSound(kind, x, y, s, o) {
     const q = this.q, d = dist(x, y, q.x, q.y); if (d > 900) return;
     if (q.sleeping > 0.5 && (d > 220 || s < 0.4)) return;
@@ -73,7 +87,7 @@ class SqMind {
       // it heard the bird crack a walnut: learn where, and think about the kernel
       if (o.crackedOn === 'stone') this.mem.anvil = { x: o.x };
       this.lockGaze({ x, y }, 1.5, 2); this.e.curious = clamp(this.e.curious + 0.3);
-      if (o.kernel && !this.task?.pri) this.later(rnd(0.1, 0.4), () => { const k = o.kernel; if (k && !k.removed && !k.held && d < 420 && this.P.bold + this.d.hunger * 0.5 + (this.rel.robbed ? 0.2 : 0) > 0.55 && this.e.fear < 0.4) this.startTask('grabKernel', this.runGrab(k), 6); });
+      if (o.kernel && !(this.task && this.task.pri >= 6)) this.later(rnd(0.1, 0.4), () => { const k = o.kernel; if (k && !k.removed && !k.held && d < 420 && this.P.bold + this.d.hunger * 0.5 + (this.rel.robbed ? 0.2 : 0) > 0.55 && this.e.fear < 0.4 && !(this.task && this.task.pri >= 6)) this.startTask('grabKernel', this.runGrab(k), 6); });
     } else if (s > 0.35 && d < 260 && kind !== 'distant') { this.e.surprise = 0.8; this.lockGaze({ x, y }, 1, 2); if (s > 0.6 && d < 140) { this.e.fear = clamp(this.e.fear + 0.2); q.flick(1); } }
   }
   hearBird(type, x, y) { // the bird's calls: alarms make it take cover, scolding at it makes it angry or scared
@@ -116,8 +130,15 @@ class SqMind {
   *runFlee(x, y, s) {
     const q = this.q; this.say(s > 0.7 ? 'chuk' : 'chatter', { n: rndi(3, 5) });
     if (q.held && chance(0.6)) q.drop(0, -30);
-    // up the trunk, into the den if it is badly scared
-    if (s > 0.75 || this.e.fear > 0.7) yield* this.goTo({ k: 'd' }, { fast: true });
+    // already safe in the hollow: duck down and stay put
+    if (q.loc.k === 'd' || q.inDen) { q.peekT = 0; yield* this.wait(rnd(3, 6)); q.peekT = 1; yield* this.wait(rnd(2, 4)); return; }
+    // up the trunk, into the den if it is badly scared, unless the threat sits between it and the tree: then run the other way
+    const tx = SQNAV.trunkX, blocked = q.loc.k === 's' && q.loc.s === GROUND && Math.abs(q.x - tx) > 60 && sign(x - q.x) === sign(tx - q.x) && Math.abs(x - q.x) < Math.abs(tx - q.x) && Math.abs(y - q.y) < 160;
+    if (blocked) {
+      const away = clamp(q.x + sign(q.x - x) * rnd(220, 360), SQ_RANGE[0] + 20, SQ_RANGE[1] - 20); let tgt = { k: 's', s: GROUND, x: away };
+      const p = this.pickSpot('perch', p => -Math.abs(p.x - away) + (sign(p.x - x) === sign(q.x - x) ? 200 : -400)); if (p && Math.abs(p.x - away) < 200) tgt = p;
+      yield* this.goTo(tgt, { fast: true });
+    } else if (s > 0.75 || this.e.fear > 0.7) yield* this.goTo({ k: 'd' }, { fast: true });
     else yield* this.goTo({ k: 't', y: clamp(q.y - rnd(100, 220), SQNAV.top + 20, SQNAV.base - 60) }, { fast: true });
     this.lockGaze('bird', 3, 3);
     if (this.q.inDen) { this.q.peekT = 0; yield* this.wait(rnd(2, 5)); this.q.peekT = 1; yield* this.wait(rnd(2, 4)); if (this.e.fear < 0.4) this.q.peekT = 0; return; }
@@ -136,6 +157,7 @@ class SqMind {
   attention(dt) {
     const q = this.q, B = this.bird; let g = null; this.att = null;
     if (this.gazeLock && this.gazeLock.until > this.t) g = this.resolve(this.gazeLock.target); else this.gazeLock = null;
+    const hd = this.hand ? this.hand.d : 999; if (!g && hd < 380 && (Hand.speed > 40 || hd < 200)) { g = { x: Hand.x, y: Hand.y }; this.att = 'hand'; }
     if (!g && B.seen) { const s = (0.3 + clamp(Math.hypot(bird.vx || 0, bird.vy || 0) / 250) * 0.5) * (1 - B.d / 750) * (1 + this.e.wary + (1 - this.rel.fam) * 0.5); if (s > 0.35) { g = { x: bird.hx, y: bird.hy }; this.att = 'bird'; } }
     if (!g) {
       this.scanT -= dt;
@@ -156,22 +178,24 @@ class SqMind {
     this.decideT = rnd(0.6, 1.4);
     const cands = [], fm = this.failMemo || (this.failMemo = {});
     for (const B of SQB) { let r; try { r = B.score(this); } catch (err) { console.error('sq ' + B.name, err); r = null; }
-      if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
+      if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; else if (fm[fk]) delete fm[fk]; cands.push(r); } }
     cands.sort((p, q) => q.s - p.s); this.cands = cands; const best = cands[0]; if (!best) return;
     if (!this.task) { this.begin(best); return; }
     const cur = this.task; if (best.B.name === cur.name) { cur.score = best.s; return; }
     if (cur.lock && this.t < cur.lock) return;
     if (best.s > (cur.score || 0) * 1.35 + 0.12 + (best.B.pri || 0) * 0.05) this.begin(best);
   }
-  begin(c) { this.startTask(c.B.name, c.B.run(this, c.arg), c.B.pri || 1); this.task.score = c.s; this.task.lock = this.t + (c.B.lock || 1.5); this.task.fk = c.B.name + ':' + (c.arg && c.arg.id || ''); this.history.push(c.B.name); if (this.history.length > 12) this.history.shift(); }
-  startTask(name, gen, pri) { if (this.task) this.abortTask(); this.task = { name, gen, pri, t0: this.t, score: 0 }; }
+  begin(c) { if (!this.startTask(c.B.name, c.B.run(this, c.arg), c.B.pri || 1)) return; this.task.score = c.s; this.task.lock = this.t + (c.B.lock || 1.5); this.task.fk = c.B.name + ':' + (c.arg && c.arg.id || ''); this.history.push(c.B.name); if (this.history.length > 12) this.history.shift(); }
+  startTask(name, gen, pri) { if (this.task && this.task.pri >= 8 && pri < this.task.pri) { try { gen.return(); } catch (e) { } return false; } if (this.task) this.abortTask(); this.task = { name, gen, pri, t0: this.t, score: 0, lock: this.t + (pri >= 6 ? 8 : 3) }; return true; } // reactions get a lock so decide() lets them play out
   abortTask() { const t = this.task; if (!t) return; this.task = null; try { t.gen.return(); } catch (err) { console.error(err); } this.cleanup(); }
   cleanup() { const q = this.q; q.clearGestures(); q.sleeping = 0; if (q.action instanceof SqRun || q.action instanceof SqClimb) q.action = null; }
   stepTask() {
     const t = this.task; if (!t) return; let r;
     try { r = t.gen.next(); } catch (err) { console.error('sq task ' + t.name, err); r = { done: true }; this.cleanup(); }
-    if (r.done && this.task === t) { this.task = null; this.cleanup(); this.decideT = rnd(0.2, 0.7); if (t.fk && this.t - t.t0 < 3) (this.failMemo || (this.failMemo = {}))[t.fk] = this.t; }
+    if (r.done && this.task === t) { this.task = null; this.cleanup(); this.decideT = rnd(0.2, 0.7); if (t.fk && this.t - t.t0 < 3) (this.failMemo || (this.failMemo = {}))[t.fk] = this.t;
+      if (this.q.held && t.name !== 'stash') this.startTask('stash', this.runStash(), 3); } // never wander off still carrying something
   }
+  *runStash() { const q = this.q, o = q.held; if (!o) return; if (o.type === 'walnut' || (o.def.edible && this.d.hunger < 0.4)) yield* this.cacheHeld(); else if (o.def.edible) yield* this.eatHeld(); if (q.held === o) q.drop(rnd(-20, 20), -30); }
   later(dt, fn) { this.timers.push({ t: this.t + dt, fn }); }
   runTimers() { for (let i = this.timers.length - 1; i >= 0; i--) if (this.t >= this.timers[i].t) { const f = this.timers[i].fn; this.timers.splice(i, 1); f(); } }
   // ---- voice ----
@@ -221,7 +245,8 @@ class SqMind {
   }
   pickSpot(kind, fn) { let best = null, bs = -1e9; for (const p of this.spot(kind)) { const s = fn ? fn(p) : rnd(); if (s > bs) { bs = s; best = p; } } return best; }
   locY(p) { return p.k === 's' ? p.s.top(p.x) : p.k === 't' ? p.y : SQNAV.den.y; }
-  canReach(o) { const q = this.q; return q.loc.k === 's' && !q.action && dist(q.mouthW[0], q.mouthW[1], o.x, o.y) < 15 + o.r; }
+  // the mouth is well ahead of the feet: something is in reach if it lies in front, between the forepaws and the nose, low enough to bend down to
+  canReach(o) { const q = this.q; if (q.loc.k !== 's' || q.action) return false; const ahead = (o.x - q.x) * q.F, dy = o.y - q.y; return ahead > 6 && ahead < SQ_REACH + 12 + o.r && dy > -34 && dy < 14; }
   objSurf(o) { // a surface the squirrel could stand on to reach o, if any
     const sup = supportBelow(o.x, o.y + o.r * 0.5 - 2), s = sup.s; if (s === GROUND) return sqStandable(o.x, GROUND) ? GROUND : null;
     return SQ_PERCHES().includes(s) ? s : null;
@@ -230,7 +255,7 @@ class SqMind {
     for (let i = 0; i < 3; i++) {
       if (o.removed || (o.held && o.held !== this.q)) return false; if (this.canReach(o)) { yield* this.face(o.x); return true; }
       const s = this.objSurf(o); if (!s) return false; const side = sign(this.q.x - o.x) || -this.q.F;
-      let x = o.x + side * 11; if (!sqStandable(x, s)) x = o.x - side * 11; if (!sqStandable(x, s)) return false;
+      let x = null; for (const r of [SQ_REACH, SQ_REACH * 0.7, SQ_REACH * 0.45]) { if (sqStandable(o.x + side * r, s)) { x = o.x + side * r; break; } if (sqStandable(o.x - side * r, s)) { x = o.x - side * r; break; } } if (x === null) return false;
       this.lockGaze(o, 1.5, 1); if (!(yield* this.goTo({ k: 's', s, x }))) return false; yield* this.face(o.x);
     }
     return this.canReach(o);
@@ -286,14 +311,14 @@ class SqMind {
       const watched = typeof bird !== 'undefined' && bird && this.bird.seen && this.bird.d < 420 && mind && mind.task && mind.task.name !== 'sleep';
       if (watched && attempt < 2 && chance(clamp(0.15 + this.rel.robbed * 0.3 + this.rel.stole * 0.05))) {
         // a feint: dig, pretend to bury, keep the nut and go elsewhere
-        const site = q.x + q.F * 12; yield* this.doG(SG.dig(rnd(1.2, 1.8), site)); this.mem.counts.fakes++; this.dug.push({ x: site, t: this.t });
+        const site = q.x + q.F * 12; yield* this.doG(SG.dig(rnd(1.2, 1.8), site)); this.mem.counts.fakes++; this.dug.push({ x: site, t: this.t }); if (this.dug.length > 8) this.dug.shift();
         if (DEBUG) this.note('fake cache: the bird is watching'); World_onCache && World_onCache('sqFake', o, site); continue;
       }
       const site = q.x + q.F * 12; if (!sqStandable(site, GROUND)) continue;
       yield* this.doG(SG.dig(rnd(1.3, 2), site)); if (q.held !== o) return false;
       const ob = q.drop(); ob.x = site; ob.y = groundAt(site) - 1; ob.vx = ob.vy = 0; ob.cached = 1; ob.rest = true; ob.cacheOwner = 'sq';
       yield* this.doG(SG.dig(0.6, site)); for (let i = 0; i < 3; i++) Parts.add({ kind: 'leaf', x: site + rnd(-5, 5), y: groundAt(site) - 2, vx: 0, vy: 0, a: rnd(TAU), av: 0, ph: rnd(TAU), life: 30, c: pick(['#9a6a32', '#b88a3a', '#7a5a2a']), landed: true });
-      this.mem.caches.push({ id: ob.id, x: site + rnd(-8, 8), t: Date.now() }); if (this.mem.caches.length > 10) this.mem.caches.shift();
+      this.mem.caches.push({ id: ob.id, x: site + rnd(-8, 8), t: Date.now() }); if (this.mem.caches.length > 10) { const old = this.mem.caches.shift(), q2 = OBJS.find(q2 => q2.id === old.id && q2.cached && q2.cacheOwner === 'sq'); if (q2) { q2.cached = 0; q2.rest = false; } }
       this.mem.counts.cached++; this.d.hoard = clamp(this.d.hoard - 0.35); this.e.content = clamp(this.e.content + 0.06);
       World_onCache && World_onCache('sq', ob, site);
       return true;
@@ -313,11 +338,11 @@ class SqMind {
     }
     return null;
   }
-  dugAt(x, within = 60) { return this.dug.some(d => Math.abs(d.x - x) < 30 && this.t - d.t < within * 10); }
+  dugAt(x, within = 60) { return this.dug.some(d => Math.abs(d.x - x) < 30 && this.t - d.t < within); }
   // ---- grabbing a kernel the bird just cracked ----
   *runGrab(k) {
     const q = this.q; this.lockGaze(k, 1, 3);
-    if (!(yield* this.goTo({ k: 's', s: GROUND, x: k.x + (q.x < k.x ? -11 : 11) }, { fast: true }))) return;
+    if (!(yield* this.goTo({ k: 's', s: GROUND, x: k.x + (q.x < k.x ? -SQ_REACH : SQ_REACH) }, { fast: true }))) return;
     if (k.removed || k.held) { this.e.frustr = clamp(this.e.frustr + 0.2); this.say('chatter', { dur: 0.6 }); return; }
     if (!(yield* this.fetch(k))) return;
     this.rel.stole++; this.e.joy = clamp(this.e.joy + 0.3); this.mem.skills.gnaw = this.mem.skills.gnaw; if (DEBUG) this.note('stole a kernel from the bird');
@@ -335,21 +360,21 @@ class SqMind {
     if (!this.bird.seen || this.bird.d > 520 || this.q.sleeping > 0.5) return;
     this.rel.robbed++; this.rel.val = clamp(this.rel.val - 0.12, -1, 1); this.e.anger = clamp(this.e.anger + 0.55); this.lockGaze('bird', 2.5, 3); this.q.flick(1.3);
     this.later(0.2, () => this.say('chatter', { dur: 1.4 })); if (DEBUG) this.note('saw the bird dig up its cache');
-    if (this.P.bold + this.e.anger * 0.4 > 0.6 && !(this.task && this.task.pri >= 8)) this.later(0.8, () => this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'robbed'), 7));
+    if (this.P.bold + this.e.anger * 0.4 > 0.6 && !(this.task && this.task.pri >= 8)) this.later(0.8, () => { if (!(this.task && this.task.pri >= 8)) this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'robbed'), 7); });
   }
   onTailPulled() {
     const q = this.q; this.rel.tails++; this.e.surprise = 1; q.sp.hip.kick(140); q.flick(1.5); q.turn(-q.F);
     const playful = this.rel.val > 0.15 && this.e.fear < 0.3; this.rel.val = clamp(this.rel.val + (playful ? 0.02 : -0.05), -1, 1);
-    if (playful) { this.say('squeak'); this.e.joy = clamp(this.e.joy + 0.2); this.later(0.3, () => this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'play'), 7)); }
-    else { this.e.anger = clamp(this.e.anger + 0.4); this.say('chatter', { dur: 1 }); this.later(0.3, () => { if (this.P.bold + this.e.anger * 0.5 > 0.55) this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'tail'), 7); else this.flee(bird.cx, bird.cy, 0.5); }); }
+    if (playful) { this.say('squeak'); this.e.joy = clamp(this.e.joy + 0.2); this.later(0.3, () => { if (!(this.task && this.task.pri >= 8)) this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'play'), 7); }); }
+    else { this.e.anger = clamp(this.e.anger + 0.4); this.say('chatter', { dur: 1 }); this.later(0.3, () => { if (this.task && this.task.pri >= 9) return; if (this.P.bold + this.e.anger * 0.5 > 0.55) this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'tail'), 7); else this.flee(bird.cx, bird.cy, 0.5); }); }
   }
   // ---- main update ----
   update(dt) {
     this.t += dt; const q = this.q;
-    this.updateDrives(dt); this.perceive(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
+    this.updateDrives(dt); this.perceive(dt); this.perceiveHand(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
     q.peek = damp(q.peek, q.inDen ? (q.peekT || 0) : 0, 3, dt);
     // slowly, a quiet life side by side makes the bird familiar and less of a threat
-    if (this.bird.seen && this.bird.d < 300 && this.e.fear < 0.2 && this.e.anger < 0.2) this.rel.val = clamp(this.rel.val + dt * 0.0004, -1, 0.6);
+    if (this.bird.seen && this.bird.d < 420 && this.e.fear < 0.2 && this.e.anger < 0.2) this.rel.val = clamp(this.rel.val + dt * 0.0009, -1, 0.6);
   }
 }
 
@@ -437,10 +462,10 @@ SQBEH({ name: 'berries', score: m => {
   }
 } });
 SQBEH({ name: 'retrieve', score: m => m.mem.caches.length && m.d.hunger > 0.38 && W.night < 0.6 && m.e.fear < 0.4 ? { s: m.d.hunger * 0.8, arg: m.mem.caches[0] } : null, run: function* (m, c) {
-  m.mem.caches.splice(m.mem.caches.indexOf(c), 1);
   // memory blurs with time: the older the cache, the wider it searches
   const age = (Date.now() - c.t) / 1000, err = Math.min(30, age / 60 * 6);
   const f = yield* m.search(c.x + rnd(-err, err), 3 + (err > 15 ? 1 : 0));
+  { const ci = m.mem.caches.indexOf(c); if (ci >= 0) m.mem.caches.splice(ci, 1); } // forgotten only once it has been searched for
   if (f) { m.mem.counts.recovered++; if (f.type === 'walnut') { yield* m.settleToEat(); yield* m.gnawHeld(); } else if (f.def.edible) yield* m.eatHeld(); return; }
   // gone. Who took it? If it saw the bird near there lately, it knows
   m.mem.counts.lost++; m.e.frustr = clamp(m.e.frustr + 0.3);
@@ -452,9 +477,8 @@ SQBEH({ name: 'pilfer', lock: 4, score: m => {
   if (!m.mem.birdCaches.length || W.night > 0.6 || m.e.fear > 0.35) return null; const c = m.mem.birdCaches[m.mem.birdCaches.length - 1];
   const watched = m.bird.seen && m.bird.d < 300; return { s: (0.3 + m.d.hunger * 0.35 + m.d.hoard * 0.15) * (watched ? 0.3 : 1) * (0.6 + m.P.bold * 0.5), arg: c };
 }, run: function* (m, c) {
-  m.mem.birdCaches.splice(m.mem.birdCaches.indexOf(c), 1);
   if (m.bird.seen && m.bird.d < 300) { yield* m.doG(SG.alert(1)); if (m.bird.d < 220) return; }
-  const f = yield* m.search(c.x, 2); if (!f) return;
+  const f = yield* m.search(c.x, 2); { const ci = m.mem.birdCaches.indexOf(c); if (ci >= 0) m.mem.birdCaches.splice(ci, 1); } if (!f) return;
   m.mem.counts.pilfered++; m.e.joy = clamp(m.e.joy + 0.25); if (mind && mind.onCacheRaided) mind.onCacheRaided(f, 'sq');
   if (f.type === 'walnut') { if (m.d.hunger > 0.4) { yield* m.settleToEat(); yield* m.gnawHeld(); } else yield* m.cacheHeld(); } else if (f.def.edible) yield* m.eatHeld(); else yield* m.drop();
 } });

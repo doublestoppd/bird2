@@ -30,6 +30,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 #snd svg{width:17px;height:17px;flex:none}
 /* thin solid strips at the very top and bottom: iOS Safari tints its status bar and toolbar from solid fixed elements at
    the screen edges. Safari finds them by hit-testing along the edges, so they must accept pointer events (pointer-events:none hides them) */
+@media (hover:hover) and (pointer:fine){#edgeT,#edgeB{display:none}}
 #edgeT,#edgeB{position:fixed;left:0;right:0;height:3px;pointer-events:auto;touch-action:none;z-index:5}
 #edgeT{top:0;background:#5f9bd8}
 #edgeB{bottom:0;background:#2a3a1a}

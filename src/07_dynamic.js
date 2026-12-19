@@ -54,7 +54,7 @@ function drawSky(ctx) {
     ctx.fillStyle = '#fff';
     for (const [x, y, r, ph] of STARS) {
       const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4);
-      if (a < 0.03) continue; ctx.globalAlpha = a; const sx = ((x * v.sw * 1.3 - v.cx * v.z * 0.01) % (v.sw * 1.3) + v.sw * 1.3) % (v.sw * 1.3); ctx.fillRect(sx, y * hy, r, r);
+      if (a < 0.03) continue; ctx.globalAlpha = a; const sx = ((x * v.sw * 1.3 - v.cx * v.z * 0.01) % (v.sw * 1.3) + v.sw * 1.3) % (v.sw * 1.3); const rr = 0.5 + r * 1.4; ctx.fillRect(sx - rr / 2, y * hy - rr / 2, rr, rr);
     }
     ctx.globalAlpha = 1;
   }
@@ -76,15 +76,15 @@ function drawSky(ctx) {
       const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30;
       const a = W.night * (1 - W.rain * 0.7);
       const g3 = ctx.createRadialGradient(x, y, 0, x, y, 160); g3.addColorStop(0, `rgba(200,215,255,${0.25 * a})`); g3.addColorStop(1, 'rgba(200,215,255,0)'); ctx.fillStyle = g3; ctx.fillRect(x - 160, y - 160, 320, 320);
-      ctx.fillStyle = `rgba(238,240,250,${a})`; ctx.beginPath(); ctx.arc(x, y, 11, 0, TAU); ctx.fill();
-      ctx.fillStyle = rgbStr(s.top, a * 0.9); ctx.beginPath(); ctx.arc(x + 5, y - 3, 10, 0, TAU); ctx.fill();
+      ctx.fillStyle = `rgba(238,240,250,${a})`; ctx.beginPath(); ctx.arc(x, y, 11, 0, TAU); ctx.arc(x + 5, y - 3, 10, 0, TAU, true); ctx.fill('evenodd'); // lit crescent only
+      ctx.fillStyle = `rgba(150,165,205,${a * 0.12})`; ctx.beginPath(); ctx.arc(x, y, 11, 0, TAU); ctx.fill(); // faint earthshine on the dark part
       W.moonScreen = [x, y];
     }
   }
   // clouds
   const ca = 0.85 + W.rain * 0.15;
   for (const c of CLOUDS) {
-    c.x += c.v * (1 + W.wind) * 0.016;
+    c.x += c.v * (1 + W.wind) * (W.fdt || 0.016);
     const span = v.sw / v.z + 1400; let x = ((c.x - v.cx * 0.05) % span + span) % span - 700;
     const sx = x * v.z, sy = c.y * hy * 1.2, w = c.spr.width * c.s * Math.max(0.7, v.z * 0.8), h = c.spr.height * c.s * Math.max(0.7, v.z * 0.8);
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
@@ -133,7 +133,7 @@ function drawGrass(ctx, list, front) {
     const root = b.dy !== undefined ? b.dy : 3.5, by = groundAt(b.x) + root, bh = b.h + root; // blades are rooted below the surface line
     let push = 0;
     for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
-    b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, 0.016);
+    b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, W.fdt || 0.016);
     const w = windAt(b.x, t);
     const a = b.lean + w * (0.35 + 0.25 * Math.sin(t * 2.1 + b.ph + b.x * 0.02)) + b.b;
     const tx = b.x + Math.sin(a) * bh, ty = by - Math.cos(a) * bh;
@@ -155,7 +155,7 @@ function reedGeom(r) {
 function drawReeds(ctx, mirror) {
   for (const r of REEDS) {
     if (!onScreen(r.x, W.waterY, 200)) continue;
-    let push = 0; for (const p of pushers) { const dx = r.x - p.x; if (Math.abs(dx) < p.r * 1.2 && p.y > W.waterY - r.h) push += sign(dx) * p.s * 0.6 * (1 - Math.abs(dx) / (p.r * 1.2)); } r.b = damp(r.b || 0, push, 6, 0.016);
+    let push = 0; for (const p of pushers) { const dx = r.x - p.x; if (Math.abs(dx) < p.r * 1.2 && p.y > W.waterY - r.h) push += sign(dx) * p.s * 0.6 * (1 - Math.abs(dx) / (p.r * 1.2)); } r.b = damp(r.b || 0, push, 6, W.fdt || 0.016);
     const [by, a, tx, ty] = reedGeom(r);
     const Y = y => mirror ? 2 * W.waterY - y : y;
     ctx.strokeStyle = mirror ? 'rgba(60,80,40,0.35)' : '#5e7333'; ctx.lineWidth = r.w;
@@ -180,7 +180,7 @@ function initFlowers() {
 function drawFlowers(ctx) {
   for (const f of FLOWERS) {
     if (!onScreen(f.x, groundAt(f.x), 40)) continue;
-    let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, 0.016);
+    let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, W.fdt || 0.016);
     const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b;
     const tx = f.x + Math.sin(a) * f.h, ty = by - Math.cos(a) * f.h;
     ctx.strokeStyle = '#5b7a30'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(f.x, by); ctx.quadraticCurveTo(f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.stroke();
@@ -208,9 +208,10 @@ function initFoliageSprites() {
 function drawFoliageSprites(ctx) {
   for (const f of FSPR) {
     if (!onScreen(f.x, f.y, f.w)) continue;
-    let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, 0.016);
+    let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, W.fdt || 0.016);
     const a = (windAt(f.x) * 0.05) * Math.sin(W.t * 1.3 + f.ph) + W.gust * 0.03 + f.b;
-    ctx.save(); ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
+    let al = 1; for (const c of [bird && [bird.cx, bird.cy], SQ && SQ.visible && [SQ.x, SQ.y - 12]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
+    ctx.save(); ctx.globalAlpha = al; ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
   }
 }
 // ---------- water ----------
@@ -378,7 +379,7 @@ const Rain = { drops: [], draw(ctx) {
   if (W.rain < 0.03) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   const n = Math.floor(160 * W.rain); while (this.drops.length < n) this.drops.push([rnd(v.sw), rnd(v.sh), rnd(0.7, 1.3)]);
   ctx.strokeStyle = `rgba(210,225,240,${0.28 * W.rain})`; ctx.lineWidth = 1; ctx.beginPath();
-  const wx = W.wind * 120; const dt = 0.016;
+  const wx = W.wind * 120; const dt = W.fdt || 0.016;
   for (let i = 0; i < n; i++) { const d = this.drops[i]; d[1] += 900 * d[2] * dt; d[0] += wx * dt; if (d[1] > v.sh) { d[1] -= v.sh + 20; d[0] = rnd(v.sw); } ctx.moveTo(d[0], d[1]); ctx.lineTo(d[0] - wx * 0.025, d[1] - 16 * d[2]); }
   ctx.stroke();
 } };
@@ -402,7 +403,7 @@ function drawShafts(ctx) {
     const len = Math.hypot(ex - gx, ey - gy), nx = -(ey - gy) / len, ny = (ex - gx) / len;
     const w0 = w * 0.5, w1 = w * 1.9;
     // three nested layers give the beam soft, feathered sides
-    for (const [m, f] of [[1.2, 0.45], [0.6, 0.5]]) {
+    for (const [m, f] of [[1.5, 0.18], [1.15, 0.24], [0.8, 0.28], [0.45, 0.3]]) {
       const aa = a * f, u0 = w0 * m, u1 = w1 * m;
       const g = ctx.createLinearGradient(gx, gy, ex, ey);
       g.addColorStop(0, rgbStr(col, 0)); g.addColorStop(0.12, rgbStr(col, aa)); g.addColorStop(0.55, rgbStr(col, aa * 0.5)); g.addColorStop(1, rgbStr(col, 0));
@@ -431,6 +432,7 @@ function drawGrade(ctx) {
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   let g = s.grade; if (W.rain > 0.01) g = mixRgb(g, mixRgb(g, [178, 186, 198], 0.8), W.rain);
   if (g[0] + g[1] + g[2] < 757) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = rgbStr(g); ctx.fillRect(0, 0, v.sw, v.sh); }
+  if (W.night > 0.05) { ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = W.night * 0.6; ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, v.sw, v.sh); ctx.globalAlpha = 1; } // colour fades from the world at night
   ctx.globalCompositeOperation = 'source-over';
   // low warm glow from the sun side at golden hours
   if (s.glow > 0.05 && W.sunScreen && W.rain < 0.8) { // warm low-sun glow (cheap blend, only around the sun)
