@@ -241,18 +241,36 @@ function initForeground() {
   }));
   FG_PLACES.forEach(([d, x, sc, a], i) => FG.push({ c: sprites[d], x, w: 260, h: 220, ph: i * 2.1 % TAU, a, s: sc }));
 }
-// near, out-of-focus grass in front of everything: scrolls faster than the world (parallax 1.3)
-// and is anchored to the bottom edge of the screen
+// near, out-of-focus grass in front of everything. It grows in the world, on a line just in front of the meadow, and
+// moves with a little more parallax than the meadow (it is closer). Below its roots a soft, dark bank runs down to the
+// screen edge, so it never floats; looking up into the tree it drops out of view. Zoomed right in at the lowest
+// camera it would fill the screen, so the bank is held to the bottom fifth there.
+const FG_ROOT = 1141, FG_P = 1.3;
 function drawForeground(ctx) {
-  const v = View, p = 1.3, k = clamp(v.z, 0.75, 1.25) * 1.5 * Math.min(1, v.sh / 700 + 0.3);
+  const v = View, p = FG_P, k = clamp(v.z, 0.75, 1.25) * 1.5 * Math.min(1, v.sh / 700 + 0.3);
+  const root = Math.max((FG_ROOT - v.cy) * p * v.z + v.sh / 2, v.sh * 0.8);
+  if (root - 230 * k > v.sh) return; // even the tallest blades are below the screen
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  // the bank: dark near-grass under everything, feathered at its top
+  if (root < v.sh + 30) {
+    const y0 = root - 26 * k, g = ctx.createLinearGradient(0, y0, 0, root + 34 * k);
+    g.addColorStop(0, 'rgba(12,22,8,0)'); g.addColorStop(0.5, 'rgba(12,22,8,0.3)'); g.addColorStop(1, 'rgba(12,22,8,0.42)');
+    ctx.fillStyle = g; ctx.fillRect(0, y0, v.sw, v.sh - y0 + 2);
+  }
+  // a low fringe of short blades all along the top of the bank
+  for (const [di, sc, al, dy] of [[0, 0.62, 0.4, 4], [1, 0.48, 0.5, 14]]) { // two staggered rows of short blades
+    const fr = FG[(2 + di * 2) % FG.length], fw = fr.w * k * sc, fh = fr.h * k * sc * 0.85, step = fw * 0.45, off = ((-v.cx * p * v.z + di * step * 0.5) % step + step) % step;
+    ctx.globalAlpha = al;
+    for (let x = off - fw; x < v.sw + fw; x += step) { const n = Math.round((x - off) / step + v.cx * p * v.z / step) + di; ctx.drawImage(fr.c, x - fw / 2, root - fh + dy + (((n % 3) + 3) % 3) * 3, fw * (1 + (((n % 2) + 2) % 2) * 0.18), fh); }
+  }
+  // the tall clumps
   const span = 620 * FG.length;
   for (const f of FG) {
     let lx = ((f.x - v.cx * p) % span + span) % span - span / 2; // wrap so there is always grass somewhere
     const sx = v.sw / 2 + lx * v.z, w = f.w * k * f.s, h = f.h * k * f.s;
     if (sx + w < -50 || sx - w > v.sw + 50) continue;
     const sway = Math.sin(W.t * 0.9 + f.ph) * 0.03 + W.wind * 0.04;
-    ctx.save(); ctx.translate(sx, v.sh + 2); ctx.transform(1, 0, sway, 1, 0, 0); ctx.globalAlpha = f.a;
+    ctx.save(); ctx.translate(sx, root + 2); ctx.transform(1, 0, sway, 1, 0, 0); ctx.globalAlpha = f.a;
     ctx.drawImage(f.c, -w / 2, -h, w, h);
     ctx.restore();
   }
