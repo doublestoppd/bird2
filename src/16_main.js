@@ -38,7 +38,9 @@ const Spawner = {
   },
 };
 // ---------- camera ----------
-const Cam = { vx: 0, vy: 0, follow: 0, glide: null, zT: 1, pinch: null };
+const Cam = { vx: 0, vy: 0, follow: 0, glide: null, zT: 1, pinch: null, auto: true }; // auto: follow the bird until the first touch
+// the zoom used while following the bird at the start: well out, but not all the way
+const autoZoom = () => clamp(Cam.zmin * 1.25, Cam.zmin, Cam.zmax);
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, Q.dprCap);
   View.sw = window.innerWidth; View.sh = window.innerHeight; View.dpr = dpr;
@@ -61,6 +63,13 @@ function zoomAt(sx, sy, k) {
 }
 function updateCam(dt) {
   if (Cam.glide) { const g = Cam.glide; g.t += dt; const u = ease(clamp(g.t / g.dur)); View.cx = lerp(g.x0, g.x, u); View.cy = lerp(g.y0, g.y, u); if (g.t >= g.dur) Cam.glide = null; }
+  else if (Cam.auto) {
+    // until the player touches the screen, the camera keeps the bird near the centre, leading a little where it is
+    // flying, at a wide-ish zoom
+    const tx = bird.cx + clamp(bird.vx || 0, -400, 400) * 0.35, ty = bird.cy - 20;
+    View.z = damp(View.z, autoZoom(), 1.5, dt); Cam.zT = View.z; clampCam();
+    View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt);
+  }
   else if (!Input.panning && !Cam.pinch) {
     View.cx -= Cam.vx * dt; View.cy -= Cam.vy * dt; Cam.vx *= Math.exp(-dt * 4); Cam.vy *= Math.exp(-dt * 4);
     // gentle observer follow when the player is idle
@@ -86,7 +95,7 @@ const SHOW_INTRO = SEARCH.has('intro'), HAND_ON = SEARCH.has('hand');
 const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
 function onDown(e) {
   if (!started) return; e.preventDefault(); canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
-  Snd.init(); Input.lastT = W.t; Cam.glide = null;
+  Snd.init(); Input.lastT = W.t; Cam.glide = null; Cam.auto = false;
   Input.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   if (Input.ptrs.size === 2) { // pinch
     if (Input.mode === 'hand') { Hand.drag = false; }
@@ -152,7 +161,7 @@ function tapWorld(sx, sy) {
   if (onTin) { Hand.reachTo(Tin.x, Tin.y - 26, () => Hand.tapSelf()); return; }
   Hand.reachTo(wx, wy, null);
 }
-function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.t; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
+function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.t; Cam.auto = false; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
 // off-screen indicator for the bird
 const Indicator = {
   pos: null, a: 0,
@@ -303,8 +312,8 @@ function step(dt) {
   if (bird.held && bird.held.type === 'feather') { }
 }
 // ---------- screen-edge colours for the browser bars ----------
-// iOS Safari colours its top bar from the page background (body), and its bottom bar from a solid fixed element at the
-// bottom edge. So the top colour is whatever is on screen along the top edge (averaged from the rendered pixels, a few
+// iOS Safari colours its bars from solid fixed elements it finds at the screen edges (it hit-tests for them, so they must
+// take pointer events), falling back to the page background (body). So the top colour is whatever is on screen along the top edge (averaged from the rendered pixels, a few
 // times a second), set on the page background and the top strip; the bottom strip takes the meadow's colour at the
 // bottom of the screen, including rain and the time-of-day grade.
 const Edges = { t: 0, top: '', bot: '', meta: null, elT: null, elB: null, sc: null, sg: null };
@@ -375,6 +384,7 @@ function boot() {
   bird.update(1 / 60); Hand.update(1 / 60);
   View.cx = (fresh ? 965 : bird.x) + 60; View.cy = Math.min(900, (fresh ? 720 : bird.y) + 140);
   resize();
+  if (Cam.auto) { View.z = Cam.zT = autoZoom(); View.cx = bird.cx; View.cy = bird.cy - 20; clampCam(); } // open already framed on the bird
   document.getElementById('sub').textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
   if (SEARCH.has('trust')) MEM.trust = parseFloat(SEARCH.get('trust')) || 0.7;
   if (SEARCH.has('fast')) timeScale = parseFloat(SEARCH.get('fast')) || 4;
@@ -408,6 +418,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS };
+  window.__az = { W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam };
 }
 boot();
