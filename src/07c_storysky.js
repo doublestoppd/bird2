@@ -82,14 +82,14 @@ function sbSky(ctx, hy) {
   ctx.restore();
 }
 // the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, flat along the bottom
-function makePaperCloud(puffs, night) {
+function makePaperCloud(puffs, night, tint) {
   const w = 640, h = 220, base = 150, c = makeCanvas(w, h), g = c.getContext('2d');
   const sheet = (x, col, dx, dy, k, cut) => { x.save(); x.beginPath(); x.rect(-50, -50, w + 100, base + 50 + cut); x.clip(); x.fillStyle = col; x.beginPath();
     for (const [px, py, r] of puffs) { x.moveTo(px + dx + r * k, py + dy); x.arc(px + dx, py + dy, r * k, 0, TAU); } x.fill(); x.restore(); };
   const draw = (x, m, sh) => { x.setTransform(1, 0, 0, 1, m, m);
-    sheet(x, night ? '#8783b6' : '#f5d9e2', 14, -10, 0.98, -6);
+    sheet(x, tint ? (night ? tint.nback : tint.back) : night ? '#8783b6' : '#f5d9e2', 14, -10, 0.98, -6);
     if (sh) { x.shadowColor = 'rgba(110,90,140,0.3)'; x.shadowBlur = 8; x.shadowOffsetY = 3; }
-    sheet(x, night ? '#b3b0d4' : '#fffaf2', 0, 0, 0.86, 4); x.shadowColor = 'rgba(0,0,0,0)'; };
+    sheet(x, tint ? (night ? tint.nfront : tint.front) : night ? '#b3b0d4' : '#fffaf2', 0, 0, 0.86, 4); x.shadowColor = 'rgba(0,0,0,0)'; };
   draw(g, 0, true); storyCut(c, 1, (x, m) => draw(x, m, false), 0, 0, CUT_CLOUD); return c;
 }
 // ---------- the book: the scene seen through a pop-up page ----------

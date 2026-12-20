@@ -333,7 +333,11 @@ function drawSquirrelTail(ctx, q, wet) {
   const e = tp[n - 1], e2 = tp[n - 2], ex = e.x + (e.x - e2.x) * 1.4, ey = e.y + (e.y - e2.y) * 1.4;
   ctx.beginPath(); pathOpen(ctx, Lp, 0.9); ctx.quadraticCurveTo(ex, ey, Rp[n - 1][0], Rp[n - 1][1]); pathOpen(ctx, Rp.slice().reverse(), 0.9, false); ctx.closePath();
   const g = ctx.createLinearGradient(tp[0].x, tp[0].y, ex, ey); g.addColorStop(0, shade(SQC.tail, -0.15 - wet * 0.3)); g.addColorStop(0.5, shade(SQC.tail, -wet * 0.3)); g.addColorStop(1, shade(SQC.tail, 0.08 - wet * 0.3));
-  ctx.fillStyle = g; ctx.fill();
+  paperSh(ctx, 0.4); ctx.fillStyle = g; ctx.fill(); paperSh(ctx, 0);
+  if (STORY.on) { // paper: a paler sheet laid along the tail's middle instead of hairs
+    ctx.fillStyle = shade(SQC.tailLit, -wet * 0.3); ctx.beginPath(); const M = tp.map((t, i) => { const a = tp[Math.max(0, i - 1)], b = tp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; return [t.x - dy / d * W0(i / (n - 1)) * 0.45, t.y + dx / d * W0(i / (n - 1)) * 0.45]; });
+    const M2 = tp.map((t, i) => { const a = tp[Math.max(0, i - 1)], b = tp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; return [t.x + dy / d * W0(i / (n - 1)) * 0.2, t.y - dx / d * W0(i / (n - 1)) * 0.2]; });
+    pathOpen(ctx, M.slice(2), 0.9); pathOpen(ctx, M2.slice(2).reverse(), 0.9, false); ctx.closePath(); paperSh(ctx, 0.25); ctx.fill(); paperSh(ctx, 0); return; }
   // darker core and a lighter outer fringe of hairs
   ctx.strokeStyle = shade(SQC.dark, 0, 0.35); ctx.lineWidth = 3.2 * fl * SQS; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(tp[1].x, tp[1].y); for (let i = 2; i < n - 1; i++) ctx.lineTo(tp[i].x, tp[i].y); ctx.stroke();
   ctx.lineWidth = 0.75; const hairL = new Path2D(), hairD = new Path2D();
@@ -365,16 +369,16 @@ function drawSquirrel(ctx, q, o = {}) {
   const hindLeg = (Lg, far) => {
     const knee = sqIK(Lg.hip, Lg.heel, 10, 11, -1), k = far ? -0.35 : 0;
     if (!far) { // the big haunch
-      const hx = (Lg.hip[0] + knee[0]) / 2, hy = (Lg.hip[1] + knee[1]) / 2; ctx.fillStyle = col(SQC.side, k - 0.02); ctx.beginPath(); ctx.ellipse(hx + 1, hy - 1, 8.5, 7, Math.atan2(knee[1] - Lg.hip[1], knee[0] - Lg.hip[0]), 0, TAU); ctx.fill();
+      const hx = (Lg.hip[0] + knee[0]) / 2, hy = (Lg.hip[1] + knee[1]) / 2; ctx.fillStyle = col(SQC.side, k - 0.02); ctx.beginPath(); ctx.ellipse(hx + 1, hy - 1, 8.5, 7, Math.atan2(knee[1] - Lg.hip[1], knee[0] - Lg.hip[0]), 0, TAU); paperSh(ctx, 0.3); ctx.fill(); paperSh(ctx, 0);
       ctx.fillStyle = col(SQC.lit, -0.05, 0.35); ctx.beginPath(); ctx.ellipse(hx + 2, hy - 4, 5, 2.6, -0.4, 0, TAU); ctx.fill();
     }
     sqLimb(ctx, far ? Lg.hip : knee, Lg.heel, far ? 3 : 2.6, 1.7, col(SQC.side, k - 0.1)); sqLimb(ctx, Lg.heel, Lg.toe, 1.7, 1.1, col(SQC.side, k - 0.15));
-    ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.5; ctx.beginPath(); for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.toe[0] + 0.5, Lg.toe[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.toe[0] + 2.4, Lg.toe[1] + 0.4 + j * 0.4); } ctx.stroke();
+    if (!STORY.on) { ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.5; ctx.beginPath(); } if (!STORY.on) for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.toe[0] + 0.5, Lg.toe[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.toe[0] + 2.4, Lg.toe[1] + 0.4 + j * 0.4); } if (!STORY.on) ctx.stroke();
   };
   const foreLeg = (Lg, far) => {
     const el = sqIK(Lg.sh, Lg.paw, 7.5, 7.5, 1), k = far ? -0.35 : 0;
     sqLimb(ctx, Lg.sh, el, 2.4, 1.6, col(SQC.side, k - 0.05)); sqLimb(ctx, el, Lg.paw, 1.6, 1.2, col(SQC.side, k - 0.12));
-    ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.45; ctx.beginPath(); for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.paw[0] + 0.6, Lg.paw[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.paw[0] + 2.2, Lg.paw[1] + j * 0.5); } ctx.stroke();
+    if (!STORY.on) { ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.45; ctx.beginPath(); } if (!STORY.on) for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.paw[0] + 0.6, Lg.paw[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.paw[0] + 2.2, Lg.paw[1] + j * 0.5); } if (!STORY.on) ctx.stroke();
   };
   hindLeg(L[1], true); foreLeg(L[3], true);
   // body
@@ -382,15 +386,15 @@ function drawSquirrel(ctx, q, o = {}) {
   const pts = [[-9.5, -0.5], [-7.5, -7.5], [Ls * 0.22, -10.5 - ar], [Ls * 0.6, -9.6 - ar * 0.6], [Ls * 0.93, -7.6], [Ls + 4.5, -3], [Ls + 3.6, 4.2], [Ls * 0.65, 8.4 + bel], [Ls * 0.22, 8.8 + bel], [-6, 6.5]].map(([u, v]) => B(u, v));
   const up = B(Ls * 0.45, -11), dn = B(Ls * 0.45, 9);
   const gr = ctx.createLinearGradient(up[0], up[1], dn[0], dn[1]); gr.addColorStop(0, col(SQC.back)); gr.addColorStop(0.42, col(SQC.side)); gr.addColorStop(0.7, col(SQC.side, 0.05)); gr.addColorStop(0.86, col(SQC.belly, -0.05)); gr.addColorStop(1, col(SQC.belly));
-  ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.fillStyle = gr; ctx.fill();
+  ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.fillStyle = gr; paperSh(ctx, 0.35); ctx.fill(); paperSh(ctx, 0);
   ctx.save(); ctx.clip();
   // a soft shadow low on the flank, light along the back
   const sp0 = B(Ls * 0.3, 7), sg = ctx.createRadialGradient(sp0[0], sp0[1], 1, sp0[0], sp0[1], 16); sg.addColorStop(0, 'rgba(50,18,6,0.28)'); sg.addColorStop(1, 'rgba(50,18,6,0)'); ctx.fillStyle = sg; ctx.fillRect(-60, -60, 120, 120);
   ctx.lineWidth = 0.45; ctx.lineCap = 'round'; const fl = new Path2D(), fd = new Path2D();
   for (const [uu, vv, len, lt] of SQ_FUR) { const p = B(uu * Ls, vv * 9), d = B(uu * Ls - len, vv * 9 + 0.6); (lt ? fl : fd).moveTo(p[0], p[1]); (lt ? fl : fd).lineTo(d[0], d[1]); }
-  ctx.lineWidth = 0.34; ctx.strokeStyle = col(SQC.lit, 0, 0.32); ctx.stroke(fl); ctx.strokeStyle = col(SQC.dark, 0, 0.2); ctx.stroke(fd);
+  if (!STORY.on) { ctx.lineWidth = 0.34; ctx.strokeStyle = col(SQC.lit, 0, 0.32); ctx.stroke(fl); ctx.strokeStyle = col(SQC.dark, 0, 0.2); ctx.stroke(fd); }
   ctx.restore();
-  ctx.strokeStyle = `rgba(255,214,160,${0.25 * (1 - W.night) * (1 - wet)})`; ctx.lineWidth = 1.4; ctx.beginPath(); pathOpen(ctx, pts.slice(1, 5), 0.9); ctx.stroke();
+  if (!STORY.on) { ctx.strokeStyle = `rgba(255,214,160,${0.25 * (1 - W.night) * (1 - wet)})`; ctx.lineWidth = 1.4; ctx.beginPath(); pathOpen(ctx, pts.slice(1, 5), 0.9); ctx.stroke(); }
   // near legs
   hindLeg(L[0], false);
   // head
@@ -412,17 +416,17 @@ function drawSquirrelHead(ctx, q, h, ha, wet) {
     if (!k) { ctx.fillStyle = col(SQC.ear, 0, 0.8); ctx.beginPath(); ctx.moveTo(-1.6, 0); ctx.quadraticCurveTo(-1.9, -4.5, -0.6, -7.5); ctx.quadraticCurveTo(1, -4.5, 1.3, 0); ctx.closePath(); ctx.fill(); }
     // the ear tuft: a slim brush of darker hair rising from the tip
     ctx.fillStyle = col(SQC.tuft, k, 0.9); ctx.beginPath(); ctx.moveTo(-1.4, -8.4); ctx.quadraticCurveTo(-1.8, -11.5, -0.9, -14.2); ctx.quadraticCurveTo(0, -11.5, 0.3, -8.6); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = col(SQC.tuft, k, 0.8); ctx.lineWidth = 0.32; ctx.lineCap = 'round'; ctx.beginPath(); for (const [dx, len, a] of [[-1, 4.8, -1.75], [-0.4, 5.4, -1.55], [0.1, 4.2, -1.35]]) { ctx.moveTo(dx - 0.4, -9); ctx.lineTo(dx - 0.4 + Math.cos(a) * len, -9 + Math.sin(a) * len); } ctx.stroke();
+    if (!STORY.on) ctx.strokeStyle = col(SQC.tuft, k, 0.8); ctx.lineWidth = 0.32; ctx.lineCap = 'round'; ctx.beginPath(); if (!STORY.on) for (const [dx, len, a] of [[-1, 4.8, -1.75], [-0.4, 5.4, -1.55], [0.1, 4.2, -1.35]]) { ctx.moveTo(dx - 0.4, -9); ctx.lineTo(dx - 0.4 + Math.cos(a) * len, -9 + Math.sin(a) * len); } ctx.stroke();
     ctx.restore();
   };
   ear(2.6, -0.35);
   // skull and muzzle
   const hp = [[-7.2, 0.5], [-6, -4.8], [-1.2, -7.2], [4.6, -6], [9.6, -2.8], [12.2, 0.2], [11.6, 2.4], [7.6, 3.8 + jaw * 2.2], [1.6, 6.2], [-4.4, 5]];
   ctx.beginPath(); pathClosed(ctx, hp, 1);
-  const g = ctx.createLinearGradient(0, -7.5, 0, 6.5); g.addColorStop(0, col(SQC.back)); g.addColorStop(0.5, col(SQC.side, 0.02)); g.addColorStop(0.78, col(SQC.lit, 0.05)); g.addColorStop(1, col(SQC.belly)); ctx.fillStyle = g; ctx.fill();
+  const g = ctx.createLinearGradient(0, -7.5, 0, 6.5); g.addColorStop(0, col(SQC.back)); g.addColorStop(0.5, col(SQC.side, 0.02)); g.addColorStop(0.78, col(SQC.lit, 0.05)); g.addColorStop(1, col(SQC.belly)); ctx.fillStyle = g; paperSh(ctx, 0.3); ctx.fill(); paperSh(ctx, 0);
   ctx.save(); ctx.clip();
   ctx.fillStyle = col(SQC.belly, 0, 0.85); ctx.beginPath(); ctx.ellipse(6.5, 4.2, 6, 2.6, -0.15, 0, TAU); ctx.fill(); // pale cheek and chin
-  ctx.strokeStyle = col(SQC.dark, 0, 0.3); ctx.lineWidth = 0.4; ctx.beginPath(); for (let i = 0; i < 6; i++) { const x = -5 + i * 1.9, y = -5 + (i % 2) * 1.2; ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 0.6); } ctx.stroke();
+  ctx.strokeStyle = col(SQC.dark, 0, 0.3); ctx.lineWidth = 0.4; ctx.beginPath(); if (!STORY.on) for (let i = 0; i < 6; i++) { const x = -5 + i * 1.9, y = -5 + (i % 2) * 1.2; ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 0.6); } ctx.stroke();
   ctx.restore();
   ear(0, 0);
   // mouth, jaw and nose
@@ -430,7 +434,7 @@ function drawSquirrelHead(ctx, q, h, ha, wet) {
   if (jaw > 0.15) { ctx.fillStyle = 'rgba(60,20,16,0.85)'; ctx.beginPath(); ctx.ellipse(10.2, 2.6 + jaw, 1.4, 0.4 + jaw * 0.9, -0.2, 0, TAU); ctx.fill(); ctx.fillStyle = '#efe2b8'; ctx.fillRect(11.2, 1.6, 0.9, 1.2 + jaw * 0.6); }
   ctx.fillStyle = SQC.nose; ctx.beginPath(); ctx.ellipse(12 + sniff * 0.4, 0.3, 1.2, 0.95, 0.3, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.arc(12.1, -0.1, 0.35, 0, TAU); ctx.fill();
   // whiskers
-  ctx.strokeStyle = 'rgba(40,24,16,0.55)'; ctx.lineWidth = 0.3; ctx.beginPath(); for (let i = 0; i < 4; i++) { const a = -0.35 + i * 0.24 + sniff * 0.1; ctx.moveTo(10.4, 1.2); ctx.quadraticCurveTo(10.4 + Math.cos(a) * 4, 1.2 + Math.sin(a) * 4 - 0.6, 10.4 + Math.cos(a) * 7.5, 1.2 + Math.sin(a) * 7.5); } ctx.stroke();
+  ctx.strokeStyle = 'rgba(40,24,16,0.55)'; ctx.lineWidth = 0.3; ctx.beginPath(); if (!STORY.on) for (let i = 0; i < 4; i++) { const a = -0.35 + i * 0.24 + sniff * 0.1; ctx.moveTo(10.4, 1.2); ctx.quadraticCurveTo(10.4 + Math.cos(a) * 4, 1.2 + Math.sin(a) * 4 - 0.6, 10.4 + Math.cos(a) * 7.5, 1.2 + Math.sin(a) * 7.5); } ctx.stroke();
   // eye: a dark eye in a pale ring
   const ex = 3.6, ey = -2.4;
   ctx.fillStyle = col(SQC.ring, 0, 0.95); ctx.beginPath(); ctx.ellipse(ex, ey, 3.15, 2.85, -0.1, 0, TAU); ctx.fill();

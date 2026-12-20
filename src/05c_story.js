@@ -23,8 +23,8 @@ const STORY = {
 };
 // ---- 1. printing: gradients become flat tones ----
 class PrintGrad {
-  constructor(kind, a) { this.kind = kind; this.a = a; this.stops = []; this.ok = true; }
-  addColorStop(o, c) { const p = typeof c === 'string' ? parseCol(c) : null; if (!p) this.ok = false; this.stops.push([o, p, c]); }
+  constructor(kind, a, pastel) { this.kind = kind; this.a = a; this.stops = []; this.ok = true; this.pastel = pastel; }
+  addColorStop(o, c) { if (this.pastel && typeof c === 'string') c = pastelStr(c); const p = typeof c === 'string' ? parseCol(c) : null; if (!p) this.ok = false; this.stops.push([o, p, c]); }
   at(t) { const S = this.stops; if (!S.length) return [0, 0, 0, 0]; if (S.length > 1 && !this.sorted) { S.sort((a, b) => a[0] - b[0]); this.sorted = true; }
     if (t <= S[0][0]) return S[0][1]; for (let i = 1; i < S.length; i++) if (t <= S[i][0]) { const [o0, c0] = S[i - 1], [o1, c1] = S[i], u = (t - o0) / ((o1 - o0) || 1); return [c0[0] + (c1[0] - c0[0]) * u, c0[1] + (c1[1] - c0[1]) * u, c0[2] + (c1[2] - c0[2]) * u, c0[3] + (c1[3] - c0[3]) * u]; }
     return S[S.length - 1][1]; }
@@ -51,12 +51,22 @@ function printBands(g, grad, region, rule, n) {
   }
   g.restore();
 }
-// wrap a 2D context so whatever is drawn through it comes out printed
-function storyCtx(g) {
-  let path = new Path2D(), fillG = null, strokeG = null;
+// the animals' colours, as paper: lifted toward cream, and the near-blacks softened to a deep plum-indigo
+const PASTEL = new Map();
+function pastelStr(s) {
+  let v = PASTEL.get(s); if (v !== undefined) return v;
+  let c = s[0] === '#' && s.length === 4 ? parseCol('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : parseCol(s);
+  if (!c || c.some(x => !isFinite(x))) v = s;
+  else { c = [lerp(c[0], 255, 0.24), lerp(c[1], 246, 0.24), lerp(c[2], 238, 0.24), c[3]]; const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    if (l < 96) { const k = (96 - l) / 96 * 0.55; c = [lerp(c[0], 80, k), lerp(c[1], 64, k), lerp(c[2], 106, k), c[3]]; } v = pcol(c); }
+  if (PASTEL.size > 6000) PASTEL.clear(); PASTEL.set(s, v); return v;
+}
+// wrap a 2D context so whatever is drawn through it comes out printed (o.pastel: in the animals' paper colours too)
+function storyCtx(g, o) {
+  let path = new Path2D(), fillG = null, strokeG = null; const pa = !!(o && o.pastel);
   const own = {
-    createLinearGradient(x0, y0, x1, y1) { return new PrintGrad('lin', [x0, y0, x1, y1]); },
-    createRadialGradient(x0, y0, r0, x1, y1, r1) { return new PrintGrad('rad', [x0, y0, r0, x1, y1, r1]); },
+    createLinearGradient(x0, y0, x1, y1) { return new PrintGrad('lin', [x0, y0, x1, y1], pa); },
+    createRadialGradient(x0, y0, r0, x1, y1, r1) { return new PrintGrad('rad', [x0, y0, r0, x1, y1, r1], pa); },
     beginPath() { path = new Path2D(); g.beginPath(); },
     moveTo(x, y) { path.moveTo(x, y); g.moveTo(x, y); }, lineTo(x, y) { path.lineTo(x, y); g.lineTo(x, y); },
     quadraticCurveTo(a, b, x, y) { path.quadraticCurveTo(a, b, x, y); g.quadraticCurveTo(a, b, x, y); },
@@ -81,6 +91,7 @@ function storyCtx(g) {
     get(t, k) { if (k === 'fillStyle') return fillG || t.fillStyle; if (k === 'strokeStyle') return strokeG || t.strokeStyle;
       if (Object.prototype.hasOwnProperty.call(own, k)) return own[k]; const v = t[k]; return typeof v === 'function' ? (bound[k] || (bound[k] = v.bind(t))) : v; },
     set(t, k, v) {
+      if (pa && typeof v === 'string' && (k === 'fillStyle' || k === 'strokeStyle')) v = pastelStr(v);
       if (k === 'fillStyle') { if (v instanceof PrintGrad) { if (v.ok) { fillG = v; t.fillStyle = pcol(v.at(0.5)); } else { fillG = null; t.fillStyle = v.stops.length ? v.stops[0][2] : '#000'; } } else { fillG = null; t.fillStyle = v; } return true; }
       if (k === 'strokeStyle') { if (v instanceof PrintGrad) { strokeG = v; t.strokeStyle = v.ok ? pcol(v.at(0.5)) : '#000'; } else { strokeG = null; t.strokeStyle = v; } return true; }
       t[k] = v; return true;
@@ -134,14 +145,17 @@ function storyCut(c, k, drawM, wx, wy, cut = CUT) {
   g.restore(); s.width = s.height = 0;
 }
 // ---- 3. puppets: an animal drawn off the page, then set on it with a cut edge and a shadow ----
-const PUP = { c: null, s: null };
+const PUP = { c: null, s: null }, PUP_O = { pastel: true };
+// pieces of a puppet cut as separate sheets (a wing over the body, the head over the neck) cast a soft shadow on the
+// sheet beneath: paperSh(g, d) before such a fill, paperSh(g, 0) after
+function paperSh(g, d) { if (!STORY.on) return; if (d) shadowOn(g, d, 'rgba(70,46,80,0.3)'); else { g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetX = g.shadowOffsetY = 0; } }
 function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   const v = View, k = v.z * v.dpr, W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
-  if (W < 4 || H < 4 || W > 2400 || H > 2400) { fn(storyCtx(ctx)); return; }
+  if (W < 4 || H < 4 || W > 2400 || H > 2400) { fn(storyCtx(ctx, PUP_O)); return; }
   if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { PUP.c = makeCanvas(Math.max(W, PUP.c ? PUP.c.width : 0), Math.max(H, PUP.c ? PUP.c.height : 0)); PUP.s = makeCanvas(PUP.c.width, PUP.c.height); }
   const c = PUP.c, g = c.getContext('2d'), s = PUP.s, sg = s.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W + 2, H + 2);
-  g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g));
+  g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O));
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = fibrePattern(g); g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
   sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0);
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';

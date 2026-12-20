@@ -11,6 +11,12 @@ const CLOUD_SHAPES = [
     [395, 64, 28], [420, 80, 24], [205, 128, 26], [300, 130, 26], [410, 130, 28]]];
 // [shape, x, height in the sky, size, drift speed]
 const CLOUD_PLACES = [[0, -380, 0.14, 1.1, 4], [1, 120, 0.3, 0.9, 6], [2, 560, 0.09, 1.4, 3], [3, 1010, 0.24, 1.2, 5], [0, 1520, 0.33, 0.85, 6.5], [1, 1880, 0.12, 1.3, 3.5]];
+// the storybook adds two more layers of paper clouds: a far one of small pale clouds low over the mountains, drifting
+// slowly and barely moving with the camera, and a near one of big clouds high up that drift faster and slide past more
+// [shape, x, height in the sky, size, drift speed, parallax, layer 0 far / 2 near]
+const CLOUD_FAR = [[2, -200, 0.4, 0.72, 1.6, 0.02, 0], [1, 380, 0.44, 0.6, 2, 0.02, 0], [3, 900, 0.37, 0.68, 1.4, 0.02, 0], [0, 1400, 0.43, 0.58, 1.8, 0.02, 0], [2, 1900, 0.39, 0.66, 1.5, 0.02, 0]];
+const CLOUD_NEAR = [[0, 300, 0.02, 1.75, 9, 0.14, 2], [3, 1500, 0.08, 1.6, 10, 0.14, 2], [1, 2500, -0.02, 1.9, 8, 0.14, 2]];
+const CLOUD_TINT = [{ back: '#ead2e4', front: '#f8eef3', nback: '#7b78aa', nfront: '#9b98c4' }, null, null];
 const CLOUDS = [];
 function makeCloud(puffs) {
   if (STORY.on) return makePaperCloud(puffs);
@@ -28,7 +34,7 @@ function makeCloud(puffs) {
   const cut = g.createLinearGradient(0, base - 6, 0, base + 14); cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(1, 'rgba(0,0,0,1)'); g.fillStyle = cut; g.fillRect(0, base - 6, w, h);
   return c;
 }
-function rebuildClouds() { for (const cl of CLOUDS) { cl.spr = makeCloud(CLOUD_SHAPES[cl.k]); cl.sprN = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], true) : null; } }
+function rebuildClouds() { for (const cl of CLOUDS) { const t = CLOUD_TINT[cl.layer]; cl.spr = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], false, t) : makeCloud(CLOUD_SHAPES[cl.k]); cl.sprN = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], true, t) : null; } }
 // the night sky: a fixed star chart [x 0-999, height 0-750, size]
 const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199 37 5,223 248 10,246 610 4,268 140 6,291 377 8,315 22 4,338 205 5,359 466 11,383 89 6,404 318 4,' +
   '428 555 5,451 171 9,470 41 5,493 262 6,517 690 4,539 128 7,560 401 5,584 9 10,606 233 4,627 506 6,649 77 5,672 351 13,694 160 4,716 598 6,739 28 7,760 286 5,783 441 4,' +
@@ -38,7 +44,7 @@ const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199
   '62 160 4,191 345 5,362 166 4,545 205 4,703 48 5,866 278 4,412 6 5,650 182 6,300 80 4,820 395 4,140 600 5,975 600 4';
 const STARS = STAR_CHART.split(',').map((t, i) => { const [x, y, r] = t.split(' ').map(Number); return [x / 1000, y / 1000, r / 10, (i * 2.39996) % TAU]; });
 function initDynamic() {
-  for (const [k, x, y, sc, v] of CLOUD_PLACES) CLOUDS.push({ k, spr: makeCloud(CLOUD_SHAPES[k]), x, y, s: sc, v });
+  for (const [k, x, y, sc, v, p = 0.05, layer = 1] of [...CLOUD_FAR, ...CLOUD_PLACES, ...CLOUD_NEAR]) CLOUDS.push({ k, spr: layer === 1 ? makeCloud(CLOUD_SHAPES[k]) : null, x, y, s: sc, v, p, layer });
   if (STORY.on) rebuildClouds();
   initGrass(); initReeds(); initFlowers(); initFoliageSprites(); Water.init();
 }
@@ -89,8 +95,9 @@ function drawSky(ctx) {
   // clouds
   const ca = 0.85 + W.rain * 0.15;
   for (const c of CLOUDS) {
-    c.x += c.v * (1 + W.wind) * (W.fdt || 0.016);
-    const span = v.sw / v.z + 1400; let x = ((c.x - v.cx * 0.05) % span + span) % span - 700;
+    c.x += c.v * (1 + W.wind) * (W.fdt || 0.016); if (c.x > 1e6) c.x -= 1e6;
+    if (!c.spr || (c.layer !== 1 && !STORY.on)) continue; // the extra layers belong to the storybook
+    const span = v.sw / v.z + 1400 + (c.layer === 2 ? 900 : 0); let x = ((c.x - v.cx * c.p) % span + span) % span - (c.layer === 2 ? 1150 : 700);
     const sx = x * v.z, sy = c.y * hy * 1.2, w = c.spr.width * c.s * Math.max(0.7, v.z * 0.8), h = c.spr.height * c.s * Math.max(0.7, v.z * 0.8);
     if (STORY.on && c.sprN) { ctx.globalAlpha = 1; ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(c.sprN, sx - w / 2, sy - h / 2, w, h); } continue; } // paper is opaque
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);

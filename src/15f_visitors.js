@@ -352,7 +352,7 @@ function drawVisitor(ctx, v, mirror) {
   if (!fly) {
     ctx.fillStyle = C.wing; ctx.beginPath(); ctx.moveTo(3, -2.5); ctx.quadraticCurveTo(-2, -3.6, -8.5, -0.4); ctx.quadraticCurveTo(-3, 2.2, 3.5, 0.8); ctx.closePath(); ctx.fill();
     if (kind === 'goldcap') { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.7; for (const xx of [0.5, -2.5]) { ctx.beginPath(); ctx.moveTo(xx, -2.4); ctx.lineTo(xx - 1.5, 0.8); ctx.stroke(); } ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(-4, -1.2); ctx.lineTo(-8, -0.3); ctx.stroke(); }
-    if (kind === 'emberwren') { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.35; for (let i = -6; i < 2; i += 1.4) { ctx.beginPath(); ctx.moveTo(i, -2.2); ctx.lineTo(i - 0.8, 0.8); ctx.stroke(); } }
+    if (kind === 'emberwren' && !STORY.on) { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.35; for (let i = -6; i < 2; i += 1.4) { ctx.beginPath(); ctx.moveTo(i, -2.2); ctx.lineTo(i - 0.8, 0.8); ctx.stroke(); } }
     if (kind === 'sootwing') { ctx.strokeStyle = 'rgba(120,140,200,0.25)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(2, -2); ctx.lineTo(-7.5, -0.4); ctx.stroke(); }
   }
   ctx.restore();
