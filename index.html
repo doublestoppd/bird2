@@ -3744,6 +3744,7 @@ function physics(dt) {
       o.vx *= Math.exp(-(o.def.fric || 0.5) * 6 * dt);
       if (o.type === 'acorn' && Math.abs(o.vx) < 8) o.vx = 0; // (an acorn settles in the grass instead of creeping on down the knoll)
       if (!light && o.type !== 'feather' && o.type !== 'stick' && o.type !== 'cap' && o.type !== 'coin' && o.type !== 'button') o.av = o.vx / o.r; else o.av *= 0.8;
+      if (o.type === 'stick') { const d = ((o.a - Math.atan(sl)) % TAU + TAU * 1.5) % TAU - PI; o.a -= d * Math.min(1, dt * 8); } /* (a stick lies along whatever it rests on, not stood up through a limb) */
       o.rest = Math.abs(o.vx) < 3 && Math.abs(o.vy) < 3;
       if (o.type === 'marble' && Math.abs(o.vx) > 15 && chance(dt * 6)) Snd.click(o.x, o.y, 900, 1, 0.05, 0.03 * Math.min(1, Math.abs(o.vx) / 100));
       if (o.type === 'bell' && Math.abs(o.vx) > 40 && chance(dt * 4)) Snd.bell(o.x, o.y, 0.25);
