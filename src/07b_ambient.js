@@ -5,6 +5,7 @@ const Ambient = {
   init() {
     const D = (hue) => ({ x: rnd(W.wx0, W.wx1), y: W.waterY - rnd(20, 90), tx: 0, ty: 0, vx: 0, vy: 0, st: 'hover', t: rnd(1, 3), hue, ph: rnd(TAU), a: 0, perch: null });
     this.drag.push(D('#2f7fd0'), D('#35a7a0'), D('#c0442f'));
+    for (const r of REEDS) if (r.b === undefined) r.b = 0; /* a reed's bend was only set once it had been drawn, so a dragonfly darting to one never yet on screen went NaN and vanished for good */
     const bc = [['#e8902a', '#2a1a10'], ['#f2efe4', '#8a8a80'], ['#e9d44a', '#3a3010'], ['#7ea6e8', '#1e2f5a']];
     for (let i = 0; i < 7; i++) { const f = pick(FLOWERS), x = f ? f.x : meadowX(); this.butt.push({ x, y: groundAt(x) - rnd(30, 90), vx: 0, vy: 0, tx: x, ty: 0, c: bc[i % bc.length], ph: rnd(TAU), st: 'fly', t: rnd(2, 5), flower: null, s: rnd(0.85, 1.15) }); }
     for (const x of [1180, 1480, 2700, 3260]) this.gnats.push({ x, y: groundAt(x) - rnd(40, 70), ph: rnd(TAU), pts: Array.from({ length: 14 }, () => [rnd(TAU), rnd(3, 12), rnd(2, 5), rnd(TAU)]) });
@@ -28,7 +29,9 @@ const Ambient = {
     // dragonflies: hover, dart, stop dead, sometimes rest on a reed tip
     for (const d of this.drag) {
       d.t -= dt; d.ph += dt;
-      if (day < 0.3) { d.y = damp(d.y, -200, 0.3, dt); continue; }
+      if (day < 0.3) { // dusk or heavy rain: off to the nearest reed to roost (not up into the sky), and stay there
+        if (d.st === 'perch') d.t = Math.max(d.t, 1);
+        else if (d.st !== 'dart' || !d.perch) { d.perch = REEDS.reduce((a, r) => Math.abs(r.x - d.x) < Math.abs(a.x - d.x) ? r : a, REEDS[0]); d.st = 'dart'; } }
       if (d.st === 'hover') { d.vx = damp(d.vx, Math.sin(d.ph * 3) * 6, 6, dt); d.vy = damp(d.vy, Math.cos(d.ph * 2.3) * 5, 6, dt);
         if (d.t < 0) { if (chance(0.25)) { const r = pick(REEDS); const [, , tx, ty] = reedGeom(r); d.perch = r; d.tx = tx; d.ty = ty - 2; } else { d.perch = null; d.tx = clamp(d.x + rnd(-160, 160), W.wx0 - 60, W.wx1 + 60); d.ty = W.waterY - rnd(14, 100); } d.st = 'dart'; } }
       else if (d.st === 'dart') { if (d.perch) { const [, , tx, ty] = reedGeom(d.perch); d.tx = tx; d.ty = ty - 2; } const dx = d.tx - d.x, dy = d.ty - d.y, l = Math.hypot(dx, dy); d.vx = damp(d.vx, dx / (l || 1) * 240, 9, dt); d.vy = damp(d.vy, dy / (l || 1) * 240, 9, dt); if (l < 6) { d.st = d.perch ? 'perch' : 'hover'; d.t = d.perch ? rnd(2, 6) : rnd(0.8, 3); d.vx = 0; d.vy = 0; } }
@@ -40,11 +43,13 @@ const Ambient = {
     // butterflies: bobbing, wandering flight; settle on flowers with slowly opening wings
     for (const b of this.butt) {
       b.t -= dt; b.ph += dt * (b.st === 'rest' ? 1.5 : 14);
-      if (day < 0.35) { b.y = damp(b.y, groundAt(b.x) + 30, 0.4, dt); continue; }
+      const roost = day < 0.35; // at dusk (or in rain) each settles on the nearest flower for the night, wings shut, instead of sinking into the ground
+      if (roost && b.st === 'rest') { b.t = Math.max(b.t, 1); if (b.flower) { b.x = b.flower.x; b.y = groundAt(b.flower.x) - b.flower.h - 1.5; } continue; }
+      if (roost && b.st === 'fly' && !b.flower && FLOWERS.length) { const f = FLOWERS.reduce((a, q) => Math.abs(q.x - b.x) < Math.abs(a.x - b.x) ? q : a, FLOWERS[0]); b.flower = f; b.tx = f.x; b.ty = groundAt(f.x) - f.h; b.t = 99; }
       if (b.st === 'fly') {
-        if (b.t < 0) { if (chance(0.6) && FLOWERS.length) { const f = FLOWERS.reduce((a, q) => Math.abs(q.x - b.x) < Math.abs(a.x - b.x) && chance(0.7) ? q : a, pick(FLOWERS)); b.flower = f; b.tx = f.x; b.ty = groundAt(f.x) - f.h; } else { b.flower = null; b.tx = clamp(b.x + rnd(-140, 140), 1000, 3450); b.ty = groundAt(b.tx) - rnd(25, 110); } b.t = rnd(3, 7); }
+        if (b.t < 0) { if (chance(0.6) && FLOWERS.length) { const f = FLOWERS.reduce((a, q) => Math.abs(q.x - b.x) < Math.abs(a.x - b.x) && chance(0.7) ? q : a, pick(FLOWERS)); b.flower = f; b.tx = f.x; b.ty = groundAt(f.x) - f.h; } else { b.flower = null; b.tx = clamp(b.x + rnd(-140, 140), 300, W.w - 300); b.ty = groundAt(b.tx) - rnd(25, 110); } b.t = rnd(3, 7); }
         const dx = b.tx - b.x, dy = b.ty - b.y; b.vx = damp(b.vx, clamp(dx, -40, 40) + Math.sin(b.ph * 0.07) * 14, 2, dt); b.vy = damp(b.vy, clamp(dy, -30, 30) + Math.sin(b.ph * 0.31) * 30, 4, dt);
-        b.x += b.vx * dt; b.y += b.vy * dt;
+        b.x += b.vx * dt; b.y = Math.min(b.y + b.vy * dt, groundAt(b.x) - 4); /* (its bobbing never dips it into the turf) */
         if (bird && dist(b.x, b.y, bird.hx, bird.hy) < 45) { b.flower = null; b.vy -= 40; b.t = 0; }
         else if (b.flower && Math.hypot(dx, dy) < 4) { b.st = 'rest'; b.t = rnd(3, 8); }
       } else { const f = b.flower; if (!f) { b.st = 'fly'; b.t = 0; continue; } b.x = f.x; b.y = groundAt(f.x) - f.h - 1.5; if (b.t < 0 || (bird && dist(b.x, b.y, bird.cx, bird.cy) < 50)) { b.st = 'fly'; b.flower = null; b.t = 0; b.vy = -30; } }
@@ -68,7 +73,7 @@ const Ambient = {
     if (!this.flocks.length) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); const hy = horizonY();
     ctx.strokeStyle = STORY.on ? `rgba(95,72,118,${0.6 * this.day()})` : `rgba(40,48,60,${0.55 * this.day()})`; ctx.lineWidth = 1.2; ctx.lineCap = 'round';
     for (const f of this.flocks) for (const [ox, oy, ph] of f.off) {
-      const x = (f.x + ox) * v.sw - (v.cx - 1900) * layerZoom(0.03) * 0.03, y = (f.y + oy) * hy, w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
+      const x = (f.x + ox) * v.sw - (v.cx - 1900) * layerZoom(0.03) * 0.03, y = (f.y + oy + Math.sin(this.t * 0.9 + ph) * 0.0016) * hy, /* each bird rides a little up and down in its place in the line */ w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
       ctx.beginPath(); ctx.moveTo(x - s, y - w); ctx.quadraticCurveTo(x - s * 0.4, y - 0.5, x, y); ctx.quadraticCurveTo(x + s * 0.4, y - 0.5, x + s, y - w); ctx.stroke();
     }
   },
