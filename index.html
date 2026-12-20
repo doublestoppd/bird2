@@ -11,30 +11,47 @@
 <style>
 html,body{margin:0;height:100%;background:#fcf1e2;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-action:none}
-/* the start page: a page of the pop-up book. Opaque, so nothing of the game shows until Start is pressed (that press is the
-   gesture that lets the sound begin) */
-#intro{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fcf1e2;color:#6b4a66;
-  font-family:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;text-align:center;
-  transition:opacity .9s ease;z-index:20;padding:max(34px,env(safe-area-inset-top)) max(34px,env(safe-area-inset-right)) max(34px,env(safe-area-inset-bottom)) max(34px,env(safe-area-inset-left));box-sizing:border-box;overflow:hidden}
-#intro::before{content:'';position:absolute;inset:max(24px,calc(env(safe-area-inset-top) + 18px)) max(24px,calc(env(safe-area-inset-right) + 18px)) max(24px,calc(env(safe-area-inset-bottom) + 18px)) max(24px,calc(env(safe-area-inset-left) + 18px));
-  border-radius:44px 44px 18px 18px;z-index:-1;
-  background:radial-gradient(130% 55% at 18% 112%,#a6d985 0 50%,transparent 50.4%),radial-gradient(120% 50% at 88% 116%,#8fcc98 0 52%,transparent 52.4%),
-    radial-gradient(150% 60% at 50% 122%,#bde59c 0 60%,transparent 60.4%),radial-gradient(90% 40% at 30% 96%,#d0b0dc 0 40%,transparent 40.4%),radial-gradient(90% 38% at 78% 98%,#e7cfe9 0 42%,transparent 42.4%),
-    linear-gradient(#a9c8ea 0 28%,#bdd5ee 28% 50%,#d9e4ef 50% 68%,#f4e2d6 68% 80%,#fde6cc 80%);
-  box-shadow:0 0 0 7px #f5c8ae,0 0 0 14px #eeaeb2,3px 6px 0 14px rgba(110,64,90,.18)}
-#intro h1{font-weight:400;font-size:clamp(36px,10vw,68px);letter-spacing:.3em;margin:0 0 .2em .3em;color:#5f4366;text-shadow:0 2px 0 #fff6ea,2px 4px 0 rgba(110,64,90,.16)}
-#intro .go{margin-top:1.6em;font:inherit;font-size:clamp(17px,4.6vw,22px);letter-spacing:.28em;padding:.7em 2.1em .7em 2.4em;border:0;border-radius:999px;cursor:pointer;
-  color:#fff8ee;background:#e98a88;box-shadow:0 0 0 4px #fcf1e2,2px 6px 0 rgba(120,56,72,.28);animation:breathe 3s ease-in-out infinite;touch-action:manipulation}
-#intro .go:active{transform:translateY(2px) scale(.98)}
-@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
-#intro.gone{opacity:0;pointer-events:none}
-#note{position:fixed;left:50%;bottom:max(76px,calc(env(safe-area-inset-bottom) + 62px));transform:translateX(-50%);color:#5f4366;background:#fcf1e2;padding:6px 14px;border-radius:14px;
-  box-shadow:0 0 0 2px #eeaeb2,2px 4px 0 rgba(104,64,88,.22);font-family:Georgia,serif;font-style:italic;font-size:14px;letter-spacing:.05em;pointer-events:none;opacity:0;transition:opacity 1.2s ease;white-space:nowrap;z-index:1}
-#snd{position:fixed;left:max(26px,calc(env(safe-area-inset-left) + 12px));bottom:max(36px,calc(env(safe-area-inset-bottom) + 22px));display:flex;align-items:center;gap:7px;padding:6px 12px 6px 9px;border-radius:16px;
-  background:#fcf1e2;color:#5f4366;box-shadow:0 0 0 2px #eeaeb2,2px 4px 0 rgba(104,64,88,.22);font-family:Georgia,serif;font-style:italic;font-size:13px;letter-spacing:.04em;
-  cursor:pointer;z-index:2;opacity:0;pointer-events:none;transition:opacity 1.2s ease}
-#snd.on{opacity:1;pointer-events:auto}
-#snd svg{width:17px;height:17px;flex:none}
+/* the start page: the book's closed cover. Opaque, so nothing of the game shows until Start is pressed (that press is the
+   gesture that lets the sound begin). The cover's art (cloth board, debossed border, arched picture window with paper hills,
+   the title plate's scalloped card) is cut to the screen's size by buildCover() in 16_main.js. Start swings it open like a page. */
+#intro{position:fixed;inset:0;z-index:20;background:#fcf1e2;perspective:max(1400px,170vw);perspective-origin:50% 50%;overflow:hidden;
+  font-family:"Iowan Old Style","Charter","Bitstream Charter","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;color:#5f4366;text-align:center}
+#cover{position:absolute;inset:0;transform-origin:0 50%;backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;
+  padding:max(30px,env(safe-area-inset-top)) max(30px,env(safe-area-inset-right)) max(30px,env(safe-area-inset-bottom)) max(30px,env(safe-area-inset-left))}
+#coverArt{position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;display:block}
+#cover .stack{display:flex;flex-direction:column;align-items:center;transform:translateY(var(--lift,0px))}
+#cover .plate{position:relative;padding:.34em .34em .26em .5em}
+#cover .plate>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;z-index:-1}
+#cover h1{margin:0;font-weight:700;font-size:clamp(40px,min(11vw,13vh),72px);line-height:1.05;letter-spacing:.16em;color:#5f4366}
+#coverJay{position:absolute;left:auto;top:auto;bottom:calc(100% - 5px);right:.35em;pointer-events:none}
+#intro .go{margin-top:var(--gap,clamp(56px,13vh,120px));font:inherit;font-weight:700;font-size:clamp(19px,4.8vw,24px);letter-spacing:.22em;min-height:56px;padding:0 1.6em 0 1.82em;border:0;border-radius:14px;cursor:pointer;
+  color:#fff8ee;background:#b34d61;box-shadow:0 0 0 3px #fff6ea,3px 5px 0 3px rgba(84,40,62,.28);animation:lift 4.2s ease-in-out infinite;touch-action:manipulation}
+#intro .go:focus-visible{outline:3px solid #fff6ea;outline-offset:5px}
+#intro .go:active{animation:none;transform:translateY(2px);box-shadow:0 0 0 3px #fff6ea,1px 2px 0 3px rgba(84,40,62,.28)}
+@media (hover:hover){#intro .go:hover{animation:none;transform:translateY(-3px);box-shadow:0 0 0 3px #fff6ea,4px 8px 0 3px rgba(84,40,62,.24)}}
+/* a gentle paper lift now and then: it rises off the page, its shadow drops away, and it settles again */
+@keyframes lift{0%,72%,100%{transform:translateY(0);box-shadow:0 0 0 3px #fff6ea,3px 5px 0 3px rgba(84,40,62,.28)}82%{transform:translateY(-4px) rotate(-.6deg);box-shadow:0 0 0 3px #fff6ea,5px 9px 0 3px rgba(84,40,62,.22)}}
+#intro.open{background:transparent;pointer-events:none}
+#intro.open #cover{transform:rotateY(-100deg);transition:transform .72s cubic-bezier(.6,.05,.3,1)}
+@media (prefers-reduced-motion:reduce){#intro .go{animation:none}#intro.open{opacity:0;transition:opacity .35s ease}#intro.open #cover{transform:none;transition:none}}
+/* hints: a picture-book caption, set just under the frame's arch */
+#note{position:fixed;left:50%;top:max(calc(env(safe-area-inset-top) + 10px),calc(3 * clamp(6px,1.6vmin,12px) + clamp(10px,3.5vh,34px) + 18px));transform:translate(-50%,-6px);
+  box-sizing:border-box;width:max-content;max-width:min(80vw,34em);color:#5f4366;background:#fff6ea;padding:9px 20px 10px;border-radius:12px;text-align:center;text-wrap:balance;
+  box-shadow:0 0 0 2px #eeaeb2,3px 5px 0 2px rgba(104,64,88,.2);font-family:"Iowan Old Style","Charter","Bitstream Charter","Palatino Linotype",Palatino,Georgia,serif;font-style:italic;font-size:16px;line-height:1.32;letter-spacing:.02em;
+  pointer-events:none;opacity:0;transition:opacity .9s ease,transform .9s ease;z-index:1}
+#note.on{opacity:1;transform:translate(-50%,0)}
+@media (min-width:700px) and (min-height:500px){#note{font-size:17px}}
+/* the sound label: a ribbon bookmark coming out from under the frame's left band (16_main.js sets its height on the
+   screen, above the side flat in the corner), its tail cut in a swallowtail notch */
+#snd{position:fixed;left:max(18px,env(safe-area-inset-left));top:60%;z-index:2;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .9s ease,transform .9s ease;
+  transform:translateX(-14px);filter:drop-shadow(2px 4px 0 rgba(104,64,88,.22))}
+#snd .rb{position:relative;display:flex;align-items:center;gap:8px;min-height:46px;box-sizing:border-box;padding:0 30px 0 14px;background:#f6c9b0;color:#5f4366;
+  clip-path:polygon(0 0,100% 0,calc(100% - 13px) 50%,100% 100%,0 100%);
+  font-family:"Iowan Old Style","Charter","Bitstream Charter","Palatino Linotype",Palatino,Georgia,serif;font-style:italic;font-size:15px;letter-spacing:.02em;white-space:nowrap}
+#snd .rb::before{content:'';position:absolute;left:0;top:0;bottom:0;width:6px;background:#e7a98f}
+#snd.on{opacity:1;pointer-events:auto;transform:none}
+#snd svg{width:19px;height:19px;flex:none}
 /* thin solid strips at the very top and bottom: iOS Safari tints its status bar and toolbar from solid fixed elements at
    the screen edges. Safari finds them by hit-testing along the edges, so they must accept pointer events (pointer-events:none hides them) */
 @media (hover:hover) and (pointer:fine){#edgeT,#edgeB{display:none}}
@@ -49,10 +66,15 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 <div id="note"></div>
 <div id="dbg"></div>
 <div id="edgeT"></div><div id="edgeB"></div>
-<div id="snd" role="button" aria-label="Tap for sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" fill-opacity=".25"/><path d="M17 9l5 6M22 9l-5 6"/></svg>tap for sound</div>
+<div id="snd" role="button" tabindex="0" aria-label="Turn on sound"><div class="rb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" fill-opacity=".25"/><path d="M17 9l5 6M22 9l-5 6"/></svg><span id="sndTxt">tap for sound</span></div></div>
 <div id="intro">
-  <h1>AZURINE</h1>
-  <button class="go" id="start" type="button">START</button>
+  <div id="cover">
+    <svg id="coverArt" aria-hidden="true"></svg>
+    <div class="stack">
+      <div class="plate"><svg aria-hidden="true"></svg><canvas id="coverJay" aria-hidden="true"></canvas><h1>AZURINE</h1></div>
+      <button class="go" id="start" type="button">START</button>
+    </div>
+  </div>
 </div>
 <script>
 "use strict";
@@ -8390,67 +8412,101 @@ function tapWorld(sx, sy) {
   Hand.reachTo(wx, wy, null);
 }
 function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.t; Cam.auto = false; Cam.watch = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
-// off-screen indicator for the bird
-// edge markers: a small paper tab at the screen's edge for each animal out of sight (the bird, its mate and young, the
-// squirrel), pointing the way; tap one to glide there
+// edge markers: index tabs poking out from under the book's frame, one for each animal out of sight (the bird, its mate
+// and young, the squirrel), each with that animal's head on it, on the edge the animal is beyond; tap one to glide there
+// and follow it
 const SAFE = { t: 0, r: 0, b: 0, l: 0, at: 0 }; // the screen's safe-area insets (notch, home bar), read from CSS
 function readSafe() { let p = document.getElementById('safeProbe'); if (!p) { p = document.createElement('div'); p.id = 'safeProbe'; p.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(p); }
   const c = getComputedStyle(p); SAFE.t = parseFloat(c.paddingTop) || 0; SAFE.r = parseFloat(c.paddingRight) || 0; SAFE.b = parseFloat(c.paddingBottom) || 0; SAFE.l = parseFloat(c.paddingLeft) || 0; }
+let introGone = false; // the cover has swung open: only then may the tabs come out
 const Indicator = {
-  marks: new Map(), R: 16, uid: 0,
+  marks: new Map(), R: 20, D: 34, uid: 0,
   targets() { const L = [];
     for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.uid || (f.b.uid = ++Indicator.uid)), kind: f.role === 'main' ? 'jay' : f.role === 'mate' ? 'mate' : 'juv', x: f.b.cx, y: f.b.cy }); }
     if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', kind: 'sq', x: SQ.x, y: SQ.y - 10 });
     return L; },
-  // the window inside the book's frame, less the safe areas and the sound label when it shows
-  box() { const v = View, { t, pb, ah } = bookMetrics(), R = this.R + 6;
+  // the frame's window: inside the rose band, under the arch (the same curve drawBookFrame cuts), above the pages; less the safe areas
+  geo() { const v = View, { u, t, pb, ah } = bookMetrics(), i = t * 3, r = clamp(u * 0.09, 24, 60) + i * 0.4, cx = v.sw / 2, ys = i + ah;
     if (performance.now() - SAFE.at > 2000) { SAFE.at = performance.now(); readSafe(); }
-    return { x0: Math.max(t * 3, SAFE.l) + R, x1: v.sw - Math.max(t * 3, SAFE.r) - R, y0: Math.max(t * 3 + ah, SAFE.t) + R, y1: v.sh - Math.max(pb, SAFE.b) - R }; },
+    const top = x => ys - ah * Math.cos(clamp((x - cx) / (cx - i), -1, 1) * PI / 2), slope = x => ah * PI / 2 / (cx - i) * Math.sin(clamp((x - cx) / (cx - i), -1, 1) * PI / 2);
+    const k = clamp(u / 560, 0.62, 1.25), base = v.sh - pb * 0.62; // the side flats standing in the lower corners (the tabs keep off them: they stand in front of the band)
+    return { x0: Math.max(i, SAFE.l), x1: v.sw - Math.max(i, SAFE.r), top, slope, ys, r, yt: Math.max(ys + r, SAFE.t), yb: v.sh - Math.max(pb * 0.62, SAFE.b),
+      ybL: base - 168 * k, ybR: base - 125 * k, xbL: t * 2.2 + 60 * k, xbR: v.sw - t * 2.2 - 44 * k }; },
+  // screen rects the tabs keep clear of: the sound ribbon and the hint caption, while they show
+  clear() { const L = []; for (const id of ['snd', 'note']) { const el = document.getElementById(id); if (el && el.classList.contains('on')) { const r = el.getBoundingClientRect(); if (r.width) L.push(r); } } return L; },
   update(dt) {
-    const B = this.box(), seen = new Set(), placed = [], snd = document.getElementById('snd'), sr = snd && snd.classList.contains('on') ? snd.getBoundingClientRect() : null;
+    const v = View, G = this.geo(), R = this.R, D = this.D, seen = new Set(), placed = [], rects = this.clear(), show = started && introGone;
+    const yA = G.yt + R + 4, xA = G.x0 + G.r + R, xB = G.x1 - G.r - R;
     for (const t of this.targets()) {
-      seen.add(t.key); let k = this.marks.get(t.key); if (!k) this.marks.set(t.key, k = { a: 0, pos: null, dir: 0 });
-      const [sx, sy] = toScreen(t.x, t.y); k.off = sx < -10 || sx > View.sw + 10 || sy < -10 || sy > View.sh + 10;
-      k.a = damp(k.a, k.off && started ? 1 : 0, 3, dt); k.t = t; k.kind = t.kind;
+      seen.add(t.key); let k = this.marks.get(t.key); if (!k) this.marks.set(t.key, k = { a: 0, root: null });
+      const [sx, sy] = toScreen(t.x, t.y);
+      k.off = sx < G.x0 - 4 || sx > G.x1 + 4 || sy < G.top(clamp(sx, G.x0, G.x1)) - 4 || sy > G.yb + 4;
+      k.a = k.off && show ? damp(k.a, 1, 4, dt) : damp(k.a, 0, 16, dt); k.t = t; k.kind = t.kind; // out quickly once the animal is in view
       if (!k.off) continue;
-      const p = [clamp(sx, B.x0, B.x1), clamp(sy, B.y0, B.y1)], side = p[0] <= B.x0 + 0.5 || p[0] >= B.x1 - 0.5; // on a left/right edge: slide along y, else along x
-      if (sr && p[0] < sr.right + this.R && p[1] > sr.top - this.R - 4) p[1] = sr.top - this.R - 6; // not under the sound label
-      for (let n = 0; n < 8; n++) { const q = placed.find(q => dist(p[0], p[1], q[0], q[1]) < this.R * 2 + 4); if (!q) break; // side by side, never stacked: step toward the middle of the edge
-        if (side) p[1] = clamp(q[1] + (q[1] > (B.y0 + B.y1) / 2 ? -1 : 1) * (this.R * 2 + 6), B.y0, B.y1); else p[0] = clamp(q[0] + (q[0] > (B.x0 + B.x1) / 2 ? -1 : 1) * (this.R * 2 + 6), B.x0, B.x1); }
-      k.pos = p; k.dir = Math.atan2(sy - p[1], sx - p[0]); placed.push(p);
+      // the edge the animal is furthest beyond (as a share of the screen), and the place along it nearest the animal
+      const ox = sx < G.x0 ? (G.x0 - sx) / v.sw : sx > G.x1 ? (sx - G.x1) / v.sw : 0, oy = sy < G.ys ? (G.ys - sy) / v.sh : sy > G.yb ? (sy - G.yb) / v.sh : 0;
+      const e = ox >= oy ? (sx < G.x0 ? 'l' : 'r') : (sy < G.ys ? 't' : 'b'), side = e === 'l' || e === 'r', lo = side ? yA : e === 'b' ? Math.max(xA, G.xbL + R + 4) : xA, hi = side ? Math.max(yA, (e === 'l' ? G.ybL : G.ybR) - R - 6) : e === 'b' ? Math.min(xB, G.xbR - R - 4) : xB;
+      let s = clamp(side ? sy : sx, lo, hi);
+      const box = s => { const x = e === 'l' ? G.x0 : e === 'r' ? G.x1 - D : s - R, y = e === 't' ? Math.max(G.top(s), SAFE.t) : e === 'b' ? G.yb - D : s - R; return side ? [x, y, x + D, y + 2 * R] : [x, y, x + 2 * R, y + D]; };
+      for (let n = 0; n < 8; n++) { let moved = false;
+        for (const r of rects) { const [a0, b0, a1, b1] = box(s); if (a1 < r.left - 4 || a0 > r.right + 4 || b1 < r.top - 4 || b0 > r.bottom + 4) continue; // off the ribbon and the caption: to whichever side of it is nearer and still on the edge
+          const before = (side ? r.top : r.left) - R - 8, after = (side ? r.bottom : r.right) + R + 8, c = s;
+          s = before >= lo && (s - before < after - s || after > hi) ? before : after <= hi ? after : s; moved = s !== c; }
+        const q = placed.find(q => q.e === e && Math.abs(q.s - s) < R * 2 + 6); // side by side along the edge, never stacked: step toward the middle of the edge
+        if (q) { s = clamp(q.s + (q.s > (lo + hi) / 2 ? -1 : 1) * (R * 2 + 8), lo, hi); moved = true; }
+        if (!moved) break; }
+      k.e = e; k.s = s; placed.push({ e, s });
+      if (e === 'l') { k.root = [G.x0, s]; k.ang = 0; } else if (e === 'r') { k.root = [G.x1, s]; k.ang = PI; }
+      else if (e === 't') { const y = G.top(s); k.root = y >= SAFE.t ? [s, y] : [s, SAFE.t]; k.ang = y >= SAFE.t ? Math.atan2(1, -G.slope(s)) : PI / 2; } else { k.root = [s, G.yb]; k.ang = -PI / 2; }
+      k.head = [k.root[0] + Math.cos(k.ang) * D * 0.5, k.root[1] + Math.sin(k.ang) * D * 0.5]; k.face = e === 'l' ? 1 : e === 'r' ? -1 : sx < k.head[0] ? -1 : 1; /* (beak along the edge or inward, never clipped by the band) */
     }
-    for (const [key, k] of this.marks) if (!seen.has(key)) { k.off = false; k.a = damp(k.a, 0, 3, dt); if (k.a < 0.01) this.marks.delete(key); }
+    for (const [key, k] of this.marks) if (!seen.has(key)) { k.off = false; k.a = damp(k.a, 0, 16, dt); if (k.a < 0.01) this.marks.delete(key); }
   },
-  hit(sx, sy) { for (const k of this.marks.values()) if (k.off && k.a > 0.5 && k.pos && dist(sx, sy, k.pos[0], k.pos[1]) < this.R + 8) return k; return null; },
+  hit(sx, sy) { for (const k of this.marks.values()) if (k.off && k.a > 0.5 && k.head && dist(sx, sy, k.head[0], k.head[1]) < 27) return k; return null; }, // a 54 px target round the head
   draw(c) {
-    c.setTransform(View.dpr, 0, 0, View.dpr, 0, 0); const R = this.R;
-    for (const k of this.marks.values()) { if (k.a < 0.02 || !k.pos) continue; const [x, y] = k.pos, d = k.dir;
-      c.globalAlpha = k.a;
-      // a paper tab: a crisp shadow, a rose rim, a cream face, and a pointer notch toward the animal
-      c.fillStyle = 'rgba(104,64,88,0.25)'; c.beginPath(); c.arc(x + 1.5, y + 2.5, R + 2, 0, TAU); c.fill();
-      c.fillStyle = '#eeaeb2'; c.beginPath(); c.arc(x, y, R + 2, 0, TAU); c.moveTo(x + Math.cos(d) * (R + 9), y + Math.sin(d) * (R + 9)); c.lineTo(x + Math.cos(d + 0.5) * (R + 1), y + Math.sin(d + 0.5) * (R + 1)); c.lineTo(x + Math.cos(d - 0.5) * (R + 1), y + Math.sin(d - 0.5) * (R + 1)); c.closePath(); c.fill();
-      c.fillStyle = '#fcf1e2'; c.beginPath(); c.arc(x, y, R - 1, 0, TAU); c.fill();
-      // who it is: a little paper silhouette facing the way to go
-      c.save(); c.translate(x, y); if (Math.cos(d) < 0) c.scale(-1, 1);
-      if (k.kind === 'sq') { c.fillStyle = '#dc8a5a'; c.beginPath(); c.ellipse(1.5, 2.5, 6.5, 4.5, -0.2, 0, TAU); c.fill(); c.beginPath(); c.arc(7, -2, 3.6, 0, TAU); c.fill(); c.beginPath(); c.moveTo(6.5, -5); c.lineTo(7.5, -9.5); c.lineTo(9.5, -5); c.fill();
-        c.fillStyle = '#e9a77a'; c.beginPath(); c.ellipse(-6, -3, 4.2, 7.5, 0.35, 0, TAU); c.fill(); c.fillStyle = '#5b3a44'; c.beginPath(); c.arc(8, -2.6, 0.9, 0, TAU); c.fill(); }
-      else { const s = k.kind === 'juv' ? 0.8 : 1, body = k.kind === 'mate' ? '#a9b0c9' : k.kind === 'juv' ? '#8fa8dc' : '#5f8ff0', crest = k.kind === 'mate' ? '#6f86c8' : '#3f6fd8';
-        c.scale(s, s); c.fillStyle = body; c.beginPath(); c.ellipse(-1, 2, 7, 4.6, -0.15, 0, TAU); c.fill(); c.beginPath(); c.moveTo(-6, 2); c.lineTo(-11, 5.5); c.lineTo(-10, 1); c.closePath(); c.fill();
-        c.beginPath(); c.arc(5, -2.5, 4.2, 0, TAU); c.fill(); c.fillStyle = crest; c.beginPath(); c.moveTo(2.5, -5.5); c.lineTo(-1, -10); c.lineTo(5.5, -6.5); c.closePath(); c.fill();
-        c.fillStyle = '#4b3d55'; c.beginPath(); c.moveTo(8.5, -3.2); c.lineTo(12, -2.2); c.lineTo(8.5, -1.4); c.closePath(); c.fill(); c.beginPath(); c.arc(5.8, -3, 0.9, 0, TAU); c.fill(); }
+    const d = View.dpr, R = this.R, D = this.D, tab = (x0, r) => { c.beginPath(); c.moveTo(x0, -r); c.lineTo(D - R, -r); c.arc(D - R, 0, r, -PI / 2, PI / 2); c.lineTo(x0, r); c.closePath(); };
+    for (const k of this.marks.values()) { if (k.a < 0.02 || !k.root) continue;
+      c.save(); c.setTransform(d, 0, 0, d, 0, 0); c.globalAlpha = Math.min(1, k.a * 1.4);
+      c.translate(k.root[0], k.root[1]); c.rotate(k.ang);
+      c.beginPath(); c.rect(0, -R - 14, D + 24, 2 * R + 28); c.clip(); // its root stays tucked under the band
+      c.translate(-D * (1 - smoothstep(0, 0.8, k.a)) * 0.7, 0); // and it slides out from there as it comes
+      c.shadowColor = 'rgba(90,58,100,0.26)'; c.shadowBlur = 0; c.shadowOffsetX = 2 * d; c.shadowOffsetY = 3.5 * d;
+      c.fillStyle = '#eeaeb2'; tab(-12, R); c.fill(); c.shadowColor = 'transparent';
+      c.fillStyle = '#fff6ea'; tab(-12, R - 2.5); c.fill();
+      c.translate(D * 0.5, 0); c.rotate(-k.ang); c.scale(k.face * 1.06, 1.06); drawTabHead(c, k.kind);
       c.restore();
     }
-    c.globalAlpha = 1;
   },
 };
+// the faces on the tabs (about 26 px, facing right): the jay blue with a crest and a pale face, its mate grey
+// with a blue crest, the young bird softer blue with the yellow corner of a nestling's mouth, the squirrel face on
+function drawTabHead(c, kind) {
+  const P = (col, f) => { c.fillStyle = col; c.beginPath(); f(); c.fill(); };
+  if (kind === 'sq') {
+    for (const s of [-1, 1]) { P('#c9714a', () => { c.moveTo(s * 3, -6); c.lineTo(s * 9.5, -17); c.lineTo(s * 9.5, -4); }); P('#a85a3c', () => { c.moveTo(s * 7.8, -14); c.lineTo(s * 9.5, -18.5); c.lineTo(s * 10.6, -13); }); }
+    P('#dc8a5a', () => c.arc(0, 0, 9.5, 0, TAU)); P('#f8e2cc', () => c.ellipse(0, 4.2, 6.2, 4.6, 0, 0, TAU));
+    P('#4a3444', () => { c.arc(-3.8, -1.6, 1.75, 0, TAU); c.moveTo(5.55, -1.6); c.arc(3.8, -1.6, 1.75, 0, TAU); }); P('#7a4a4c', () => c.ellipse(0, 2.2, 1.7, 1.2, 0, 0, TAU));
+    return;
+  }
+  const juv = kind === 'juv', head = kind === 'mate' ? '#b8b2a8' : juv ? '#8fa8dc' : '#5f8ff0', crest = kind === 'mate' ? '#6f86c8' : juv ? '#7d97cf' : '#3f6fd8', s = juv ? 0.9 : 1;
+  c.scale(s, s);
+  P(crest, () => { c.moveTo(-6.5, -4); c.lineTo(juv ? -10 : -13.5, juv ? -11 : -16); c.lineTo(1.5, -8.6); });
+  P(head, () => c.arc(0, 0, 9, 0, TAU));
+  P(kind === 'mate' ? '#f1ede6' : '#eef1f8', () => c.ellipse(3.2, 3.6, 5.6, 4.6, 0, 0, TAU));
+  P('#3e3450', () => c.arc(3.4, -2, 1.75, 0, TAU));
+  P('#4b3d55', () => { c.moveTo(7.6, -2.8); c.lineTo(juv ? 13 : 15.5, -0.4); c.lineTo(7.6, 1.8); });
+  if (juv) P('#f2c64e', () => c.arc(8.2, 0.9, 2.3, 0, TAU));
+}
 // ---------- sparse, one-time hints ----------
+// shown as a caption under the frame's arch; "tap" reads "click" where there is a mouse
+const TAP = typeof matchMedia === 'function' && matchMedia('(hover:hover)').matches ? 'click' : 'tap';
 const Hint = {
   el: null, t: 0, shown: null,
   show(key, text, delay = 0) {
     if (!MEM) return; MEM.hints = MEM.hints || {}; if (MEM.hints[key]) return; MEM.hints[key] = 1;
-    setTimeout(() => { this.el = this.el || document.getElementById('note'); this.el.textContent = text; this.el.style.opacity = 1; this.t = 5; }, delay);
+    setTimeout(() => { this.el = this.el || document.getElementById('note'); this.el.textContent = text.replace(/\btap\b/g, TAP); this.el.classList.add('on'); this.t = 5.5; }, delay);
   },
-  update(dt) { if (this.t > 0) { this.t -= dt; if (this.t <= 0 && this.el) this.el.style.opacity = 0; } },
+  update(dt) { if (this.t > 0) { this.t -= dt; if (this.t <= 0 && this.el) this.el.classList.remove('on'); } },
   watch() {
     if (!started) return;
     if (W.t > 25 && !Hand.present && !(MEM.hints && MEM.hints.hand)) this.show('reach', 'press and hold to reach in');
@@ -8701,6 +8757,90 @@ function debugPanel() {
     `\nFAMILY bond ${FAM.bond.toFixed(2)} nest ${FAM.nest ? FAM.nest.stage + ' sticks ' + FAM.nest.sticks + '/' + FAM.nest.need + ' eggs ' + FAM.nest.eggs + ' inc ' + FAM.nest.inc.toFixed(0) + ' chicks ' + FAM.nest.chicks.map(c => c.g.toFixed(2) + '/' + c.h.toFixed(1)).join(',') : '-'} | ` + FLOCK.map(f => f.role + ':' + (f.m && f.m.task ? f.m.task.name : '-')).join(' ') +
     `\nSQUIRREL task ${sqMind.task ? sqMind.task.name : '-'} loc ${SQ.loc.k} hunger ${sqMind.d.hunger.toFixed(2)} hoard ${sqMind.d.hoard.toFixed(2)} fear ${sqMind.e.fear.toFixed(2)} anger ${sqMind.e.anger.toFixed(2)} rel ${sqMind.rel.val.toFixed(2)}/${MEM.sqRel ? MEM.sqRel.val.toFixed(2) : '-'} caches ${sqMind.mem.caches.length}\n` + (sqMind.cands || []).slice(0, 5).map(c => c.B.name + ' ' + c.s.toFixed(2)).join('  ') + '\n' + sqMind.notes.join('\n');
 }
+// ---------- the start page: the book's closed cover ----------
+// Cut to the screen once (and again if it changes size): a cloth board with the frame's own arch, so that it opens onto
+// the frame exactly; a hinge and a debossed border pressed into the cloth; a picture pasted into an arched window (paper
+// arcs of sky, a sun, a cloud, hills on cards); the title on a scalloped label, and the jay itself, drawn once by
+// drawBird, standing on the label.
+const COVER = { key: '', jay: null };
+function archD(x0, y0, x1, y1, ah, r, rb) { // the frame's arch (as drawBookFrame cuts it): high in the middle, down at the shoulders
+  const cx = (x0 + x1) / 2, ys = y0 + ah, top = x => ys - ah * Math.cos(clamp((x - cx) / (cx - x0), -1, 1) * PI / 2), f = n => n.toFixed(1), w = x1 - x0 - 2 * r;
+  let d = `M${f(x0)} ${f(y1 - rb)}L${f(x0)} ${f(ys + r)}Q${f(x0)} ${f(ys)} ${f(x0 + r)} ${f(top(x0 + r))}`;
+  for (let i = 1, n = Math.max(6, Math.round(w / 10)); i <= n; i++) { const x = x0 + r + w * i / n; d += `L${f(x)} ${f(top(x))}`; }
+  return d + `Q${f(x1)} ${f(ys)} ${f(x1)} ${f(ys + r)}L${f(x1)} ${f(y1 - rb)}Q${f(x1)} ${f(y1)} ${f(x1 - rb)} ${f(y1)}L${f(x0 + rb)} ${f(y1)}Q${f(x0)} ${f(y1)} ${f(x0)} ${f(y1 - rb)}Z`;
+}
+function smoothD(pts, yEnd) { // a soft hill through the points, closed down to yEnd
+  const f = n => n.toFixed(1); let d = `M${f(pts[0][0])} ${f(yEnd)}L${f(pts[0][0])} ${f(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) { const [x, y] = pts[i], [nx, ny] = pts[i + 1]; d += `Q${f(x)} ${f(y)} ${f((x + nx) / 2)} ${f((y + ny) / 2)}`; }
+  const [lx, ly] = pts[pts.length - 1]; return d + `L${f(lx)} ${f(ly)}L${f(lx)} ${f(yEnd)}Z`;
+}
+function buildCover(force) {
+  const intro = document.getElementById('intro'), art = document.getElementById('coverArt'); if (!intro || !art || intro.style.display === 'none') return;
+  const SW = window.innerWidth, SH = window.innerHeight, key = SW + 'x' + SH; if (!(SW > 0 && SH > 0) || (COVER.key === key && !force)) return; COVER.key = key;
+  const u = Math.min(SW, SH), t = clamp(u * 0.016, 6, 12), ah = clamp(SH * 0.035, 10, 34), rt = clamp(u * 0.09, 24, 60); // (bookMetrics, for this size)
+  const SHD = 'rgba(104,64,88,.22)', card = (d, col, sh = SHD, edge = true) => `<path d="${d}" fill="${sh}" transform="translate(2 4)"/>` + (edge ? `<path d="${d}" fill="#fff6ea" transform="translate(0 -2)"/>` : '') + `<path d="${d}" fill="${col}"/>`;
+  const circ = (x, y, r) => `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r.toFixed(1)} ${r.toFixed(1)} 0 1 1 ${(2 * r).toFixed(1)} 0a${r.toFixed(1)} ${r.toFixed(1)} 0 1 1 ${(-2 * r).toFixed(1)} 0Z`;
+  // the board, its hinge, the debossed border and the window, each an arch inside the last
+  const x0 = t, x1 = SW - t, y0 = t, y1 = SH - t, r = rt + t * 0.4, hx = x0 + clamp(u * 0.05, 16, 34), e = clamp(u * 0.04, 13, 26), g = clamp(u * 0.032, 10, 20);
+  const bx0 = hx + e * 0.75, bx1 = x1 - e, by0 = y0 + e, by1 = y1 - e, br = Math.max(10, r - e * 0.4);
+  const wx0 = bx0 + g, wx1 = bx1 - g, wy0 = by0 + g, wy1 = by1 - g, wr = Math.max(8, br - g * 0.4), ww = wx1 - wx0, wh = wy1 - wy0, wcx = (wx0 + wx1) / 2;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${SW}" height="${SH}" viewBox="0 0 ${SW} ${SH}">`;
+  s += `<defs><clipPath id="cvWin"><path d="${archD(wx0, wy0, wx1, wy1, ah, wr, 6)}"/></clipPath></defs>`;
+  s += `<path d="${archD(x0, y0, x1, y1, ah, r, 14)}" fill="${SHD}" transform="translate(3 5)"/><path d="${archD(x0, y0, x1, y1, ah, r, 14)}" fill="#5fa39a"/>`;
+  s += `<path d="M${hx - 1.5} ${y0 + ah + r * 0.5}V${y1 - 10}" stroke="#4a8a81" stroke-width="3"/><path d="M${hx + 1.5} ${y0 + ah + r * 0.5 + 2}V${y1 - 8}" stroke="#82bdb3" stroke-width="2"/>`;
+  const bd = archD(bx0, by0, bx1, by1, ah, br, 10);
+  s += `<path d="${bd}" fill="none" stroke="#82bdb3" stroke-width="2.5" transform="translate(1.5 2)"/><path d="${bd}" fill="none" stroke="#4a8a81" stroke-width="3"/>`;
+  // the picture, on a cream mat
+  const wd = archD(wx0, wy0, wx1, wy1, ah, wr, 6), md = archD(wx0 - 5, wy0 - 5, wx1 + 5, wy1 + 5, ah, wr + 3, 9);
+  s += `<path d="${md}" fill="${SHD}" transform="translate(2 4)"/><path d="${md}" fill="#fff6ea"/><g clip-path="url(#cvWin)"><path d="${wd}" fill="#b9d3f1"/>`;
+  const hz = clamp(wh * (SW > SH ? 0.32 : 0.4), 90, 300), hb = wy1 - hz, R1 = Math.max(wh * 0.8, ww * 0.56); // the hills' zone, and the sky's arcs over it
+  for (const [k, col] of [[1, '#d3d1f0'], [0.86, '#e6d3ec'], [0.72, '#f3d1df'], [0.58, '#fbe3d8']]) s += `<path d="${circ(wcx, hb + hz * 0.5, R1 * k)}" fill="rgba(104,64,88,.12)" transform="translate(0 3)"/><path d="${circ(wcx, hb + hz * 0.5, R1 * k)}" fill="${col}"/>`;
+  const sr = clamp(u * 0.075, 24, 56), sx = wx0 + ww * (SW > SH ? 0.82 : 0.22), sy = wy0 + ah + Math.max(sr * 1.3, wh * 0.11);
+  s += card(circ(sx, sy, sr), '#fde1a4', SHD, false) + `<path d="${circ(sx, sy, sr * 0.7)}" fill="#fff3d4"/>`;
+  const cloud = (x, y, k) => card(circ(x, y, 15 * k) + circ(x + 18 * k, y - 9 * k, 17 * k) + circ(x + 38 * k, y - 2 * k, 13 * k) + `M${(x - 15 * k).toFixed(1)} ${y.toFixed(1)}h${(66 * k).toFixed(1)}v${(10 * k).toFixed(1)}h${(-66 * k).toFixed(1)}Z`, '#fffaf2', SHD, false);
+  const ck = clamp(u * 0.0026, 0.8, 1.9); s += cloud(wx0 + ww * (SW > SH ? 0.1 : 0.56), wy0 + ah + wh * (SW > SH ? 0.17 : 0.1), ck) + cloud(wx0 + ww * (SW > SH ? 0.62 : 0.08), hb - hz * (SW > SH ? 0.4 : 0.55), ck * 0.8) + (SH > SW * 1.3 ? cloud(wx0 + ww * 0.68, hb - hz * 0.25, ck * 0.62) : '');
+  const X = f => wx0 + ww * f, Y = f => wy1 - hz * f; // hills: across the window, and up from its foot
+  s += card(smoothD([[X(-0.05), Y(0.62)], [X(0.12), Y(0.98)], [X(0.32), Y(1.12)], [X(0.5), Y(0.86)], [X(0.7), Y(1.02)], [X(0.88), Y(1.18)], [X(1.05), Y(0.9)]], wy1 + 9), '#d6bde4');
+  s += card(smoothD([[X(-0.05), Y(0.62)], [X(0.2), Y(0.66)], [X(0.45), Y(0.82)], [X(0.68), Y(0.74)], [X(0.9), Y(0.6)], [X(1.05), Y(0.66)]], wy1 + 9), '#bde59c');
+  const tr = clamp(u * 0.022, 8, 18); // three lollipop trees on the far meadow
+  for (const [f, k] of [[0.62, 1], [0.7, 0.75], [0.16, 0.85]]) { const x = X(f), y = Y(f > 0.5 ? 0.76 : 0.665) + 2, h = tr * 2.1 * k;
+    s += `<path d="M${(x - tr * 0.16).toFixed(1)} ${y.toFixed(1)}h${(tr * 0.32).toFixed(1)}v${(-h).toFixed(1)}h${(-tr * 0.32).toFixed(1)}Z" fill="#c98f7e"/>` + card(circ(x, y - h, tr * k), f === 0.7 ? '#f2b6c0' : '#6fb48c', SHD, false); }
+  s += card(smoothD([[X(-0.08), Y(0.5)], [X(0.12), Y(0.58)], [X(0.34), Y(0.5)], [X(0.6), Y(0.2)], [X(0.72), Y(-0.1)]], wy1 + 9), '#a6d985');
+  s += card(smoothD([[X(0.38), Y(-0.1)], [X(0.6), Y(0.24)], [X(0.84), Y(0.4)], [X(1.08), Y(0.34)]], wy1 + 9), '#8fcc98');
+  s += '</g></svg>';
+  art.outerHTML = s.replace('<svg ', '<svg id="coverArt" aria-hidden="true" ');
+  // the title on its scalloped label, and the jay standing on it
+  const plate = intro.querySelector('.plate'), pw = plate.offsetWidth, ph = plate.offsetHeight, sc = Math.max(5, ph / 9);
+  const nx = Math.max(3, Math.round(pw / (sc * 2))), ny = Math.max(2, Math.round(ph / (sc * 2))), ax = pw / nx / 2, ay = ph / ny / 2;
+  let pd = 'M0 0'; for (let i = 0; i < nx; i++) pd += `a${ax.toFixed(2)} ${ax.toFixed(2)} 0 0 1 ${(2 * ax).toFixed(2)} 0`; for (let i = 0; i < ny; i++) pd += `a${ay.toFixed(2)} ${ay.toFixed(2)} 0 0 1 0 ${(2 * ay).toFixed(2)}`;
+  for (let i = 0; i < nx; i++) pd += `a${ax.toFixed(2)} ${ax.toFixed(2)} 0 0 1 ${(-2 * ax).toFixed(2)} 0`; for (let i = 0; i < ny; i++) pd += `a${ay.toFixed(2)} ${ay.toFixed(2)} 0 0 1 0 ${(-2 * ay).toFixed(2)}`;
+  plate.querySelector('svg').outerHTML = `<svg aria-hidden="true" viewBox="0 0 ${pw} ${ph}" width="${pw}" height="${ph}"><path d="${pd}Z" fill="rgba(84,40,62,.24)" transform="translate(3 5)"/><path d="${pd}Z" fill="#fff6ea" stroke="#eeaeb2" stroke-width="4" paint-order="stroke"/></svg>`;
+  try { drawCoverJay(document.getElementById('coverJay'), ph); } catch (err) { console.error(err); }
+  // place the label in the sky and Start just above the hills
+  const stack = intro.querySelector('.stack'), btn = document.getElementById('start'), bh = btn.offsetHeight, py = Math.max(wy0 + ah + (hb - wy0 - ah) * (SW > SH ? 0.42 : 0.44), wy0 + ah * 0.5 + ph * 1.65), by = Math.max(hb - bh * 0.1, py + ph / 2 + bh / 2 + 28); /* (room above the label for the jay) */
+  const gap = Math.max(28, by - py - ph / 2 - bh / 2); stack.style.setProperty('--gap', gap + 'px'); stack.style.setProperty('--lift', '0px');
+  const pr = plate.getBoundingClientRect(); stack.style.setProperty('--lift', (py - (pr.top + pr.height / 2)) + 'px');
+}
+function drawCoverJay(cv, ph) {
+  if (!cv) return;
+  if (!COVER.jay) { const b = new Bird(MEM.voice); b.F = -1; b.noRescue = true; b.place(1000, GROUND); b.gaze = { x: b.x - 260, y: b.y - 90 };
+    withBird(b, () => { for (let i = 0; i < 150; i++) b.update(1 / 60); });
+    const S = 3, T = makeCanvas(240 * S, 150 * S), tg = T.getContext('2d'); tg.setTransform(S, 0, 0, S, (120 - b.x) * S, (120 - b.y) * S); withBird(b, () => drawBird(tg, b.pose)); // find where it is drawn
+    const D = tg.getImageData(0, 0, T.width, T.height).data; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for (let y = 0; y < T.height; y += 2) for (let x = 0; x < T.width; x += 2) if (D[(y * T.width + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) { x0 = 0; y0 = 0; x1 = T.width; y1 = T.height; }
+    COVER.jay = { b, box: [x0 / S - 120 + b.x - 2, y0 / S - 120 + b.y - 2, x1 / S - 120 + b.x + 2, y1 / S - 120 + b.y + 1] }; }
+  const { b, box } = COVER.jay, dpr = Math.min(3, window.devicePixelRatio || 1), k = ph * 1.12 / (box[3] - box[1]), cw = Math.ceil((box[2] - box[0]) * k), ch = Math.ceil((box[3] - box[1]) * k);
+  cv.style.width = cw + 'px'; cv.style.height = ch + 'px'; cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  const g = cv.getContext('2d'); g.setTransform(dpr * k, 0, 0, dpr * k, -box[0] * k * dpr, -box[1] * k * dpr); withBird(b, () => drawBird(g, b.pose));
+}
+// the sound label: a ribbon bookmark out from under the frame's left band, just above the side flat in that corner
+function placeSnd() {
+  const el = document.getElementById('snd'); if (!el || !View.sw) return; const v = View, { u, t, pb, ah } = bookMetrics(), k = clamp(u / 560, 0.62, 1.25); readSafe();
+  const flatTop = v.sh - pb * 0.62 - 172 * k, hi = t * 3 + ah + clamp(u * 0.09, 24, 60) + 12; // (the top of the flat's crown, and the foot of the arch's shoulder)
+  el.style.top = Math.round(Math.max(hi, Math.min(flatTop - 60, v.sh * 0.62))) + 'px'; el.style.left = Math.round(Math.max(t * 3, SAFE.l)) + 'px';
+  if (!placeSnd.txt) { placeSnd.txt = 1; const w = TAP === 'click' ? 'click for sound' : 'tap for sound'; document.getElementById('sndTxt').textContent = w; el.setAttribute('aria-label', w); }
+}
 // ---------- boot ----------
 function boot() {
   MEM = loadMem(); MEM.sessions++;
@@ -8737,15 +8877,19 @@ function boot() {
   STORY.set(true); // the storybook is the look
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
+  try { buildCover(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => buildCover(true)); } catch (err) { console.error(err); }
+  window.addEventListener('resize', () => requestAnimationFrame(() => { try { buildCover(); } catch (err) { } placeSnd(); }));
   const go = (e) => {
-    if (started) return; e && e.preventDefault(); started = true; unlock(); intro.classList.add('gone'); Input.lastT = W.t; checkSnd();
-    setTimeout(() => { intro.style.display = 'none'; }, 1000);
+    if (started) return; e && e.preventDefault(); started = true; unlock(); Input.lastT = W.t; checkSnd();
+    if (SHOW_INTRO) { // the cover swings open, like a page turning; once it has gone the tabs may come out
+      const gone = () => { if (introGone) return; intro.style.display = 'none'; introGone = true; };
+      intro.classList.add('open'); intro.addEventListener('transitionend', e => { if (e.target.id === 'cover' || e.target === intro) gone(); }); setTimeout(gone, 1600);
+    } else introGone = true;
     if (!fresh) { mind.greeted = false; }
-    if (SEARCH.has('auto')) { }
   };
   // Sound: browsers only let audio start inside certain gestures (a finger lifting, a click or a key; on phones a touch
   // going *down* does not count). Try on each of those until the audio is running; meanwhile a small label invites a tap.
-  const sndEl = document.getElementById('snd'), evs = ['pointerup', 'touchend', 'click', 'keydown'];
+  const sndEl = document.getElementById('snd'), evs = ['pointerup', 'touchend', 'click', 'keydown']; placeSnd();
   const unlock = (e) => {
     if (document.hidden) return; if (!started && SHOW_INTRO && e) { const ok = e.type === 'keydown' ? (e.key === 'Enter' || e.key === ' ') : e.target && e.target.id === 'start'; if (!ok) return; } /* before Start, only Start starts the sound */ if (Snd.stale && started) { Snd.stale = false; Snd.rebuild(); setTimeout(checkAlive, 900); } Snd.init(); const c = Snd.ctx; if (!c) return; if (c.state === 'running') { done(); return; }
     try { const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0); } catch (e) { } // a silent blip wakes older iOS
