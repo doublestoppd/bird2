@@ -602,6 +602,7 @@ function drawSpray(g, t) {
   const n = t.pts.length, e = t.pts[n - 1], q = t.pts[n - 2], a = Math.atan2(e[1] - q[1], e[0] - q[0]);
   const P = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
   SPRAY.forEach(([u, side, len, tone], i) => {
+    if (STORY.on && i % 2) return; // the storybook's sprays are simpler
     const k = Math.min(n - 2, Math.floor(u * (n - 1))), f = u * (n - 1) - k, x = lerp(t.pts[k][0], t.pts[k + 1][0], f), y = lerp(t.pts[k][1], t.pts[k + 1][1], f);
     leafShape(P[tone], x, y, len, len * 0.32, a + side * (0.7 + (i % 3) * 0.18));
   });

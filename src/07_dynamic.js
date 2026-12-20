@@ -138,7 +138,7 @@ function drawGrass(ctx, list, front) {
   // binary search start
   let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].x < x0) lo = m + 1; else hi = m; }
   for (let i = lo; i < list.length; i++) {
-    const b = list[i]; if (b.x > x1) break;
+    const b = list[i]; if (b.x > x1) break; if (STORY.on && i % 3) continue; // the storybook keeps only a few, simple blades
     const root = b.dy !== undefined ? b.dy : 3.5, by = groundAt(b.x) + root, bh = b.h + root; // blades are rooted below the surface line
     let push = 0;
     for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
@@ -148,7 +148,7 @@ function drawGrass(ctx, list, front) {
     const tx = b.x + Math.sin(a) * bh, ty = by - Math.cos(a) * bh;
     const p = paths[b.c]; p.moveTo(b.x - 1, by + 1); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5, by - bh * 0.55, tx, ty); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5 + 0.6, by - bh * 0.5, b.x + 1.1, by + 1);
   }
-  for (let k = 0; k < 4; k++) { ctx.fillStyle = front ? shade(GRASS_COLS[k], -0.25) : GRASS_COLS[k]; ctx.fill(paths[k]); }
+  for (let k = 0; k < 4; k++) { const c = STORY.on ? SB_GRASS[k] : GRASS_COLS[k]; ctx.fillStyle = front ? shade(c, -0.2) : c; ctx.fill(paths[k]); }
 }
 // reeds along both banks: [x, height, lean, has a cattail, stem width]
 const REED_LIST = [[1686, 96, -0.08, 1, 2.2], [1690, 72, 0.05, 0, 1.8], [1695, 118, -0.02, 1, 2.4], [1699, 84, 0.09, 0, 1.7], [1703, 64, -0.12, 0, 2], [1707, 104, 0.04, 1, 2.3],
