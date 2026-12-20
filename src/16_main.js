@@ -136,7 +136,7 @@ function onDown(e) {
   if (Input.ptrs.size > 2) return;
   const sx = e.clientX, sy = e.clientY; Input.startS = [sx, sy]; Input.lastS = [sx, sy]; Input.downT = performance.now(); Input.vHist = [];
   // indicator tap?
-  if (Indicator.hit(sx, sy)) { Input.mode = 'ind'; return; }
+  { const k = Indicator.hit(sx, sy); if (k) { Input.mode = 'ind'; Input.ind = k; return; } } // a marker pressed: glide there on release, unless it turns into a drag
   const [hsx, hsy] = toScreen(Hand.x, Hand.y); const [wsx, wsy] = toScreen(Hand.wr[0], Hand.wr[1]);
   const nearHand = HAND_ON && Hand.present && Hand.vis > 0.6 && (dist(sx, sy, hsx, hsy) < 46 || dist(sx, sy, (hsx + wsx) / 2, (hsy + wsy) / 2) < 40);
   if (nearHand) { Input.mode = 'handPending'; const [wx, wy] = toWorld(sx, sy); Input.handOff = [Hand.x - wx, Hand.y - wy]; }
@@ -155,6 +155,7 @@ function onMove(e) {
   const moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
   if (Input.mode === 'handPending' && moved > 4) { Input.mode = 'hand'; Hand.startDrag(); }
   if (Input.mode === 'pending' && moved > 9 && performance.now() - Input.downT < LONGPRESS) { Input.mode = 'pan'; Input.panning = true; }
+  if (Input.mode === 'ind' && moved > 9) { Input.mode = 'pan'; Input.panning = true; Input.ind = null; }
   if (Input.mode === 'summon' && moved > 24 && Hand.reach && Hand.reach.t < Hand.reach.dur * 0.5) { Hand.reach = null; Hand.present = false; Input.mode = 'pan'; Input.panning = true; } // it was a slow pan after all
   if (Input.mode === 'hand') { const [wx, wy] = toWorld(sx, sy); Hand.tx = wx + Input.handOff[0]; Hand.ty = wy + Input.handOff[1]; Hand.input(); }
   if (Input.mode === 'pan') {
@@ -168,7 +169,7 @@ function onUp(e) {
   Input.ptrs.delete(e.pointerId);
   if (Input.mode === 'pinch') { if (Input.ptrs.size === 0) { Input.mode = null; Cam.pinch = null; } else { Cam.pinch = null; Input.mode = 'pan'; Input.panning = true; Input.lastS = [...Input.ptrs.values()][0]; } return; }
   const sx = e.clientX, sy = e.clientY, dt = performance.now() - Input.downT, moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
-  if (Input.mode === 'ind') Indicator.go(sx, sy);
+  if (Input.mode === 'ind' && Input.ind && Input.ind.t) { glideTo(Input.ind.t.x, Input.ind.t.y); Input.ind = null; }
   else if (Input.mode === 'handPending') { Hand.tapSelf(); }
   else if (Input.mode === 'hand') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; if (Hand.holding && Hand.speed > 420) Hand.letGo(true); }
   else if (Input.mode === 'pending' && moved < 10 && dt < 500) tapWorld(sx, sy);
@@ -209,34 +210,52 @@ function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.
 // off-screen indicator for the bird
 // edge markers: a small paper tab at the screen's edge for each animal out of sight (the bird, its mate and young, the
 // squirrel), pointing the way; tap one to glide there
+const SAFE = { t: 0, r: 0, b: 0, l: 0, at: 0 }; // the screen's safe-area insets (notch, home bar), read from CSS
+function readSafe() { let p = document.getElementById('safeProbe'); if (!p) { p = document.createElement('div'); p.id = 'safeProbe'; p.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(p); }
+  const c = getComputedStyle(p); SAFE.t = parseFloat(c.paddingTop) || 0; SAFE.r = parseFloat(c.paddingRight) || 0; SAFE.b = parseFloat(c.paddingBottom) || 0; SAFE.l = parseFloat(c.paddingLeft) || 0; }
 const Indicator = {
-  marks: new Map(),
+  marks: new Map(), R: 16,
   targets() { const L = [];
-    for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.id || ''), b: f.b, x: f.b.cx, y: f.b.cy, col: f.role === 'main' ? '#5f8ff0' : f.role === 'mate' ? '#aab1cc' : '#8fa8dc' }); }
-    if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', x: SQ.x, y: SQ.y - 10, col: '#dc8a5a' });
+    for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.id || ''), kind: f.role === 'main' ? 'jay' : f.role === 'mate' ? 'mate' : 'juv', x: f.b.cx, y: f.b.cy }); }
+    if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', kind: 'sq', x: SQ.x, y: SQ.y - 10 });
     return L; },
+  // the window inside the book's frame, less the safe areas and the sound label when it shows
+  box() { const v = View, u = Math.min(v.sw, v.sh), t = clamp(u * 0.012, 4, 8), pb = clamp(u * 0.04, 14, 28), R = this.R + 6;
+    if (performance.now() - SAFE.at > 2000) { SAFE.at = performance.now(); readSafe(); }
+    return { x0: Math.max(t * 3, SAFE.l) + R, x1: v.sw - Math.max(t * 3, SAFE.r) - R, y0: Math.max(t * 3, SAFE.t) + R, y1: v.sh - Math.max(pb, SAFE.b) - R }; },
   update(dt) {
-    const m = 24, seen = new Set(), placed = [];
+    const B = this.box(), seen = new Set(), placed = [], snd = document.getElementById('snd'), sr = snd && snd.classList.contains('on') ? snd.getBoundingClientRect() : null;
     for (const t of this.targets()) {
       seen.add(t.key); let k = this.marks.get(t.key); if (!k) this.marks.set(t.key, k = { a: 0, pos: null, dir: 0 });
-      const [sx, sy] = toScreen(t.x, t.y), off = sx < -10 || sx > View.sw + 10 || sy < -10 || sy > View.sh + 10;
-      k.a = damp(k.a, off && started ? 1 : 0, 3, dt); k.t = t; k.col = t.col;
-      if (off) { let p = [clamp(sx, m, View.sw - m), clamp(sy, m, View.sh - m)];
-        for (const q of placed) if (dist(p[0], p[1], q[0], q[1]) < 34) { if (p[0] <= m || p[0] >= View.sw - m) p[1] = clamp(q[1] + (p[1] >= q[1] ? 34 : -34), m, View.sh - m); else p[0] = clamp(q[0] + (p[0] >= q[0] ? 34 : -34), m, View.sw - m); } // side by side, not stacked
-        k.pos = p; k.dir = Math.atan2(sy - p[1], sx - p[0]); placed.push(p); }
+      const [sx, sy] = toScreen(t.x, t.y); k.off = sx < -10 || sx > View.sw + 10 || sy < -10 || sy > View.sh + 10;
+      k.a = damp(k.a, k.off && started ? 1 : 0, 3, dt); k.t = t; k.kind = t.kind;
+      if (!k.off) continue;
+      const p = [clamp(sx, B.x0, B.x1), clamp(sy, B.y0, B.y1)], side = p[0] <= B.x0 + 0.5 || p[0] >= B.x1 - 0.5; // on a left/right edge: slide along y, else along x
+      if (sr && p[0] < sr.right + this.R && p[1] > sr.top - this.R - 4) p[1] = sr.top - this.R - 6; // not under the sound label
+      for (let n = 0; n < 8; n++) { const q = placed.find(q => dist(p[0], p[1], q[0], q[1]) < this.R * 2 + 4); if (!q) break; // side by side, never stacked: step toward the middle of the edge
+        if (side) p[1] = clamp(q[1] + (q[1] > (B.y0 + B.y1) / 2 ? -1 : 1) * (this.R * 2 + 6), B.y0, B.y1); else p[0] = clamp(q[0] + (q[0] > (B.x0 + B.x1) / 2 ? -1 : 1) * (this.R * 2 + 6), B.x0, B.x1); }
+      k.pos = p; k.dir = Math.atan2(sy - p[1], sx - p[0]); placed.push(p);
     }
-    for (const [key, k] of this.marks) if (!seen.has(key)) { k.a = damp(k.a, 0, 3, dt); if (k.a < 0.01) this.marks.delete(key); }
+    for (const [key, k] of this.marks) if (!seen.has(key)) { k.off = false; k.a = damp(k.a, 0, 3, dt); if (k.a < 0.01) this.marks.delete(key); }
   },
-  hit(sx, sy) { for (const k of this.marks.values()) if (k.a > 0.5 && k.pos && dist(sx, sy, k.pos[0], k.pos[1]) < 30) return k; return null; },
-  go(sx, sy) { const k = this.hit(sx, sy); if (k && k.t) glideTo(k.t.x, k.t.y); },
+  hit(sx, sy) { for (const k of this.marks.values()) if (k.off && k.a > 0.5 && k.pos && dist(sx, sy, k.pos[0], k.pos[1]) < this.R + 8) return k; return null; },
   draw(c) {
-    c.setTransform(View.dpr, 0, 0, View.dpr, 0, 0);
+    c.setTransform(View.dpr, 0, 0, View.dpr, 0, 0); const R = this.R;
     for (const k of this.marks.values()) { if (k.a < 0.02 || !k.pos) continue; const [x, y] = k.pos, d = k.dir;
-      c.globalAlpha = k.a * 0.95;
-      c.fillStyle = 'rgba(104,64,88,0.25)'; c.beginPath(); c.arc(x + 1.5, y + 2.5, 14, 0, TAU); c.fill(); // a crisp paper shadow
-      c.fillStyle = '#fcf1e2'; c.beginPath(); c.arc(x, y, 14, 0, TAU); c.fill();
-      c.fillStyle = k.col; c.beginPath(); c.arc(x - Math.cos(d) * 2, y - Math.sin(d) * 2, 6, 0, TAU); c.fill();
-      c.fillStyle = '#6b4a66'; c.beginPath(); c.moveTo(x + Math.cos(d) * 12.5, y + Math.sin(d) * 12.5); c.lineTo(x + Math.cos(d + 0.42) * 7.5, y + Math.sin(d + 0.42) * 7.5); c.lineTo(x + Math.cos(d - 0.42) * 7.5, y + Math.sin(d - 0.42) * 7.5); c.closePath(); c.fill();
+      c.globalAlpha = k.a;
+      // a paper tab: a crisp shadow, a rose rim, a cream face, and a pointer notch toward the animal
+      c.fillStyle = 'rgba(104,64,88,0.25)'; c.beginPath(); c.arc(x + 1.5, y + 2.5, R + 2, 0, TAU); c.fill();
+      c.fillStyle = '#eeaeb2'; c.beginPath(); c.arc(x, y, R + 2, 0, TAU); c.moveTo(x + Math.cos(d) * (R + 9), y + Math.sin(d) * (R + 9)); c.lineTo(x + Math.cos(d + 0.5) * (R + 1), y + Math.sin(d + 0.5) * (R + 1)); c.lineTo(x + Math.cos(d - 0.5) * (R + 1), y + Math.sin(d - 0.5) * (R + 1)); c.closePath(); c.fill();
+      c.fillStyle = '#fcf1e2'; c.beginPath(); c.arc(x, y, R - 1, 0, TAU); c.fill();
+      // who it is: a little paper silhouette facing the way to go
+      c.save(); c.translate(x, y); if (Math.cos(d) < 0) c.scale(-1, 1);
+      if (k.kind === 'sq') { c.fillStyle = '#dc8a5a'; c.beginPath(); c.ellipse(1.5, 2.5, 6.5, 4.5, -0.2, 0, TAU); c.fill(); c.beginPath(); c.arc(7, -2, 3.6, 0, TAU); c.fill(); c.beginPath(); c.moveTo(6.5, -5); c.lineTo(7.5, -9.5); c.lineTo(9.5, -5); c.fill();
+        c.fillStyle = '#e9a77a'; c.beginPath(); c.ellipse(-6, -3, 4.2, 7.5, 0.35, 0, TAU); c.fill(); c.fillStyle = '#5b3a44'; c.beginPath(); c.arc(8, -2.6, 0.9, 0, TAU); c.fill(); }
+      else { const s = k.kind === 'juv' ? 0.8 : 1, body = k.kind === 'mate' ? '#a9b0c9' : k.kind === 'juv' ? '#8fa8dc' : '#5f8ff0', crest = k.kind === 'mate' ? '#6f86c8' : '#3f6fd8';
+        c.scale(s, s); c.fillStyle = body; c.beginPath(); c.ellipse(-1, 2, 7, 4.6, -0.15, 0, TAU); c.fill(); c.beginPath(); c.moveTo(-6, 2); c.lineTo(-11, 5.5); c.lineTo(-10, 1); c.closePath(); c.fill();
+        c.beginPath(); c.arc(5, -2.5, 4.2, 0, TAU); c.fill(); c.fillStyle = crest; c.beginPath(); c.moveTo(2.5, -5.5); c.lineTo(-1, -10); c.lineTo(5.5, -6.5); c.closePath(); c.fill();
+        c.fillStyle = '#4b3d55'; c.beginPath(); c.moveTo(8.5, -3.2); c.lineTo(12, -2.2); c.lineTo(8.5, -1.4); c.closePath(); c.fill(); c.beginPath(); c.arc(5.8, -3, 0.9, 0, TAU); c.fill(); }
+      c.restore();
     }
     c.globalAlpha = 1;
   },
@@ -246,9 +265,9 @@ const Hint = {
   el: null, t: 0, shown: null,
   show(key, text, delay = 0) {
     if (!MEM) return; MEM.hints = MEM.hints || {}; if (MEM.hints[key]) return; MEM.hints[key] = 1;
-    setTimeout(() => { this.el = this.el || document.getElementById('note'); this.el.textContent = text; this.el.style.color = 'rgba(235,240,230,0.85)'; this.t = 5; }, delay);
+    setTimeout(() => { this.el = this.el || document.getElementById('note'); this.el.textContent = text; this.el.style.opacity = 1; this.t = 5; }, delay);
   },
-  update(dt) { if (this.t > 0) { this.t -= dt; if (this.t <= 0 && this.el) this.el.style.color = 'rgba(235,240,230,0)'; } },
+  update(dt) { if (this.t > 0) { this.t -= dt; if (this.t <= 0 && this.el) this.el.style.opacity = 0; } },
   watch() {
     if (!started) return;
     if (W.t > 25 && !Hand.present && !(MEM.hints && MEM.hints.hand)) this.show('reach', 'press and hold to reach in');
@@ -347,11 +366,11 @@ function render() {
   for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(SP, o); }
   if (STORY.on && !SK.fol) drawFoliageSprites(ctx, 'back'); // sprays an animal is in sit behind it (paper isn't see-through)
   // squirrel
-  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) drawPuppet(ctx, SQ.x - 85, SQ.y - 115, SQ.x + 85, SQ.y + 25, g => drawSquirrel(g, SQ)); else drawSquirrel(ctx, SQ); }
+  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) { let x0 = SQ.x - 78, x1 = SQ.x + 78, y0 = SQ.y - 90, y1 = SQ.y + 55; for (const t of SQ.tail || []) { x0 = Math.min(x0, t.x - 28); x1 = Math.max(x1, t.x + 28); y0 = Math.min(y0, t.y - 28); y1 = Math.max(y1, t.y + 28); } drawPuppet(ctx, x0, y0, x1, y1, g => drawSquirrel(g, SQ)); } /* its frame takes in the whole body and tail, however it is posed */ else drawSquirrel(ctx, SQ); }
   M('squirrel');
   // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
   drawNestBack(S);
-  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 42, v.y - 44, v.x + 42, v.y + 12, g => drawVisitor(g, v, false)); } else drawVisitors(ctx);
+  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 52, v.y - 52, v.x + 52, v.y + 22, g => drawVisitor(g, v, false)); } else drawVisitors(ctx);
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
     const down = sitsIn(b) ? NEST_SINK : 0; // settled down into the cup
@@ -526,8 +545,8 @@ function boot() {
   // Sound: browsers only let audio start inside certain gestures (a finger lifting, a click or a key; on phones a touch
   // going *down* does not count). Try on each of those until the audio is running; meanwhile a small label invites a tap.
   const sndEl = document.getElementById('snd'), evs = ['pointerup', 'touchend', 'click', 'keydown'];
-  const unlock = () => {
-    if (document.hidden) return; if (Snd.stale && started) { Snd.stale = false; Snd.rebuild(); setTimeout(checkAlive, 900); } Snd.init(); const c = Snd.ctx; if (!c) return; if (c.state === 'running') { done(); return; }
+  const unlock = (e) => {
+    if (document.hidden) return; if (!started && SHOW_INTRO && e) { const ok = e.type === 'keydown' ? (e.key === 'Enter' || e.key === ' ') : e.target && e.target.id === 'start'; if (!ok) return; } /* before Start, only Start starts the sound */ if (Snd.stale && started) { Snd.stale = false; Snd.rebuild(); setTimeout(checkAlive, 900); } Snd.init(); const c = Snd.ctx; if (!c) return; if (c.state === 'running') { done(); return; }
     try { const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0); } catch (e) { } // a silent blip wakes older iOS
     if (c.state === 'running') done(); else c.resume().then(() => { if (c.state === 'running') done(); }, () => { });
   };
@@ -555,9 +574,9 @@ function boot() {
     setTimeout(() => { if (Snd.ctx === c && !document.hidden && (c.state !== 'running' || c.currentTime - t0 < 0.1)) { Snd.stale = true; sndEl.classList.add('on'); } }, 450); };
   const back = () => { if (!Snd.ctx || !started) return; Snd.ctx.resume().catch(() => { });
     if (IOS && performance.now() - hiddenAt > 400) { Snd.stale = true; sndEl.classList.add('on'); } else setTimeout(checkAlive, 400); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else back(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

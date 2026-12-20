@@ -1,6 +1,6 @@
 // ---------- the bird's voice: a small repertoire of synthesized calls with emotional prosody ----------
 class Voice {
-  constructor(sig) { this.sig = sig; this.envs = []; this.busyUntil = 0; this.lastCall = {}; this.heard = {}; this.subsongUntil = 0; (Snd.voices || (Snd.voices = [])).push(this); if (Snd.voices.length > 40) Snd.voices.shift(); }
+  constructor(sig) { this.sig = sig; this.envs = []; this.busyUntil = 0; this.lastCall = {}; this.heard = {}; this.subsongUntil = 0; (Snd.voices || (Snd.voices = [])).push(this); if (Snd.voices.length > 40 && typeof FLOCK !== 'undefined') Snd.voices = Snd.voices.filter(v => v === this || FLOCK.some(f => f.b.voice === v)); } // (keep the voices of birds still here)
   get busy() { return Snd.ok && Snd.t() < this.busyUntil; }
   hear(token, w = 1) { // remember sounds for later mimicry
     const h = this.heard[token] || (this.heard[token] = { n: 0, last: 0 }); h.n += w; h.last = Snd.t();
