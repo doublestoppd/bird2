@@ -489,7 +489,7 @@ function render() {
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx, 'front');
   M('fol');
-  Hand.draw(S); if (Hand.holding) drawObj(SP, Hand.holding);
+  Hand.draw(S); /* (what it holds is drawn with it, in its pinch) */
   M('hand');
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
   if (!SK.shafts) drawShafts(ctx);
