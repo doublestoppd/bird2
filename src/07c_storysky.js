@@ -6,18 +6,29 @@
 // the horizon as the camera pans, and cut again only when the colours or the sun move on.
 // [dayT, overhead, middle, horizon]
 const SB_SKYK = [
-  [0.00, '#232c58', '#37427a', '#56598f'],
-  [0.19, '#2b3566', '#4a4f88', '#76699e'],
-  [0.235, '#8e8fc8', '#e9b3c4', '#fbd7b8'],
+  [0.00, '#272d66', '#3b4185', '#6a64a8'],
+  [0.19, '#2c3369', '#454b8c', '#7a6dac'],
+  [0.235, '#a99cd6', '#f4bcc9', '#fdd9bf'],
   [0.27, '#9db8e2', '#f0c9cf', '#fde3c6'],
-  [0.34, '#8fbce8', '#d3e4f1', '#fde6cc'],
-  [0.5, '#8bbaea', '#cfe3f2', '#fce8d0'],
-  [0.66, '#90b9e4', '#e2dfea', '#fde0c4'],
-  [0.745, '#8d8ccb', '#f0aab6', '#fdd0a4'],
+  [0.34, '#8fbce8', '#e3e3f2', '#fde6cc'],
+  [0.5, '#8bbaea', '#ece3f3', '#fce8d0'],
+  [0.66, '#90b9e4', '#ece0ee', '#fde0c4'],
+  [0.745, '#8d8ccb', '#f59a8e', '#ffcf9e'],
   [0.79, '#4c4f8e', '#9a7fb2', '#e8a6b0'],
-  [0.84, '#262f5e', '#3d4679', '#5d5d93'],
-  [1.00, '#232c58', '#37427a', '#56598f'],
+  [0.84, '#2a3168', '#40478a', '#6a64a8'],
+  [1.00, '#272d66', '#3b4185', '#6a64a8'],
 ];
+// The land's light: by day nothing; at dawn and dusk a thin wash of the sky's warm colour; at night an indigo sheet
+// laid over the land (normal paint, never multiplied, so the paper keeps its colours and only goes bluer and quieter).
+// [dayT, colour, strength]
+const SB_LAND = [[0, '#4a4c9a', 0.58], [0.19, '#4a4c9a', 0.55], [0.235, '#f2a7b5', 0.24], [0.27, '#fbd3c4', 0.12], [0.34, '#fff0d8', 0.06],
+  [0.5, '#ffffff', 0], [0.66, '#ffd2a1', 0.14], [0.745, '#f4907e', 0.28], [0.79, '#8d6fae', 0.4], [0.84, '#4a4c9a', 0.58], [1, '#4a4c9a', 0.58]];
+function sbLandTint(t) {
+  for (let i = 0; i < SB_LAND.length - 1; i++) { const a = SB_LAND[i], b = SB_LAND[i + 1];
+    if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); let c = mixRgb(hexToRgb(a[1]), hexToRgb(b[1]), u), k = lerp(a[2], b[2], u);
+      if (W.rain > 0.02) { c = mixRgb(c, [150, 152, 178], W.rain * 0.7); k = Math.max(k, W.rain * 0.22); } return [c, k]; } }
+  return [hexToRgb('#4a4c9a'), 0.58];
+}
 function sbSkyCols(t) {
   for (let i = 0; i < SB_SKYK.length - 1; i++) { const a = SB_SKYK[i], b = SB_SKYK[i + 1];
     if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); return [1, 2, 3].map(k => mixRgb(hexToRgb(a[k]), hexToRgb(b[k]), u)); } }
@@ -54,7 +65,7 @@ function sbSky(ctx, hy) {
   const zk = Math.min(1.6, layerZoom(0)); // the sun and moon are at infinity: they don't grow as you move in
   // stars
   if (W.night > 0.05) {
-    ctx.fillStyle = '#fbf3dc';
+    ctx.fillStyle = '#fff4d0';
     for (const [x, y, r, ph] of STARS) {
       const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4); if (a < 0.05) continue;
       const px = ((x * sw * 1.3 - v.cx * layerZoom(0.01) * 0.01) % (sw * 1.3) + sw * 1.3) % (sw * 1.3), py = y * hy, rr = 1 + r * 1.6;
@@ -75,7 +86,11 @@ function sbSky(ctx, hy) {
     const mu = ((W.dayT + 0.5) % 1 - 0.235) / 0.555;
     if (mu > -0.05 && mu < 1.05) {
       const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30, R = 20 * zk;
-      ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.globalAlpha = W.night * (1 - W.rain * 0.7); ctx.fillStyle = '#f8efd6'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('evenodd');
+      ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.globalAlpha = W.night * (1 - W.rain * 0.7);
+      ctx.fillStyle = '#4d5398'; ctx.beginPath(); ctx.arc(x, y, R * 1.7, 0, TAU); ctx.fill(); /* a two-sheet halo of paler night */
+      ctx.fillStyle = '#5d63a6'; ctx.beginPath(); ctx.arc(x, y, R * 1.3, 0, TAU); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.clip(); /* the crescent: the disc, less a second disc, cut only inside the first */
+      ctx.fillStyle = '#fff1c4'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('nonzero'); ctx.restore();
       ctx.globalAlpha = 1; W.moonScreen = [x, y];
     }
   }

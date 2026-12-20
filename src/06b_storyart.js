@@ -11,7 +11,7 @@ const SB_GRASS = ['#6fb48c', '#93cd92', '#e3c67e', '#58a189'];
 const SB_PAL = {
   PAL: { grassLit: '#d0eda2', grass: '#a6d985', grassDk: '#72b58a', soil: '#e6ac88', soilDk: '#b97c80', bark: '#b98572', barkLit: '#dcaa90', barkDk: '#946471',
     moss: '#8ccf9c', mossLit: '#b8e2b0', stone: '#ddd0c8', stoneLit: '#f4eae1', stoneDk: '#bfaaa9', leafDk: '#4c9a87', leaf: '#69b598', leafMid: '#7fc29f', leafLit: '#98d0a9', leafSun: '#b9e0b4' },
-  CANOPY_C: { dk: '#479c84', mid: '#5fb795', lit: '#89d1a5', sun: '#b3e2b4', hi: '#d3ecc2' },
+  CANOPY_C: { dk: '#5aa68f', mid: '#74bf9d', lit: '#9bd3ad', sun: '#c0e6bd', hi: '#d9efcc' },
   CANOPY_BACK_C: { dk: '#3e8579', mid: '#4f9787', lit: '#64a892', sun: '#7cb89b', hi: '#90c4a2' },
   BUSH_C: { dk: '#35897c', mid: '#4ea78f', lit: '#76c79d', sun: '#a3d6a8', hi: '#c4e7b8' },
   EDGE_C: { dk: '#367a77', mid: '#4b9387', lit: '#68ac97', sun: '#8bc4a3', hi: '#a8d5ae' },

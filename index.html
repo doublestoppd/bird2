@@ -1063,8 +1063,8 @@ function pastelStr(s) {
   let v = PASTEL.get(s); if (v !== undefined) return v;
   let c = s[0] === '#' && s.length === 4 ? parseCol('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : parseCol(s);
   if (!c || c.some(x => !isFinite(x))) v = s;
-  else { c = [lerp(c[0], 255, 0.24), lerp(c[1], 246, 0.24), lerp(c[2], 238, 0.24), c[3]]; const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
-    if (l < 96) { const k = (96 - l) / 96 * 0.55; c = [lerp(c[0], 80, k), lerp(c[1], 64, k), lerp(c[2], 106, k), c[3]]; } v = pcol(c); }
+  else { c = [lerp(c[0], 255, 0.16), lerp(c[1], 246, 0.16), lerp(c[2], 238, 0.16), c[3]]; const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    if (l < 96) { const k = (96 - l) / 96 * 0.75; c = [lerp(c[0], 74, k), lerp(c[1], 63, k), lerp(c[2], 102, k), c[3]]; } v = pcol(c); }
   if (PASTEL.size > 6000) PASTEL.clear(); PASTEL.set(s, v); return v;
 }
 // wrap a 2D context so whatever is drawn through it comes out printed (o.pastel: in the animals' paper colours too)
@@ -1109,7 +1109,7 @@ function storyCtx(g, o) { // (one wrapper per context and kind, made once: wrapp
 // Every sheet of card casts a crisp, warm shadow (offset, never blurred) onto whatever stands behind it: that is what makes
 // stacked layers read as paper at different depths. pfill fills a shape as such a sheet; the shadow scales with the
 // current transform, so it looks the same at any zoom and in any cached tile.
-const SB_SHADOW = 'rgba(104,64,88,0.22)';
+const SB_SHADOW = 'rgba(90,58,100,0.22)';
 const PF = { off: false }; // off while a piece's bare silhouette is drawn (its shadow comes later, from storyCut)
 function shadowOn(g, d = 1, col = SB_SHADOW) {
   if (PF.off) return; const m = g.getTransform(), k = Math.hypot(m.a, m.b) || 1;
@@ -1128,8 +1128,8 @@ function fibrePattern(g) { // a sheet of card: fine, faint mottling and a few fi
   }
   return g.createPattern(FIBRE, 'repeat');
 }
-const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(96,58,84,0.22)', sx: 1.6, sy: 3.4, margin: 12 };
-const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', sx: 1.4, sy: 2.8, sh: 'rgba(60,70,80,0.2)', margin: 10 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.2)', sx: 2.5, sy: 5, margin: 14 };
+const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(90,58,100,0.22)', sx: 1.6, sy: 3.4, margin: 12 };
+const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', sx: 1.4, sy: 2.8, sh: 'rgba(90,58,100,0.2)', margin: 10 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.2)', sx: 2.5, sy: 5, margin: 14 };
 // The cut edge and shadow of a printed piece c (k: canvas px per world unit; (wx, wy): its world origin, so the fibres
 // stay put across tiles). The piece's silhouette is c's own alpha, so c must be drawn with a margin of at least
 // cut.margin world units round whatever part of it is kept (the tile layers draw a margin and keep the middle). For a
@@ -2060,7 +2060,7 @@ const SB_GRASS = ['#6fb48c', '#93cd92', '#e3c67e', '#58a189'];
 const SB_PAL = {
   PAL: { grassLit: '#d0eda2', grass: '#a6d985', grassDk: '#72b58a', soil: '#e6ac88', soilDk: '#b97c80', bark: '#b98572', barkLit: '#dcaa90', barkDk: '#946471',
     moss: '#8ccf9c', mossLit: '#b8e2b0', stone: '#ddd0c8', stoneLit: '#f4eae1', stoneDk: '#bfaaa9', leafDk: '#4c9a87', leaf: '#69b598', leafMid: '#7fc29f', leafLit: '#98d0a9', leafSun: '#b9e0b4' },
-  CANOPY_C: { dk: '#479c84', mid: '#5fb795', lit: '#89d1a5', sun: '#b3e2b4', hi: '#d3ecc2' },
+  CANOPY_C: { dk: '#5aa68f', mid: '#74bf9d', lit: '#9bd3ad', sun: '#c0e6bd', hi: '#d9efcc' },
   CANOPY_BACK_C: { dk: '#3e8579', mid: '#4f9787', lit: '#64a892', sun: '#7cb89b', hi: '#90c4a2' },
   BUSH_C: { dk: '#35897c', mid: '#4ea78f', lit: '#76c79d', sun: '#a3d6a8', hi: '#c4e7b8' },
   EDGE_C: { dk: '#367a77', mid: '#4b9387', lit: '#68ac97', sun: '#8bc4a3', hi: '#a8d5ae' },
@@ -3027,18 +3027,29 @@ const Ambient = {
 // the horizon as the camera pans, and cut again only when the colours or the sun move on.
 // [dayT, overhead, middle, horizon]
 const SB_SKYK = [
-  [0.00, '#232c58', '#37427a', '#56598f'],
-  [0.19, '#2b3566', '#4a4f88', '#76699e'],
-  [0.235, '#8e8fc8', '#e9b3c4', '#fbd7b8'],
+  [0.00, '#272d66', '#3b4185', '#6a64a8'],
+  [0.19, '#2c3369', '#454b8c', '#7a6dac'],
+  [0.235, '#a99cd6', '#f4bcc9', '#fdd9bf'],
   [0.27, '#9db8e2', '#f0c9cf', '#fde3c6'],
-  [0.34, '#8fbce8', '#d3e4f1', '#fde6cc'],
-  [0.5, '#8bbaea', '#cfe3f2', '#fce8d0'],
-  [0.66, '#90b9e4', '#e2dfea', '#fde0c4'],
-  [0.745, '#8d8ccb', '#f0aab6', '#fdd0a4'],
+  [0.34, '#8fbce8', '#e3e3f2', '#fde6cc'],
+  [0.5, '#8bbaea', '#ece3f3', '#fce8d0'],
+  [0.66, '#90b9e4', '#ece0ee', '#fde0c4'],
+  [0.745, '#8d8ccb', '#f59a8e', '#ffcf9e'],
   [0.79, '#4c4f8e', '#9a7fb2', '#e8a6b0'],
-  [0.84, '#262f5e', '#3d4679', '#5d5d93'],
-  [1.00, '#232c58', '#37427a', '#56598f'],
+  [0.84, '#2a3168', '#40478a', '#6a64a8'],
+  [1.00, '#272d66', '#3b4185', '#6a64a8'],
 ];
+// The land's light: by day nothing; at dawn and dusk a thin wash of the sky's warm colour; at night an indigo sheet
+// laid over the land (normal paint, never multiplied, so the paper keeps its colours and only goes bluer and quieter).
+// [dayT, colour, strength]
+const SB_LAND = [[0, '#4a4c9a', 0.58], [0.19, '#4a4c9a', 0.55], [0.235, '#f2a7b5', 0.24], [0.27, '#fbd3c4', 0.12], [0.34, '#fff0d8', 0.06],
+  [0.5, '#ffffff', 0], [0.66, '#ffd2a1', 0.14], [0.745, '#f4907e', 0.28], [0.79, '#8d6fae', 0.4], [0.84, '#4a4c9a', 0.58], [1, '#4a4c9a', 0.58]];
+function sbLandTint(t) {
+  for (let i = 0; i < SB_LAND.length - 1; i++) { const a = SB_LAND[i], b = SB_LAND[i + 1];
+    if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); let c = mixRgb(hexToRgb(a[1]), hexToRgb(b[1]), u), k = lerp(a[2], b[2], u);
+      if (W.rain > 0.02) { c = mixRgb(c, [150, 152, 178], W.rain * 0.7); k = Math.max(k, W.rain * 0.22); } return [c, k]; } }
+  return [hexToRgb('#4a4c9a'), 0.58];
+}
 function sbSkyCols(t) {
   for (let i = 0; i < SB_SKYK.length - 1; i++) { const a = SB_SKYK[i], b = SB_SKYK[i + 1];
     if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); return [1, 2, 3].map(k => mixRgb(hexToRgb(a[k]), hexToRgb(b[k]), u)); } }
@@ -3075,7 +3086,7 @@ function sbSky(ctx, hy) {
   const zk = Math.min(1.6, layerZoom(0)); // the sun and moon are at infinity: they don't grow as you move in
   // stars
   if (W.night > 0.05) {
-    ctx.fillStyle = '#fbf3dc';
+    ctx.fillStyle = '#fff4d0';
     for (const [x, y, r, ph] of STARS) {
       const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4); if (a < 0.05) continue;
       const px = ((x * sw * 1.3 - v.cx * layerZoom(0.01) * 0.01) % (sw * 1.3) + sw * 1.3) % (sw * 1.3), py = y * hy, rr = 1 + r * 1.6;
@@ -3096,7 +3107,11 @@ function sbSky(ctx, hy) {
     const mu = ((W.dayT + 0.5) % 1 - 0.235) / 0.555;
     if (mu > -0.05 && mu < 1.05) {
       const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30, R = 20 * zk;
-      ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.globalAlpha = W.night * (1 - W.rain * 0.7); ctx.fillStyle = '#f8efd6'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('evenodd');
+      ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.globalAlpha = W.night * (1 - W.rain * 0.7);
+      ctx.fillStyle = '#4d5398'; ctx.beginPath(); ctx.arc(x, y, R * 1.7, 0, TAU); ctx.fill(); /* a two-sheet halo of paler night */
+      ctx.fillStyle = '#5d63a6'; ctx.beginPath(); ctx.arc(x, y, R * 1.3, 0, TAU); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.clip(); /* the crescent: the disc, less a second disc, cut only inside the first */
+      ctx.fillStyle = '#fff1c4'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('nonzero'); ctx.restore();
       ctx.globalAlpha = 1; W.moonScreen = [x, y];
     }
   }
@@ -8116,6 +8131,8 @@ Visitor.prototype.runDust = function* () {
 // ---------- main: setup, input, camera, persistence, loop ----------
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
+const SCREEN = ctx;
+const LAND = { c: null, g: null, on: false }; /* the land drawn apart from the sky, to take the evening's light alone */
 let bird = null, mind = null, MEM = null, started = false;
 const SAVE_KEY = 'azurine.v1';
 function loadMem() {
@@ -8413,20 +8430,25 @@ const submerged = o => o.inWater && !o.held && !o.inJar && !o.cached && o.y - o.
 // The landscape (far layers, middle distance, near rise, main plane) goes through a full-screen buffer, redrawn only
 // when the view changes or the light on the far layers does (not on a timer, which made a hitch every second). While the
 // camera is moving, the layers are drawn straight to the screen instead: the buffer would be redrawn every frame anyway.
-const farWash = s => clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3) * (STORY.on ? lerp(0.35, 1, W.night) : 1); // (paper keeps its colour by day)
-function drawLayers(g, wash) { drawFar(g, wash); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g); }
+const farWash = s => STORY.on ? clamp(Math.max(W.night * 0.6, s.glow * 0.35) + W.rain * 0.2) : clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3);
+const washCol = s => { if (!STORY.on) return mixRgb(s.bot, s.top, 0.35); const c = sbSkyCols(W.dayT); return mixRgb(c[2], c[1], 0.35); }; /* the paper sky's own colours */
+function midWash(g, ok) { /* the middle distance takes a little of the far wash (only where nothing but land is drawn yet) */
+  if (!STORY.on || !ok) return; const s = W.sky || skyAt(W.dayT), a = farWash(s) * 0.42; if (a < 0.01) return;
+  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(washCol(s), a); g.fillRect(0, 0, g.canvas.width, g.canvas.height); g.globalCompositeOperation = 'source-over';
+}
+function drawLayers(g, wash) { drawFar(g, wash); BG.mid.draw(g); midWash(g, true); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g); }
 function drawStatic(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
   if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
   const s = W.sky || skyAt(W.dayT), wa = farWash(s);
   const cam = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
-  const key = cam + '|' + Math.round(wa * 60) + '|' + mixRgb(s.bot, s.top, 0.35).map(x => x >> 3).join('.');
+  const key = cam + '|' + Math.round(wa * 60) + '|' + washCol(s).map(x => x >> 3).join('.');
   const moving = cam !== BGC.cam; BGC.cam = cam;
   if (moving && !(window.__skip && window.__skip.nocache)) { // the camera is moving: the far layers go through a buffer of their own (for the sky's wash), the rest straight to the screen
     tilePending = false; BGC.key = '';
     if (!FARC.c || FARC.c.width !== w || FARC.c.height !== h) { FARC.c = makeCanvas(w, h); FARC.g = FARC.c.getContext('2d'); }
     const fg = FARC.g; fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, w, h); drawFar(fg, true); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(FARC.c, 0, 0);
-    BG.mid.draw(ctx); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12); MAIN.draw(ctx); return; }
+    BG.mid.draw(ctx); midWash(ctx, ctx === LAND.g); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12); MAIN.draw(ctx); return; }
   if (key !== BGC.key || BGC.pending || (window.__skip && window.__skip.nocache)) {
     const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
     drawLayers(g, true); BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
@@ -8441,20 +8463,26 @@ function drawFar(g, wash = true) {
   const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr); // highest mountain
   if (top >= h) return;
   const s = W.sky || skyAt(W.dayT), t = farWash(s);
-  const lay = a => { if (!wash || a < 0.01) return; g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), a); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over'; };
-  BG.hills.draw(g); BG.ridge.draw(g); lay(t * 0.85); fogBand(g, 0.15, 0.35);
-  BG.forest.draw(g); lay(t * 0.55); fogBand(g, 0.3, 0.28);
+  const lay = a => { if (!wash || a < 0.01) return; g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(washCol(s), a); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over'; };
+  BG.hills.draw(g); BG.ridge.draw(g); lay(t * (STORY.on ? 1 : 0.85)); fogBand(g, 0.15, 0.35);
+  BG.forest.draw(g); lay(t * (STORY.on ? 0.75 : 0.55)); fogBand(g, 0.3, 0.28);
 }
 function render() {
   const SK = window.__skip || {};
-  const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
+  const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) SCREEN.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
   View.frame++; View.t0 = performance.now(); tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  SCREEN.setTransform(1, 0, 0, 1, 0, 0);
+  drawSky(STORY.on ? storyCtx(SCREEN) : SCREEN);
+  M('sky');
+  Ambient.drawSky(SCREEN);
+  /* In the storybook, at dawn, dusk and night the land is drawn on a sheet of its own and takes the light there, apart
+     from the sky (which has its own colours for every hour): the sky is never darkened twice. */
+  const LT = STORY.on ? sbLandTint(W.dayT) : null; LAND.on = !!LT && (LT[1] > 0.01 || farWash(W.sky || skyAt(W.dayT)) > 0.01);
+  let ctx = SCREEN;
+  if (LAND.on) { const w = SCREEN.canvas.width, h = SCREEN.canvas.height; if (!LAND.c || LAND.c.width !== w || LAND.c.height !== h) { LAND.c = makeCanvas(w, h); LAND.g = LAND.c.getContext('2d'); }
+    ctx = LAND.g; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h); }
   const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
   const SP = STORY.on ? storyCtx(ctx, PUP_O) : ctx; // and objects in the animals' paper colours
-  drawSky(S);
-  M('sky');
-  Ambient.drawSky(ctx);
   drawStatic(ctx);
   M('bg');
   if (!SK.crown) drawCrown(ctx);
@@ -8516,7 +8544,9 @@ function render() {
   Rain.draw(ctx);
   M('rain');
   M('shafts');
-  if (!SK.grade) drawGrade(ctx);
+  if (LAND.on) { if (!SK.grade && LT[1] > 0.01) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = rgbStr(LT[0], LT[1]); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.globalCompositeOperation = 'source-over'; }
+    SCREEN.setTransform(1, 0, 0, 1, 0, 0); SCREEN.drawImage(LAND.c, 0, 0); ctx = SCREEN; }
+  else if (!SK.grade && !STORY.on) drawGrade(ctx);
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   if (STORY.on) drawBookFrame(ctx);

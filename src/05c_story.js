@@ -61,8 +61,8 @@ function pastelStr(s) {
   let v = PASTEL.get(s); if (v !== undefined) return v;
   let c = s[0] === '#' && s.length === 4 ? parseCol('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : parseCol(s);
   if (!c || c.some(x => !isFinite(x))) v = s;
-  else { c = [lerp(c[0], 255, 0.24), lerp(c[1], 246, 0.24), lerp(c[2], 238, 0.24), c[3]]; const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
-    if (l < 96) { const k = (96 - l) / 96 * 0.55; c = [lerp(c[0], 80, k), lerp(c[1], 64, k), lerp(c[2], 106, k), c[3]]; } v = pcol(c); }
+  else { c = [lerp(c[0], 255, 0.16), lerp(c[1], 246, 0.16), lerp(c[2], 238, 0.16), c[3]]; const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    if (l < 96) { const k = (96 - l) / 96 * 0.75; c = [lerp(c[0], 74, k), lerp(c[1], 63, k), lerp(c[2], 102, k), c[3]]; } v = pcol(c); }
   if (PASTEL.size > 6000) PASTEL.clear(); PASTEL.set(s, v); return v;
 }
 // wrap a 2D context so whatever is drawn through it comes out printed (o.pastel: in the animals' paper colours too)
@@ -107,7 +107,7 @@ function storyCtx(g, o) { // (one wrapper per context and kind, made once: wrapp
 // Every sheet of card casts a crisp, warm shadow (offset, never blurred) onto whatever stands behind it: that is what makes
 // stacked layers read as paper at different depths. pfill fills a shape as such a sheet; the shadow scales with the
 // current transform, so it looks the same at any zoom and in any cached tile.
-const SB_SHADOW = 'rgba(104,64,88,0.22)';
+const SB_SHADOW = 'rgba(90,58,100,0.22)';
 const PF = { off: false }; // off while a piece's bare silhouette is drawn (its shadow comes later, from storyCut)
 function shadowOn(g, d = 1, col = SB_SHADOW) {
   if (PF.off) return; const m = g.getTransform(), k = Math.hypot(m.a, m.b) || 1;
@@ -126,8 +126,8 @@ function fibrePattern(g) { // a sheet of card: fine, faint mottling and a few fi
   }
   return g.createPattern(FIBRE, 'repeat');
 }
-const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(96,58,84,0.22)', sx: 1.6, sy: 3.4, margin: 12 };
-const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', sx: 1.4, sy: 2.8, sh: 'rgba(60,70,80,0.2)', margin: 10 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.2)', sx: 2.5, sy: 5, margin: 14 };
+const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(90,58,100,0.22)', sx: 1.6, sy: 3.4, margin: 12 };
+const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', sx: 1.4, sy: 2.8, sh: 'rgba(90,58,100,0.2)', margin: 10 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.2)', sx: 2.5, sy: 5, margin: 14 };
 // The cut edge and shadow of a printed piece c (k: canvas px per world unit; (wx, wy): its world origin, so the fibres
 // stay put across tiles). The piece's silhouette is c's own alpha, so c must be drawn with a margin of at least
 // cut.margin world units round whatever part of it is kept (the tile layers draw a margin and keep the middle). For a
