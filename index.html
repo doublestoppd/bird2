@@ -447,12 +447,13 @@ const Snd = {
   ambience(dt, env) { // env: {wind, gust, rain, night, waterX, waterY, dayT}
     if (!this.ok) return; const t = this.t();
     const wind = env.wind;
-    this.windLP.frequency.setTargetAtTime(220 + 520 * wind, t, 0.3);
-    this.windG.gain.setTargetAtTime(0.012 + 0.064 * wind * wind, t, 0.4); // a soft bed: the birds and the music sit over it
-    this.leafG.gain.setTargetAtTime(0.005 + 0.05 * Math.pow(wind, 1.6) * (0.6 + 0.4 * Math.sin(t * 0.7)), t, 0.25);
+    const wk = Math.min(wind, 1.2); // (gusts in rain push the wind past 1.5: the sound rises gently and stops rising, rather than swelling)
+    this.windLP.frequency.setTargetAtTime(220 + 240 * wk, t, 0.6);
+    this.windG.gain.setTargetAtTime(0.012 + 0.016 * wk, t, 0.8); // a soft bed: the birds and the music sit over it
+    this.leafG.gain.setTargetAtTime(0.004 + 0.014 * wk * (0.7 + 0.3 * Math.sin(t * 0.7)), t, 0.5);
     this.leafBP.frequency.setTargetAtTime(3200 + 1800 * wind, t, 0.5);
     if (this.leafPan) this.leafPan.pan.setTargetAtTime(Math.sin(t * 0.13) * 0.5, t, 0.5);
-    this.rainG.gain.setTargetAtTime(env.rain * 0.18, t, 0.8);
+    this.rainG.gain.setTargetAtTime(env.rain * 0.08, t, 1.2);
     const ws = this.spatial(env.waterX, env.waterY);
     this.waterG.gain.setTargetAtTime(0.012 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
     // trickle bubbles: sparse, soft and low, so the spring is heard without nagging
