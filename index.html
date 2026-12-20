@@ -20,7 +20,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
   display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;
   padding:max(30px,env(safe-area-inset-top)) max(30px,env(safe-area-inset-right)) max(30px,env(safe-area-inset-bottom)) max(30px,env(safe-area-inset-left))}
 #coverArt{position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;display:block}
-#cover .stack{display:flex;flex-direction:column;align-items:center;transform:translateY(var(--lift,0px))}
+#cover .stack{display:flex;flex-direction:column;align-items:center;transform:translate(var(--shift,0px),var(--lift,0px))}
 #cover .plate{position:relative;padding:.34em .34em .26em .5em}
 #cover .plate>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;z-index:-1}
 #cover h1{margin:0;font-weight:700;font-size:clamp(40px,min(11vw,13vh),72px);line-height:1.05;letter-spacing:.16em;color:#5f4366}
@@ -8939,7 +8939,7 @@ function buildCover(force) {
   try { drawCoverJay(document.getElementById('coverJay'), ph); } catch (err) { console.error(err); }
   // place the label in the sky and Start just above the hills
   const stack = intro.querySelector('.stack'), btn = document.getElementById('start'), bh = btn.offsetHeight, py = Math.max(wy0 + ah + (hb - wy0 - ah) * (SW > SH ? 0.42 : 0.44), wy0 + ah * 0.5 + ph * 1.65), by = Math.max(hb - bh * 0.1, py + ph / 2 + bh / 2 + 28); /* (room above the label for the jay) */
-  const gap = Math.max(28, by - py - ph / 2 - bh / 2); stack.style.setProperty('--gap', gap + 'px'); stack.style.setProperty('--lift', '0px');
+  const gap = Math.max(28, by - py - ph / 2 - bh / 2); stack.style.setProperty('--gap', gap + 'px'); stack.style.setProperty('--lift', '0px'); stack.style.setProperty('--shift', (wcx - SW / 2).toFixed(1) + 'px'); /* centred on the picture, not the screen (the spine puts the picture right of centre) */
   const pr = plate.getBoundingClientRect(); stack.style.setProperty('--lift', (py - (pr.top + pr.height / 2)) + 'px');
 }
 function drawCoverJay(cv, ph) {

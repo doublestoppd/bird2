@@ -648,7 +648,7 @@ function buildCover(force) {
   try { drawCoverJay(document.getElementById('coverJay'), ph); } catch (err) { console.error(err); }
   // place the label in the sky and Start just above the hills
   const stack = intro.querySelector('.stack'), btn = document.getElementById('start'), bh = btn.offsetHeight, py = Math.max(wy0 + ah + (hb - wy0 - ah) * (SW > SH ? 0.42 : 0.44), wy0 + ah * 0.5 + ph * 1.65), by = Math.max(hb - bh * 0.1, py + ph / 2 + bh / 2 + 28); /* (room above the label for the jay) */
-  const gap = Math.max(28, by - py - ph / 2 - bh / 2); stack.style.setProperty('--gap', gap + 'px'); stack.style.setProperty('--lift', '0px');
+  const gap = Math.max(28, by - py - ph / 2 - bh / 2); stack.style.setProperty('--gap', gap + 'px'); stack.style.setProperty('--lift', '0px'); stack.style.setProperty('--shift', (wcx - SW / 2).toFixed(1) + 'px'); /* centred on the picture, not the screen (the spine puts the picture right of centre) */
   const pr = plate.getBoundingClientRect(); stack.style.setProperty('--lift', (py - (pr.top + pr.height / 2)) + 'px');
 }
 function drawCoverJay(cv, ph) {
