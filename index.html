@@ -1172,9 +1172,11 @@ function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   g.save(); g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O)); g.restore(); g.setTransform(1, 0, 0, 1, 0, 0); // (save/restore: a clip the animal sets must not outlive it)
   sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0, W, H, 0, 0, W, H);
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
-  const X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * v.dpr * Math.min(1.6, v.z)), zk = v.dpr * Math.min(1.6, v.z);
+  // the cut edge: an even ring of the silhouette all round it (four diagonal copies while it is thin, eight once it is
+  // thick enough for the gaps between four to show, past 4 px); it grows with the zoom up to 2.5, like the scenery's cut edges
+  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * zk), n = r > 4 ? 8 : 4;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  for (const [a, b] of [[-r, -r * 0.8], [r, -r * 0.8], [0, -r * 1.3], [0, r]]) ctx.drawImage(s, 0, 0, W, H, X + a, Y + b, W, H); // the cut edge
+  for (let i = 0; i < n; i++) { const a = (i + 0.5) * TAU / n; ctx.drawImage(s, 0, 0, W, H, X + Math.cos(a) * r, Y + Math.sin(a) * r, W, H); }
   ctx.shadowColor = 'rgba(84,52,76,0.26)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 2 * zk; ctx.shadowOffsetY = 4 * zk; // the shadow
   ctx.drawImage(c, 0, 0, W, H, X, Y, W, H);
   ctx.restore();
@@ -5757,8 +5759,7 @@ BEH({ name: 'solicit', lock: 4, score: m => {
 // body pitch and spine flex, a head with tufted ears, four legs placed by its gait, and a bushy tail simulated as a
 // chain of springy links. It bounds along the ground and the branches, climbs the trunk (head first on the way down),
 // leaps, and slips in and out of its den. Its range is the tree side of the pond.
-const SQC = { back: '#8a3f1e', side: '#b8602d', lit: '#e39a5c', belly: '#f3e8d4', dark: '#55260f', tail: '#a64f1e', tailLit: '#eaa865', tuft: '#3a1a0b',
-  ear: '#c98a6a', nose: '#2b1913', eye: '#100806', ring: '#f2e4c8', claw: '#2a1e16' };
+const SQC = { tuft: '#3a1a0b', ear: '#c98a6a', nose: '#2b1913', eye: '#100806', ring: '#f2e4c8' }; // the face's colours (the body's are SQP, below)
 const SQ_RANGE = [40, W.w - 140];
 // its ground is the tree side of the pond and, by the stepping stones, the east; the pond itself it crosses by leaping
 const SQ_SIDES = [[40, 1688], [2500, W.w - 140]];
@@ -5904,7 +5905,7 @@ class SqDen { // into or out of the hollow
 const SQ_TAIL_N = 12, SQ_TAIL_L = 4.1, SQS = 1.22; // SQS: overall size, so it stands about as tall as the bird
 // tail shapes: [lift of the first link above the line of the back, bend added at each link]
 const SQ_TAIL = {
-  sit: [1.3, [0.02, 0.05, 0.08, 0.14, 0.2, 0.24, 0.26, 0.22, 0.02, -0.3, -0.42]],
+  sit: [2.2, [0.06, 0.05, 0.04, 0.02, 0, -0.04, -0.1, -0.16, -0.24, -0.3, -0.34]], // up the back, the tip curling out: an S
   relax: [0.85, [0.08, 0.1, 0.12, 0.14, 0.15, 0.16, 0.16, 0.14, 0.12, 0.08, 0.02]],
   run: [0.3, [0.02, 0.02, 0.03, 0.03, 0.04, 0.04, 0.05, 0.05, 0.06, 0.06, 0.06]],
   flat: [0.06, [-0.01, -0.01, 0, 0, 0, 0.01, 0.02, 0.02, 0.03, 0.03, 0.03]],
@@ -5945,7 +5946,9 @@ class Squirrel {
     this.t += dt;
     const T = this.T; Object.assign(T, { sit: 0, tall: 0, crouch: 0.15, flex: 0, ears: 0.2 + this.mood.alert * 0.5 - this.mood.anger * 1.4 - this.mood.fear * 0.8, fluff: this.mood.fear * 0.6 + this.mood.anger * 0.7 + W.night * 0.2,
       jaw: 0, lid: 0, paws: 0, tail: null, look: null, sploot: 0, headDown: 0, groom: 0, dig: 0 });
-    if (this.turnT < 1) { this.turnT = Math.min(1, this.turnT + dt / 0.14); if (this.turnT >= 0.5 && this.F === this.turnFrom) this.F = -this.turnFrom; this.squash = Math.max(0.15, Math.abs(Math.cos(PI * this.turnT))); } else this.squash = 1;
+    // turning round: a paper card's flip, in steps (half width, mirrored at half width, nearly full, full), lifted off the page
+    if (this.turnT < 1) { const u = this.turnT = Math.min(1, this.turnT + dt / 0.075); if (u >= 0.34 && this.F === this.turnFrom) this.F = -this.turnFrom;
+      this.squash = u >= 1 ? 1 : u < 0.75 ? 0.52 : 0.85; this.flipLift = u >= 1 ? 0 : u < 0.34 ? 2 : u < 0.75 ? 3 : 1.5; } else { this.squash = 1; this.flipLift = 0; }
     if (this.action) { const a = this.action; if (a.update(this, dt, T)) { a.done = true; if (this.action === a) this.action = null; } }
     if (!this.action) this.v = damp(this.v, 0, 8, dt);
     if (!this.action || this.action instanceof SqDen) this.gaitK = damp(this.gaitK, 0, 6, dt);
@@ -5964,7 +5967,7 @@ class Squirrel {
     if (this.flipA) { const f = this.flipA; f.t += dt; const u = ease(clamp(f.t / 0.2)); s.surfA.reset(lerp(f.a, f.b, u)); if (u >= 1 || !(this.loc.k === 't' || this.loc.k === 'd')) this.flipA = null; }
     else s.surfA.update(dt, sa);
     // tail shape weights
-    const tw = this.tw, want = T.tail || (this.loc.k === 'a' ? 'run' : this.loc.k === 't' ? 'run' : this.gaitK > 0.6 ? 'run' : T.sploot > 0.5 ? 'drape' : this.mood.fear > 0.55 || this.mood.anger > 0.4 ? 'alarm' : s.sit.y > 0.5 ? 'sit' : s.crouch.y > 0.6 ? 'flat' : 'relax');
+    const tw = this.tw, want = T.tail || (this.loc.k === 'a' ? 'run' : this.loc.k === 't' ? 'run' : this.gaitK > 0.6 ? 'run' : T.sploot > 0.5 ? 'drape' : this.mood.fear > 0.55 || this.mood.anger > 0.4 ? 'alarm' : s.sit.y > 0.5 || s.tall.y > 0.5 ? 'sit' : s.crouch.y > 0.6 ? 'flat' : 'relax');
     for (const k in tw) tw[k] = damp(tw[k], k === want ? 1 : 0, 4, dt);
     this.flickT = Math.max(0, this.flickT - dt);
     this.wet = Math.max(0, this.wet - dt * 0.01);
@@ -5991,7 +5994,7 @@ class Squirrel {
     if (this.loc.k === 'a') pitch = 0;
     P.hip = [lerp(lerp(-8, -4, sit), -2, tall) - airK * 2, -hipH]; P.pitch = pitch;
     // body frame: from the hip along the spine
-    const Ls = 23 * (1 + flex * 0.14), c = Math.cos(pitch), sn = Math.sin(pitch);
+    const Ls = 23 * (1 + flex * 0.14) * (1 - 0.1 * Math.max(sit, tall)), c = Math.cos(pitch), sn = Math.sin(pitch);
     const B = (uu, vv) => [P.hip[0] + uu * c - vv * sn, P.hip[1] + uu * sn + vv * c];
     P.B = B; P.Ls = Ls;
     // head: rides at the front of the chest; its angle follows the gaze, limited by the neck
@@ -6031,9 +6034,13 @@ class Squirrel {
       L[2 + i].sh = sh; L[2 + i].paw = [fx, fy];
     }
     // world transform of the contact frame
-    const sa = s.surfA.y, F = this.F * this.squash, cs = Math.cos(sa), ss = Math.sin(sa);
+    const sa = s.surfA.y, F = this.F, cs = Math.cos(sa), ss = Math.sin(sa);
     // climbing head-up the body lies to the left of the trunk line: sit it further onto the bark
     this.barkOff = damp(this.barkOff || 0, this.loc.k === 't' && this.climbDir < 0 ? 11 : 0, 10, dt); const bx = this.x + this.barkOff;
+    // facing the other way the whole puppet is mirrored about bx: the tail too, at once (it is one card, not a chain left
+    // to swing round); and a change of facing made without turn() still shows the second half of the card's flip
+    if (this.drawnF && this.drawnF !== F && this.tail) { for (const t of this.tail) { t.x = 2 * bx - t.x; t.px = 2 * bx - t.px; } this.tailSide = -(this.tailSide || 0); if (this.turnT >= 1) { this.turnFrom = -F; this.turnT = 0.34; this.squash = 0.52; this.flipLift = 3; } }
+    this.drawnF = F;
     const toW = (p) => { const lx = p[0] * F * SQS, ly = p[1] * SQS; return [bx + (lx * cs - ly * ss * Math.sign(F || 1)) , this.y + (lx * ss * Math.sign(F || 1) + ly * cs)]; };
     P.toW = toW; P.sa = sa;
     const hw = toW(P.head); this.headW = hw;
@@ -6062,6 +6069,10 @@ class Squirrel {
       p.x += (tx - p.x) * k; p.y += (ty - p.y) * k;
     }
     for (let i = 1; i <= SQ_TAIL_N; i++) { const p = tp[i], q = tp[i - 1]; const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || 1; p.x = q.x + dx / d * TL; p.y = q.y + dy / d * TL; }
+    // which side the pale crescent goes: the inside of the tail's curl, or its upper side while it is nearly straight
+    let curl = 0; for (let i = 1; i < SQ_TAIL_N; i++) { const p0 = tp[i - 1], p1 = tp[i], p2 = tp[i + 1]; curl += ((p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x)) / (TL * TL); }
+    const mid = SQ_TAIL_N >> 1, up = tp[mid + 1].x - tp[mid - 1].x > 0 ? -1 : 1, side = Math.abs(curl) > 0.45 ? Math.sign(curl) : up;
+    this.tailSide = isFinite(this.tailSide) ? damp(this.tailSide, side, 5, dt) : side;
     this.visible = this.loc.k !== 'd' || this.peek > 0.1;
   }
 }
@@ -6085,97 +6096,91 @@ const Sqs = {
   dig(x, y, s = 1) { if (!Snd.ok) return; Snd.burst(x, y, rnd(700, 1300), 1.2, 0.05, 0.08 * s, 'bandpass', 0.1, Snd.pink); },
 };
 
-// ---- drawing ----
-// fur marks along the body: [along the spine 0..1, across -1 (back) .. 1 (belly), length, light?]
-const SQ_FUR = [[0.05, -0.6, 3, 0], [0.18, -0.75, 3.4, 1], [0.3, -0.5, 3, 0], [0.42, -0.8, 3.6, 1], [0.55, -0.6, 3.2, 0], [0.68, -0.78, 3.4, 1], [0.8, -0.5, 3, 0], [0.12, -0.2, 2.6, 0],
-  [0.26, 0, 2.8, 1], [0.4, -0.15, 2.6, 0], [0.52, 0.05, 2.8, 1], [0.64, -0.2, 2.6, 0], [0.76, 0.02, 2.4, 1], [0.88, -0.25, 2.4, 0], [0.2, 0.35, 2.4, 1], [0.45, 0.4, 2.2, 1], [0.7, 0.35, 2.2, 1],
-  [0.34, -0.35, 2.4, 1], [0.6, -0.4, 2.2, 1], [0.92, -0.6, 2.6, 1]];
-// hairs fringing the tail: [side, offset along the link 0..1, length, tilt]
-const SQ_TAILHAIR = [[1, 0.1, 3.2, 0.5], [1, 0.45, 4.2, 0.7], [1, 0.8, 3.6, 0.4], [-1, 0.25, 3.4, 0.6], [-1, 0.6, 4, 0.45], [-1, 0.92, 3.2, 0.7], [1, 0.62, 2.6, 0.9], [-1, 0.05, 2.6, 0.8]];
-function sqLimb(ctx, a, b, w0, w1, col) { // a tapered limb segment
-  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d;
-  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(a[0] + nx * w0, a[1] + ny * w0); ctx.lineTo(b[0] + nx * w1, b[1] + ny * w1); ctx.arc(b[0], b[1], w1, Math.atan2(ny, nx), Math.atan2(ny, nx) + PI); ctx.lineTo(a[0] - nx * w0, a[1] - ny * w0); ctx.arc(a[0], a[1], w0, Math.atan2(-ny, -nx), Math.atan2(-ny, -nx) + PI); ctx.fill();
+// ---- drawing: a paper puppet ----
+// The squirrel is a handful of flat sheets of card: a bean of a body with a pale belly sheet laid in it, a round haunch,
+// a plume of a tail cut as overlapping lobes, small rounded paws, and its head. No fur strokes, hairs, whiskers or claws.
+// (These are its colours before the puppet's pastel printing lifts them: the body prints about #d9895e, the belly #f6dcc0.)
+const SQP = { body: '#d27443', haunch: '#c86634', belly: '#f4d7b7', limb: '#c66535', tail: '#c4622f', tailLit: '#edab6f' };
+// a tapered limb with round ends, added to the current path (always wound the same way, so pieces of one sheet merge)
+function sqCapsule(ctx, a, b, w0, w1) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d, t = Math.atan2(ny, nx);
+  ctx.moveTo(a[0] + nx * w0, a[1] + ny * w0); ctx.lineTo(b[0] + nx * w1, b[1] + ny * w1); ctx.arc(b[0], b[1], w1, t, t - PI, true);
+  ctx.lineTo(a[0] - nx * w0, a[1] - ny * w0); ctx.arc(a[0], a[1], w0, t + PI, t, true); ctx.closePath();
 }
+function sqNub(ctx, x, y, rx, ry, a) { ctx.moveTo(x + Math.cos(a) * rx, y + Math.sin(a) * rx); ctx.ellipse(x, y, rx, ry, a, 0, TAU, true); ctx.closePath(); }
 function sqIK(a, b, l1, l2, bendSign) { const dx = b[0] - a[0], dy = b[1] - a[1]; let d = Math.hypot(dx, dy); const dm = clamp(d, 0.5, l1 + l2 - 0.01), ang = Math.atan2(dy, dx); const A = Math.acos(clamp((l1 * l1 + dm * dm - l2 * l2) / (2 * l1 * dm), -1, 1)); return [a[0] + Math.cos(ang + bendSign * A) * l1, a[1] + Math.sin(ang + bendSign * A) * l1]; }
+// The tail: one sheet cut as a plume of overlapping lobes laid along the simulated chain (a lobe cannot fold over itself
+// however tightly the chain curls, and the lobes' rounded outer edges make the scallops), with a paler crescent laid on
+// the inside of its curl. The last lobe is drawn out to a soft point.
+const SQ_LOBES = [0.04, 0.2, 0.36, 0.52, 0.68, 0.84], SQ_LIT = [[0.22, 0.5], [0.32, 0.75], [0.42, 0.92], [0.52, 1], [0.62, 0.98], [0.72, 0.88], [0.82, 0.68], [0.9, 0.45]];
+const sqTailW = u => 6.6 + 5.6 * Math.sin(PI * Math.min(1, 0.12 + u * 0.95)); // its half-width along its length, 0 (base) .. 1 (tip)
+function sqTailAt(tp, u) { // the point on the chain at u, and the chain's direction there
+  const n = tp.length - 1, f = clamp(u) * n, i = Math.min(n - 1, Math.floor(f)), t = f - i, a = tp[i], b = tp[i + 1], a0 = tp[Math.max(0, i - 1)], b1 = tp[Math.min(n, i + 2)];
+  const dx = b1.x - a0.x, dy = b1.y - a0.y, d = Math.hypot(dx, dy) || 1; return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, dx / d, dy / d];
+}
 function drawSquirrelTail(ctx, q, wet) {
-  const tp = q.tail; if (!tp) return; const n = tp.length, fl = 1 + clamp(q.sp.fluff.y) * 0.45 - wet * 0.35;
-  const W0 = u => (4.2 + 8.5 * Math.sin(PI * Math.min(1, u * 0.82 + 0.16))) * fl * SQS;
-  const Lp = [], Rp = [];
-  for (let i = 0; i < n; i++) { const a = tp[Math.max(0, i - 1)], b = tp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d; const w = W0(i / (n - 1)); Lp.push([tp[i].x - dy * w, tp[i].y + dx * w]); Rp.push([tp[i].x + dy * w, tp[i].y - dx * w]); }
-  const e = tp[n - 1], e2 = tp[n - 2], ex = e.x + (e.x - e2.x) * 1.4, ey = e.y + (e.y - e2.y) * 1.4;
-  ctx.beginPath(); pathOpen(ctx, Lp, 0.9); ctx.quadraticCurveTo(ex, ey, Rp[n - 1][0], Rp[n - 1][1]); pathOpen(ctx, Rp.slice().reverse(), 0.9, false); ctx.closePath();
-  const g = ctx.createLinearGradient(tp[0].x, tp[0].y, ex, ey); g.addColorStop(0, shade(SQC.tail, -0.15 - wet * 0.3)); g.addColorStop(0.5, shade(SQC.tail, -wet * 0.3)); g.addColorStop(1, shade(SQC.tail, 0.08 - wet * 0.3));
-  paperSh(ctx, 0.4); ctx.fillStyle = g; ctx.fill(); paperSh(ctx, 0);
-  if (STORY.on) { // paper: a paler sheet laid along the tail's middle instead of hairs
-    ctx.fillStyle = shade(SQC.tailLit, -wet * 0.3); ctx.beginPath(); const M = tp.map((t, i) => { const a = tp[Math.max(0, i - 1)], b = tp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; return [t.x - dy / d * W0(i / (n - 1)) * 0.45, t.y + dx / d * W0(i / (n - 1)) * 0.45]; });
-    const M2 = tp.map((t, i) => { const a = tp[Math.max(0, i - 1)], b = tp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; return [t.x + dy / d * W0(i / (n - 1)) * 0.2, t.y - dx / d * W0(i / (n - 1)) * 0.2]; });
-    pathOpen(ctx, M.slice(2), 0.9); pathOpen(ctx, M2.slice(2).reverse(), 0.9, false); ctx.closePath(); paperSh(ctx, 0.25); ctx.fill(); paperSh(ctx, 0); return; }
-  // darker core and a lighter outer fringe of hairs
-  ctx.strokeStyle = shade(SQC.dark, 0, 0.35); ctx.lineWidth = 3.2 * fl * SQS; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(tp[1].x, tp[1].y); for (let i = 2; i < n - 1; i++) ctx.lineTo(tp[i].x, tp[i].y); ctx.stroke();
-  ctx.lineWidth = 0.75; const hairL = new Path2D(), hairD = new Path2D();
-  for (let i = 1; i < n; i++) {
-    const a = tp[i - 1], b = tp[i]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d; const w = W0(i / (n - 1));
-    for (const [sd, f, len, tilt] of SQ_TAILHAIR) {
-      const px = lerp(a.x, b.x, f) - dy * sd * w * 0.92, py = lerp(a.y, b.y, f) + dx * sd * w * 0.92; const L2 = len * fl * SQS * (0.8 + i / n * 0.4);
-      const ox = -dy * sd * Math.cos(tilt) + dx * Math.sin(tilt), oy = dx * sd * Math.cos(tilt) + dy * Math.sin(tilt);
-      const P = (i + (sd > 0 ? 1 : 0)) % 3 ? hairL : hairD; P.moveTo(px, py); P.lineTo(px + ox * L2, py + oy * L2);
-    }
+  const tp = q.tail; if (!tp) return; const fl = (1 + clamp(q.sp.fluff.y) * 0.4 - wet * 0.35) * SQS, side = clamp(q.tailSide || 0, -1, 1);
+  ctx.beginPath();
+  for (let j = 0; j < SQ_LOBES.length; j++) {
+    const u = SQ_LOBES[j], [x, y, dx, dy] = sqTailAt(tp, u), w = sqTailW(u) * fl, a = Math.atan2(dy, dx);
+    if (j < SQ_LOBES.length - 1) { sqNub(ctx, x, y, w * 0.78, w, a); continue; }
+    // the tip: a round lobe drawn out to a soft point past the end of the chain
+    const r = w * 0.92, T = [x + dx * r * 1.5, y + dy * r * 1.5], f = 1.15, p1 = a - f, p2 = a + f;
+    const P1 = [x + Math.cos(p1) * r, y + Math.sin(p1) * r], P2 = [x + Math.cos(p2) * r, y + Math.sin(p2) * r];
+    ctx.moveTo(T[0], T[1]); ctx.quadraticCurveTo(P1[0] - Math.sin(p1) * r * 0.62, P1[1] + Math.cos(p1) * r * 0.62, P1[0], P1[1]);
+    ctx.arc(x, y, r, p1, p2 - TAU, true); ctx.quadraticCurveTo(P2[0] + Math.sin(p2) * r * 0.62, P2[1] - Math.cos(p2) * r * 0.62, T[0], T[1]); ctx.closePath();
   }
-  ctx.strokeStyle = shade(SQC.tailLit, -wet * 0.3, 0.8); ctx.stroke(hairL); ctx.strokeStyle = shade(SQC.tail, -0.2 - wet * 0.3, 0.8); ctx.stroke(hairD);
+  ctx.fillStyle = shade(SQP.tail, -wet * 0.3); ctx.fill();
+  // the paler crescent on the inside of the curl (along the top when the tail is straight)
+  ctx.beginPath();
+  for (const [u, s] of SQ_LIT) { const [x, y, dx, dy] = sqTailAt(tp, u), w = sqTailW(u) * fl; sqNub(ctx, x - dy * side * w * 0.36, y + dx * side * w * 0.36, w * 0.62 * s, w * 0.5 * s, Math.atan2(dy, dx)); }
+  ctx.fillStyle = shade(SQP.tailLit, -wet * 0.3); paperSh(ctx, 0.25); ctx.fill(); paperSh(ctx, 0);
 }
 function drawSquirrel(ctx, q, o = {}) {
   if (!q.visible) return;
-  const P = q.P; if (!P) return; const wet = q.wet || 0, s = q.sp;
-  const inDen = q.loc.k === 'd', den = SQNAV.den;
-  if (inDen) { drawPeek(ctx, q); return; }
-  // slipping into (or out of) the hollow: it shrinks into the dark of the hole
-  const dk = q.denK > 0.01 ? q.denK : 0;
-  if (dk) { ctx.save(); ctx.translate(den.x, den.y); ctx.scale(1 - 0.6 * dk, 1 - 0.6 * dk); ctx.translate(-den.x, -den.y); ctx.globalAlpha *= 1 - dk * 0.9; }
-  const F = q.F * q.squash, sa = P.sa, sgn = Math.sign(F) || 1;
-  // tail behind everything else
-  if (!inDen) drawSquirrelTail(ctx, q, wet);
+  const P = q.P; if (!P) return; const wet = q.wet || 0;
+  if (q.loc.k === 'd') { drawPeek(ctx, q); return; }
+  const den = SQNAV.den, dk = q.denK > 0.01 ? q.denK : 0, bx = q.x + (q.barkOff || 0);
   ctx.save();
-  ctx.translate(q.x + (q.barkOff || 0), q.y); ctx.rotate(sa * sgn); ctx.scale(F * SQS, SQS);
-  const B = P.B, Ls = P.Ls, L = P.legs, col = (c, k = 0) => shade(c, k - wet * 0.3);
-  // far legs
+  // slipping into (or out of) the hollow: it shrinks into the dark of the hole
+  if (dk) { ctx.translate(den.x, den.y); ctx.scale(1 - 0.6 * dk, 1 - 0.6 * dk); ctx.translate(-den.x, -den.y); ctx.globalAlpha *= 1 - dk * 0.9; }
+  // turning round it flips like a card: the whole puppet, tail and all, narrows, mirrors and lifts a little off the page
+  const fk = q.squash || 1, lift = q.flipLift || 0; if (fk !== 1 || lift) { ctx.translate(bx, q.y - lift); ctx.scale(fk, 1); ctx.translate(-bx, -q.y); }
+  drawSquirrelTail(ctx, q, wet); // behind everything else
+  ctx.save(); ctx.translate(bx, q.y); ctx.rotate(P.sa * q.F); ctx.scale(q.F * SQS, SQS);
+  const B = P.B, Ls = P.Ls, L = P.legs, sit = Math.max(P.sit, P.tall * 0.6), col = (c, k = 0) => shade(c, k - wet * 0.3);
+  const limb = (far) => col(SQP.limb, far ? -0.2 : 0);
   const hindLeg = (Lg, far) => {
-    const knee = sqIK(Lg.hip, Lg.heel, 10, 11, -1), k = far ? -0.35 : 0;
-    if (!far) { // the big haunch
-      const hx = (Lg.hip[0] + knee[0]) / 2, hy = (Lg.hip[1] + knee[1]) / 2; ctx.fillStyle = col(SQC.side, k - 0.02); ctx.beginPath(); ctx.ellipse(hx + 1, hy - 1, 8.5, 7, Math.atan2(knee[1] - Lg.hip[1], knee[0] - Lg.hip[0]), 0, TAU); paperSh(ctx, 0.3); ctx.fill(); paperSh(ctx, 0);
-      ctx.fillStyle = col(SQC.lit, -0.05, 0.35); ctx.beginPath(); ctx.ellipse(hx + 2, hy - 4, 5, 2.6, -0.4, 0, TAU); ctx.fill();
+    const knee = sqIK(Lg.hip, Lg.heel, 10, 11, -1), fx = Lg.toe[0] - Lg.heel[0], fy = Lg.toe[1] - Lg.heel[1], fl = Math.hypot(fx, fy) || 1;
+    ctx.beginPath(); sqCapsule(ctx, far ? Lg.hip : knee, Lg.heel, far ? 3.2 : 3, 2.2); sqNub(ctx, Lg.heel[0] + fx * 0.5, Lg.heel[1] + fy * 0.5 - 0.4, fl * 0.5 + 1.8, 2.2, Math.atan2(fy, fx));
+    ctx.fillStyle = limb(far); ctx.fill();
+    if (!far) { // the big round haunch, a sheet of its own over the top of the leg
+      const hx = (Lg.hip[0] + knee[0]) / 2, hy = (Lg.hip[1] + knee[1]) / 2, r = 8.6 + sit * 1.2;
+      ctx.beginPath(); ctx.ellipse(hx + 1, hy - 1.2, r, r * 0.86, Math.atan2(knee[1] - Lg.hip[1], knee[0] - Lg.hip[0]), 0, TAU); ctx.fillStyle = col(SQP.haunch); paperSh(ctx, 0.3); ctx.fill(); paperSh(ctx, 0);
     }
-    sqLimb(ctx, far ? Lg.hip : knee, Lg.heel, far ? 3 : 2.6, 1.7, col(SQC.side, k - 0.1)); sqLimb(ctx, Lg.heel, Lg.toe, 1.7, 1.1, col(SQC.side, k - 0.15));
-    if (!STORY.on) { ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.5; ctx.beginPath(); } if (!STORY.on) for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.toe[0] + 0.5, Lg.toe[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.toe[0] + 2.4, Lg.toe[1] + 0.4 + j * 0.4); } if (!STORY.on) ctx.stroke();
   };
   const foreLeg = (Lg, far) => {
-    const el = sqIK(Lg.sh, Lg.paw, 7.5, 7.5, 1), k = far ? -0.35 : 0;
-    sqLimb(ctx, Lg.sh, el, 2.4, 1.6, col(SQC.side, k - 0.05)); sqLimb(ctx, el, Lg.paw, 1.6, 1.2, col(SQC.side, k - 0.12));
-    if (!STORY.on) { ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.45; ctx.beginPath(); } if (!STORY.on) for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.paw[0] + 0.6, Lg.paw[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.paw[0] + 2.2, Lg.paw[1] + j * 0.5); } if (!STORY.on) ctx.stroke();
+    const el = sqIK(Lg.sh, Lg.paw, 7.5, 7.5, 1);
+    ctx.beginPath(); sqCapsule(ctx, Lg.sh, el, 2.8, 2.1); sqCapsule(ctx, el, Lg.paw, 2.1, 1.8); sqNub(ctx, Lg.paw[0] + 0.5, Lg.paw[1], 2.5, 2.1, 0); // a small rounded paw
+    ctx.fillStyle = limb(far); if (!far) paperSh(ctx, 0.2); ctx.fill(); paperSh(ctx, 0);
   };
   hindLeg(L[1], true); foreLeg(L[3], true);
-  // body
-  const ar = -P.flex * 3.5, bel = P.sit * 1.5;
-  const pts = [[-9.5, -0.5], [-7.5, -7.5], [Ls * 0.22, -10.5 - ar], [Ls * 0.6, -9.6 - ar * 0.6], [Ls * 0.93, -7.6], [Ls + 4.5, -3], [Ls + 3.6, 4.2], [Ls * 0.65, 8.4 + bel], [Ls * 0.22, 8.8 + bel], [-6, 6.5]].map(([u, v]) => B(u, v));
-  const up = B(Ls * 0.45, -11), dn = B(Ls * 0.45, 9);
-  const gr = ctx.createLinearGradient(up[0], up[1], dn[0], dn[1]); gr.addColorStop(0, col(SQC.back)); gr.addColorStop(0.42, col(SQC.side)); gr.addColorStop(0.7, col(SQC.side, 0.05)); gr.addColorStop(0.86, col(SQC.belly, -0.05)); gr.addColorStop(1, col(SQC.belly));
-  ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.fillStyle = gr; paperSh(ctx, 0.35); ctx.fill(); paperSh(ctx, 0);
+  // the body: a soft bean, rounder and fuller below when it sits up
+  const ar = -P.flex * 3.5, bl = sit * 3.4;
+  const body = [[-10.6, 0.4 + bl * 0.3], [-8.4, -7.6 - sit * 1.2], [Ls * 0.3, -10.4 - ar], [Ls * 0.72, -9.2 - ar * 0.6], [Ls + 3, -5.2], [Ls + 4.8, 1.8], [Ls * 0.8, 8.2 - sit * 1.2], [Ls * 0.34, 9 + bl], [-5.6, 7.8 + bl * 0.7]].map(([u, v]) => B(u, v));
+  ctx.beginPath(); pathClosed(ctx, body, 1); ctx.fillStyle = col(SQP.body); paperSh(ctx, 0.35); ctx.fill(); paperSh(ctx, 0);
+  // the pale belly and throat: a sheet laid in along the underside
   ctx.save(); ctx.clip();
-  // a soft shadow low on the flank, light along the back
-  const sp0 = B(Ls * 0.3, 7), sg = ctx.createRadialGradient(sp0[0], sp0[1], 1, sp0[0], sp0[1], 16); sg.addColorStop(0, 'rgba(50,18,6,0.28)'); sg.addColorStop(1, 'rgba(50,18,6,0)'); ctx.fillStyle = sg; ctx.fillRect(-60, -60, 120, 120);
-  ctx.lineWidth = 0.45; ctx.lineCap = 'round'; const fl = new Path2D(), fd = new Path2D();
-  for (const [uu, vv, len, lt] of SQ_FUR) { const p = B(uu * Ls, vv * 9), d = B(uu * Ls - len, vv * 9 + 0.6); (lt ? fl : fd).moveTo(p[0], p[1]); (lt ? fl : fd).lineTo(d[0], d[1]); }
-  if (!STORY.on) { ctx.lineWidth = 0.34; ctx.strokeStyle = col(SQC.lit, 0, 0.32); ctx.stroke(fl); ctx.strokeStyle = col(SQC.dark, 0, 0.2); ctx.stroke(fd); }
+  const bel = [[-12, 16], [-5, 7.6 + bl * 0.5], [Ls * 0.36, 5.2 + bl * 0.55], [Ls * 0.76, 3.4], [Ls + 2.2, -1.6], [Ls + 10, -2], [Ls + 10, 18]].map(([u, v]) => B(u, v));
+  ctx.beginPath(); pathOpen(ctx, bel.slice(0, 6), 1); ctx.lineTo(bel[6][0], bel[6][1]); ctx.closePath(); ctx.fillStyle = col(SQP.belly); ctx.fill();
   ctx.restore();
-  if (!STORY.on) { ctx.strokeStyle = `rgba(255,214,160,${0.25 * (1 - W.night) * (1 - wet)})`; ctx.lineWidth = 1.4; ctx.beginPath(); pathOpen(ctx, pts.slice(1, 5), 0.9); ctx.stroke(); }
-  // near legs
   hindLeg(L[0], false);
-  // head
   drawSquirrelHead(ctx, q, P.head, P.ha, wet);
   foreLeg(L[2], false);
   ctx.restore();
-  if (dk) ctx.restore();
   // what it holds
   if (q.held && !o.mirror) drawObj(ctx, q.held);
+  ctx.restore();
 }
 function drawSquirrelHead(ctx, q, h, ha, wet) {
   const s = q.sp, col = (c, k = 0, a = 1) => shade(c, k - wet * 0.3, a), ears = clamp(s.ears.y, -1, 1), jaw = clamp(s.jaw.y), lid = clamp(s.lid.y);
@@ -6184,37 +6189,33 @@ function drawSquirrelHead(ctx, q, h, ha, wet) {
   // far ear, then the near one (both swing back when it is angry or afraid)
   const ear = (dx, k) => {
     ctx.save(); ctx.translate(-2.2 + dx, -6); ctx.rotate(-0.35 - ears * 0.45 * (ears < 0 ? 1.3 : 0.6));
-    ctx.fillStyle = col(SQC.side, k); ctx.beginPath(); ctx.moveTo(-2.8, 1); ctx.quadraticCurveTo(-3.4, -5, -0.6, -9.5); ctx.quadraticCurveTo(2.2, -5, 2.6, 1); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = col(SQP.body, k); ctx.beginPath(); ctx.moveTo(-2.8, 1); ctx.quadraticCurveTo(-3.4, -5, -0.6, -9.5); ctx.quadraticCurveTo(2.2, -5, 2.6, 1); ctx.closePath(); ctx.fill();
     if (!k) { ctx.fillStyle = col(SQC.ear, 0, 0.8); ctx.beginPath(); ctx.moveTo(-1.6, 0); ctx.quadraticCurveTo(-1.9, -4.5, -0.6, -7.5); ctx.quadraticCurveTo(1, -4.5, 1.3, 0); ctx.closePath(); ctx.fill(); }
     // the ear tuft: a slim brush of darker hair rising from the tip
     ctx.fillStyle = col(SQC.tuft, k, 0.9); ctx.beginPath(); ctx.moveTo(-1.4, -8.4); ctx.quadraticCurveTo(-1.8, -11.5, -0.9, -14.2); ctx.quadraticCurveTo(0, -11.5, 0.3, -8.6); ctx.closePath(); ctx.fill();
-    if (!STORY.on) ctx.strokeStyle = col(SQC.tuft, k, 0.8); ctx.lineWidth = 0.32; ctx.lineCap = 'round'; ctx.beginPath(); if (!STORY.on) for (const [dx, len, a] of [[-1, 4.8, -1.75], [-0.4, 5.4, -1.55], [0.1, 4.2, -1.35]]) { ctx.moveTo(dx - 0.4, -9); ctx.lineTo(dx - 0.4 + Math.cos(a) * len, -9 + Math.sin(a) * len); } ctx.stroke();
     ctx.restore();
   };
-  ear(2.6, -0.35);
+  ear(2.6, -0.2);
   // skull and muzzle
   const hp = [[-7.2, 0.5], [-6, -4.8], [-1.2, -7.2], [4.6, -6], [9.6, -2.8], [12.2, 0.2], [11.6, 2.4], [7.6, 3.8 + jaw * 2.2], [1.6, 6.2], [-4.4, 5]];
   ctx.beginPath(); pathClosed(ctx, hp, 1);
-  const g = ctx.createLinearGradient(0, -7.5, 0, 6.5); g.addColorStop(0, col(SQC.back)); g.addColorStop(0.5, col(SQC.side, 0.02)); g.addColorStop(0.78, col(SQC.lit, 0.05)); g.addColorStop(1, col(SQC.belly)); ctx.fillStyle = g; paperSh(ctx, 0.3); ctx.fill(); paperSh(ctx, 0);
+  ctx.fillStyle = col(SQP.body); paperSh(ctx, 0.3); ctx.fill(); paperSh(ctx, 0);
   ctx.save(); ctx.clip();
-  ctx.fillStyle = col(SQC.belly, 0, 0.85); ctx.beginPath(); ctx.ellipse(6.5, 4.2, 6, 2.6, -0.15, 0, TAU); ctx.fill(); // pale cheek and chin
-  ctx.strokeStyle = col(SQC.dark, 0, 0.3); ctx.lineWidth = 0.4; ctx.beginPath(); if (!STORY.on) for (let i = 0; i < 6; i++) { const x = -5 + i * 1.9, y = -5 + (i % 2) * 1.2; ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 0.6); } ctx.stroke();
+  ctx.fillStyle = col(SQP.belly); ctx.beginPath(); ctx.ellipse(6.5, 4.2, 6, 2.6, -0.15, 0, TAU); ctx.fill(); // pale cheek and chin
   ctx.restore();
   ear(0, 0);
   // mouth, jaw and nose
   ctx.strokeStyle = col(SQC.nose, 0, 0.7); ctx.lineWidth = 0.55; ctx.beginPath(); ctx.moveTo(11.8, 1.4); ctx.quadraticCurveTo(10.4, 2.8 + jaw * 1.5, 8.2, 3.1 + jaw * 2); ctx.stroke();
   if (jaw > 0.15) { ctx.fillStyle = 'rgba(60,20,16,0.85)'; ctx.beginPath(); ctx.ellipse(10.2, 2.6 + jaw, 1.4, 0.4 + jaw * 0.9, -0.2, 0, TAU); ctx.fill(); ctx.fillStyle = '#efe2b8'; ctx.fillRect(11.2, 1.6, 0.9, 1.2 + jaw * 0.6); }
-  ctx.fillStyle = SQC.nose; ctx.beginPath(); ctx.ellipse(12 + sniff * 0.4, 0.3, 1.2, 0.95, 0.3, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.arc(12.1, -0.1, 0.35, 0, TAU); ctx.fill();
-  // whiskers
-  ctx.strokeStyle = 'rgba(40,24,16,0.55)'; ctx.lineWidth = 0.3; ctx.beginPath(); if (!STORY.on) for (let i = 0; i < 4; i++) { const a = -0.35 + i * 0.24 + sniff * 0.1; ctx.moveTo(10.4, 1.2); ctx.quadraticCurveTo(10.4 + Math.cos(a) * 4, 1.2 + Math.sin(a) * 4 - 0.6, 10.4 + Math.cos(a) * 7.5, 1.2 + Math.sin(a) * 7.5); } ctx.stroke();
+  ctx.fillStyle = SQC.nose; ctx.beginPath(); ctx.ellipse(12 + sniff * 0.4, 0.3, 1.2, 0.95, 0.3, 0, TAU); ctx.fill();
   // eye: a dark eye in a pale ring
   const ex = 3.6, ey = -2.4;
   ctx.fillStyle = col(SQC.ring, 0, 0.95); ctx.beginPath(); ctx.ellipse(ex, ey, 3.15, 2.85, -0.1, 0, TAU); ctx.fill();
   ctx.save(); ctx.beginPath(); ctx.ellipse(ex, ey, 2.4, 2.25, -0.1, 0, TAU); ctx.clip();
   const ig = ctx.createRadialGradient(ex + 0.4, ey - 0.5, 0.2, ex, ey, 2.4); ig.addColorStop(0, '#3a2216'); ig.addColorStop(0.6, SQC.eye); ig.addColorStop(1, '#000'); ctx.fillStyle = ig; ctx.fillRect(ex - 3, ey - 3, 6, 6);
-  if (lid > 0.02) { ctx.fillStyle = col(SQC.side, -0.1); ctx.fillRect(ex - 3, ey - 3, 6, 5 * lid * 0.9); }
+  if (lid > 0.02) { ctx.fillStyle = col(SQP.body, -0.1); ctx.fillRect(ex - 3, ey - 3, 6, 5 * lid * 0.9); }
   ctx.restore();
-  if (lid < 0.6) { ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(ex + 0.7, ey - 0.8, 0.6, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.beginPath(); ctx.arc(ex - 0.6, ey + 0.7, 0.3, 0, TAU); ctx.fill(); }
+  if (lid < 0.6) { ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(ex + 0.7, ey - 0.8, 0.6, 0, TAU); ctx.fill(); }
   ctx.restore();
 }
 // only its head, looking out of the hollow
