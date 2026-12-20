@@ -835,7 +835,7 @@ class TileLayer {
     g.scale(px / T, px / T); g.translate(-tx * T, -ty * T + this.yoff);
     const rect = { x0: tx * T - 2, x1: (tx + 1) * T + 2, y0: ty * T - this.yoff - 2, y1: (ty + 1) * T - this.yoff + 2 };
     g.beginPath(); g.rect(rect.x0 + 2, rect.y0 + 2, T, T); g.clip();
-    this.drawFn(g, rect);
+    this.drawFn(PAINT.on ? paintCtx(g) : g, rect); // with brushwork when the painted look is on
     return c;
   }
   draw(ctx, scale = 1) {
@@ -893,6 +893,94 @@ function worldXform(ctx, p = 1) {
 const toScreen = (x, y) => [(x - View.cx) * View.z + View.sw / 2, (y - View.cy) * View.z + View.sh / 2];
 const toWorld = (sx, sy) => [(sx - View.sw / 2) / View.z + View.cx, (sy - View.sh / 2) / View.z + View.cy];
 function onScreen(x, y, m = 80) { const [sx, sy] = toScreen(x, y); return sx > -m && sx < View.sw + m && sy > -m && sy < View.sh + m; }
+
+// ===== 05b_paint.js =====
+// ---------- painted at the source: brushwork added as the scenery is drawn ----------
+// When the 'painted' look is on, the cached scenery tiles (and, more lightly, the animals) are drawn through a thin
+// wrapper around the canvas. It follows each shape as it is built, and after the shape is filled it lays brush strokes
+// inside it (clipped to the shape, running along it, in nearby shades of its own colour) and a broken dry-brush edge
+// around it. The marks are part of the drawing, at full resolution, so the result is crisp, not blurred. Tiles are drawn
+// once and cached, so it costs almost nothing per frame. Strokes are seeded from the shape's own bounds, so a shape cut
+// across two tiles gets the same strokes on both sides of the seam.
+const PAINT = {
+  on: false,
+  set(on) {
+    if (on === this.on) return; this.on = on;
+    // everything cached is redrawn with (or without) brushwork
+    for (const L of [MAIN, PROPS, LIMBS, BG.hills, BG.ridge, BG.forest, BG.mid, BG.near]) if (L) L.flush();
+    if (typeof CROWN !== 'undefined' && CROWN.cache) { for (const e of CROWN.cache.values()) e.c.width = e.c.height = 0; CROWN.cache.clear(); CROWN.px = 0; }
+    if (typeof FSPR !== 'undefined') { FSPR.length = 0; initFoliageSprites(); }
+    if (typeof BGC !== 'undefined') BGC.key = '';
+  },
+};
+function parseCol(s) {
+  if (s[0] === '#') { const n = parseInt(s.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255, 1]; }
+  const m = s.match(/[\d.]+/g); return m ? [+m[0], +m[1], +m[2], m[3] === undefined ? 1 : +m[3]] : null;
+}
+const colStr = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+function shiftCol(c, k, warm) { // k > 0 lighter, k < 0 darker; warm nudges the hue a little
+  const t = k > 0 ? [255, 250, 236] : [18, 14, 26], a = Math.abs(k);
+  return [c[0] + (t[0] - c[0]) * a + warm * 14, c[1] + (t[1] - c[1]) * a + warm * 4, c[2] + (t[2] - c[2]) * a - warm * 12];
+}
+const bbHash = bb => ((Math.round(bb[0]) * 73856093) ^ (Math.round(bb[1]) * 19349663) ^ (Math.round(bb[2]) * 83492791) ^ (Math.round(bb[3]) * 4256249)) >>> 0;
+// wrap a 2D context; opt.anim: a moving animal (fewer, smaller strokes, seeded by draw order so they move with it)
+function paintCtx(g, opt = {}) {
+  let path = new Path2D(), bb = [1e9, 1e9, -1e9, -1e9], nFill = 0;
+  const grow = (x, y) => { if (x < bb[0]) bb[0] = x; if (y < bb[1]) bb[1] = y; if (x > bb[2]) bb[2] = x; if (y > bb[3]) bb[3] = y; };
+  const own = {
+    beginPath() { path = new Path2D(); bb = [1e9, 1e9, -1e9, -1e9]; g.beginPath(); },
+    moveTo(x, y) { path.moveTo(x, y); grow(x, y); g.moveTo(x, y); },
+    lineTo(x, y) { path.lineTo(x, y); grow(x, y); g.lineTo(x, y); },
+    quadraticCurveTo(a, b, x, y) { path.quadraticCurveTo(a, b, x, y); grow(a, b); grow(x, y); g.quadraticCurveTo(a, b, x, y); },
+    bezierCurveTo(a, b, c, d, x, y) { path.bezierCurveTo(a, b, c, d, x, y); grow(a, b); grow(c, d); grow(x, y); g.bezierCurveTo(a, b, c, d, x, y); },
+    arc(x, y, r, a0, a1, ccw) { path.arc(x, y, r, a0, a1, ccw); grow(x - r, y - r); grow(x + r, y + r); g.arc(x, y, r, a0, a1, ccw); },
+    arcTo(a, b, c, d, r) { path.arcTo(a, b, c, d, r); grow(a, b); grow(c, d); g.arcTo(a, b, c, d, r); },
+    ellipse(x, y, rx, ry, rot, a0, a1, ccw) { path.ellipse(x, y, rx, ry, rot, a0, a1, ccw); const m = Math.max(rx, ry); grow(x - m, y - m); grow(x + m, y + m); g.ellipse(x, y, rx, ry, rot, a0, a1, ccw); },
+    rect(x, y, w, h) { path.rect(x, y, w, h); grow(x, y); grow(x + w, y + h); g.rect(x, y, w, h); },
+    closePath() { path.closePath(); g.closePath(); },
+    fill(a, b) {
+      if (a && typeof a === 'object') { g.fill(a, b); brush(g, a, null, b, nFill++, opt); } // a reusable path: no bounds to read, so paint across the canvas, clipped to it
+      else { a ? g.fill(a) : g.fill(); brush(g, path, bb, a, nFill++, opt); }
+    },
+  };
+  const bound = {};
+  return new Proxy(g, {
+    get(t, k) { if (Object.prototype.hasOwnProperty.call(own, k)) return own[k]; const v = t[k]; return typeof v === 'function' ? (bound[k] || (bound[k] = v.bind(t))) : v; },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+}
+function brush(g, path, bb, rule, idx, opt) {
+  const m = g.getTransform(), sc = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1; // device pixels per drawing unit
+  if (!bb) { // the whole canvas, in drawing units
+    const inv = m.inverse(), W = g.canvas.width, H = g.canvas.height, pts = [[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => [inv.a * x + inv.c * y + inv.e, inv.b * x + inv.d * y + inv.f]);
+    bb = [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))];
+  }
+  const w = bb[2] - bb[0], h = bb[3] - bb[1]; if (!(w > 0 && h > 0)) return;
+  const area = w * h * sc * sc; if (area < (opt.anim ? 1400 : 300)) return; // too small to carry brush marks
+  const fs = g.fillStyle, solid = typeof fs === 'string' ? parseCol(fs) : null; if (solid && solid[3] < 0.05) return;
+  const R = mulberry32(opt.anim ? idx * 7919 + 17 : bbHash(bb) + idx * 0);
+  const ga = g.globalAlpha, bw = (opt.anim ? 3 : 5) / sc, small = Math.min(w, h) * sc;
+  // strokes run along the shape: its long axis, or a direction of its own
+  const ang = (w > h * 1.5 ? 0 : h > w * 1.5 ? PI / 2 : R() * PI) + (R() - 0.5) * 0.5;
+  const n = Math.min(opt.anim ? 18 : 240, Math.round(area / (opt.anim ? 700 : 260)));
+  g.save(); g.clip(path, rule === 'evenodd' ? 'evenodd' : 'nonzero'); g.lineCap = 'round'; g.setLineDash([]);
+  for (let i = 0; i < n; i++) {
+    const x = bb[0] + R() * w, y = bb[1] + R() * h, L = Math.min(bw * (4 + R() * 7), Math.max(w, h)), a = ang + (R() - 0.5) * 0.55, bend = (R() - 0.5) * L * 0.35;
+    const k = (R() - 0.5) * (solid ? 0.55 : 1), warm = (R() - 0.5) * 1.6;
+    if (solid) { g.strokeStyle = colStr(shiftCol(solid, k, warm)); g.globalAlpha = ga * solid[3] * (0.45 + R() * 0.4); }
+    else { g.strokeStyle = k > 0 ? 'rgb(255,247,228)' : 'rgb(24,18,12)'; g.globalAlpha = ga * (0.13 + R() * 0.15); }
+    const dx = Math.cos(a) * L / 2, dy = Math.sin(a) * L / 2, s = new Path2D();
+    s.moveTo(x - dx, y - dy); s.quadraticCurveTo(x - Math.sin(a) * bend, y + Math.cos(a) * bend, x + dx, y + dy);
+    g.lineWidth = bw * (0.55 + R() * 0.9); g.stroke(s);
+    if (!opt.anim && R() < 0.5) { g.lineWidth = bw * 0.22; g.globalAlpha *= 0.8; const o = bw * 0.45, s2 = new Path2D(); s2.moveTo(x - dx - Math.sin(a) * o, y - dy + Math.cos(a) * o); s2.lineTo(x + dx - Math.sin(a) * o, y + dy + Math.cos(a) * o); g.stroke(s2); } // a bristle line
+  }
+  // a dry-brush edge: the outline, broken, a shade darker than the paint inside
+  if (small > (opt.anim ? 14 : 8)) {
+    g.globalAlpha = ga * (solid ? solid[3] : 1) * 0.55; g.strokeStyle = solid ? colStr(shiftCol(solid, -0.32, 0)) : 'rgb(28,20,12)';
+    g.lineWidth = (opt.anim ? 1.4 : 2.2) / sc; g.setLineDash([(5 + R() * 9) / sc, (2 + R() * 5) / sc, (2 + R() * 4) / sc, (1 + R() * 3) / sc]); g.stroke(path);
+  }
+  g.restore();
+}
 
 // ===== 06_scenery.js =====
 // ---------- static scenery: a hand-authored vector illustration ----------
@@ -1520,7 +1608,7 @@ function crownSprite(sp, res) {
   if (!e) {
     if (CROWN.renders > 2) { for (const r of RES_STEPS) { const f = CROWN.cache.get(sp.id + ',' + r); if (f && (!e || Math.abs(r - res) < Math.abs(e.r - res))) e = f; } if (e) { e.last = View.frame; return e; } }
     CROWN.renders++; const [x0, y0, x1, y1] = sp.box, c = makeCanvas((x1 - x0) * res, (y1 - y0) * res), g = c.getContext('2d');
-    g.scale(c.width / (x1 - x0), c.height / (y1 - y0)); g.translate(-x0, -y0); sp.draw(g);
+    g.scale(c.width / (x1 - x0), c.height / (y1 - y0)); g.translate(-x0, -y0); sp.draw(PAINT.on ? paintCtx(g) : g);
     e = { c, r: res, last: View.frame, key }; CROWN.cache.set(key, e); CROWN.px += c.width * c.height;
     if (CROWN.px > 24e6 * TILE_MEM) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6 * TILE_MEM) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; v.c.width = v.c.height = 0; } }
   }
@@ -1960,7 +2048,7 @@ function initFoliageSprites() {
   list.forEach(([x, y, rx, ry, t], i) => {
     rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
     const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    leafMass(g, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 });
+    leafMass(PAINT.on ? paintCtx(g) : g, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 });
     FSPR.push({ c, x, y, w, h, ph: i * 1.9 % TAU, b: 0 });
   });
 }
@@ -6976,89 +7064,51 @@ function drawVWing(ctx, v, side, flap) { // a spread wing, beating
 }
 function drawVisitors(ctx) { for (const v of VISITORS) drawVisitor(ctx, v, false); }
 
-// ===== 15g_watercolor.js =====
-// ---------- painted looks: optional styles repainted over the whole frame on the GPU ----------
-// The 2D scene is drawn as usual, then handed to the GPU and repainted by one of a few small shaders:
-//  - watercolour: a slight wobble, colour bleeding, pigment pooling at the edges of washes, gentle tonal steps, on paper
-//  - ink & wash: wobbly ink lines traced around shapes (not around fine texture) over pale, flattened washes, on paper
-//  - gouache: opaque matte poster paint: colour gathered into soft brushy patches (a Kuwahara filter), crisp shapes,
-//    faint brush streaks
-//  - stained glass: irregular panes of saturated glass, each coloured from the scene behind it, glowing toward the middle
-//    as if lit from behind, with streaks and ripples in the glass, fitted edge to edge
+// ===== 15g_looks.js =====
+// ---------- looks: the scene repainted in a few different ways ----------
+// - painted: brushwork laid into the scenery as it is drawn (see 05b_paint.js): crisp, at no cost per frame
+// The rest are small shaders run over each finished frame on the GPU:
+//  - oil paint: strokes laid along the forms (directions from the image's own edges), bristle ridges catching the light,
+//    sharpened back against the original so shapes stay crisp
+//  - stained glass: small irregular panes of saturated glass, each coloured from the scene behind it, glowing toward the
+//    middle as if lit from behind, with streaks and ripples in the glass, fitted edge to edge
 //  - cinematic light: the art as it is, with soft glow around bright things (sun, water glints, fireflies, the moon),
 //    a filmic grade (cool shadows, warm highlights), and a little lens softness and colour fringing toward the edges
-// Paper is fixed to the screen, not the world, as a painting's would be (and replaces the film grain).
-// The brush button (top right), the 'w' key or ?style=… cycles or picks a style; the choice is remembered. A device that
-// can't keep up gets the plain look back.
-const STYLES = ['off', 'watercolour', 'ink', 'gouache', 'glass', 'cinematic'];
-const STYLE_NAME = { off: 'plain', watercolour: 'watercolour', ink: 'ink & wash', gouache: 'gouache', glass: 'stained glass', cinematic: 'cinematic light' };
-const STYLE_PAPER = { watercolour: true, ink: true, gouache: true, glass: true }; // (no film grain over these)
+// The brush button (top right), the 'w' key or ?style=… steps through or picks one; the choice is remembered. A device
+// that can't keep up with a shader, or has no WebGL, gets the plain look.
+const STYLES = ['off', 'painted', 'oil', 'glass', 'cinematic'];
+const STYLE_NAME = { off: 'plain', painted: 'painted', oil: 'oil paint', glass: 'stained glass', cinematic: 'cinematic light' };
+const STYLE_PAPER = { oil: true, glass: true }; // (no film grain over these)
 const SH_HEAD = `uniform sampler2D T; uniform sampler2D P; uniform vec2 R; uniform float S; uniform float K; uniform float N; varying vec2 uv;
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 `;
 const SH = {
-  watercolour: `
+  oil: `
+// oil paint: strokes laid along the forms (the direction comes from the image's own edges), bristle ridges catching the
+// light, then sharpened back against the original so shapes stay crisp
 void main() {
   vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S;
-  vec4 pa = texture2D(P, fc / 360.0), pb = texture2D(P, fc / 1500.0 + 0.31);
-  vec2 u = uv + (vec2(texture2D(P, fc / 900.0).a, pb.a) - 0.5) * px * 1.8 * S;   // a gentle hand-drawn wobble
-  vec3 c = texture2D(T, u).rgb, b1 = vec3(0.0), b2 = vec3(0.0);
-  for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982 + 0.39; vec2 d = vec2(cos(a), sin(a)) * px * S;
-    b1 += texture2D(T, u + d * 1.6).rgb; b2 += texture2D(T, u + d * 3.6).rgb; }
-  b1 *= 0.125; b2 *= 0.125;
-  vec3 col = mix(c, b1, 0.24);                                              // colour bleeding
-  float e = length(col - b2), l0 = lum(col), l2 = lum(b2);
-  col *= 1.0 - smoothstep(0.04, 0.28, e) * (0.1 + 0.3 * smoothstep(-0.02, 0.06, l2 - l0)); // pigment pools on the painted side of an edge
-  col = mix(col, floor(col * 8.0 + 0.5) / 8.0, 0.12);                       // gentle tonal steps
-  float l = lum(col);
-  col *= 0.955 + 0.07 * pa.r + (1.0 - l) * 0.1 * (pa.r - 0.5);              // pigment settling into the paper's tooth
-  col *= 0.9 + 0.19 * pb.g;                                                 // soft blooms of more and less pigment
-  col = mix(col, vec3(0.968, 0.952, 0.918), 0.08 + 0.1 * smoothstep(0.55, 1.0, l)); // the paper's white through thin paint
-  col += (pa.b - 0.5) * 0.022;                                              // the paper's tooth, lit from the upper left
-  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
-}`,
-  ink: `
-void main() {
-  vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S;
-  vec4 pa = texture2D(P, fc / 360.0), pb = texture2D(P, fc / 1500.0 + 0.31);
-  vec2 u = uv + (vec2(texture2D(P, fc / 700.0).a, pb.a) - 0.5) * px * 2.2 * S;   // the pen wanders a little
-  vec3 c = texture2D(T, u).rgb, b1 = vec3(0.0), b4 = vec3(0.0); vec2 g = vec2(0.0);
+  vec3 c = texture2D(T, uv).rgb, ring = vec3(0.0); vec2 g1 = vec2(0.0), g2 = vec2(0.0);
   for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982; vec2 d = vec2(cos(a), sin(a));
-    vec3 s1 = texture2D(T, u + d * px * S * 1.4).rgb; b1 += s1; g += d * lum(s1); b4 += texture2D(T, u + d * px * S * 4.5).rgb; }
-  b1 *= 0.125; b4 *= 0.125;
-  // ink only where a shape's edge stands out at both small and large scale (so leaves, grass and feathers aren't scribbled over)
-  float grad = length(g) * 0.5, big = length(c - b4);
-  float pressure = 0.65 + 0.7 * texture2D(P, fc / 2400.0 + 0.7).g;          // the line thickens and thins
-  float ink = smoothstep(0.08, 0.22, grad * pressure) * smoothstep(0.06, 0.14, big);
-  // washes: flatter, paler, a little bled, on paper
-  vec3 w = mix(c, b1, 0.38); float l = lum(w);
-  w = mix(vec3(l), w, 1.08); w = mix(w, floor(w * 6.0 + 0.5) / 6.0, 0.18);
-  w *= 0.96 + 0.06 * pa.r; w *= 0.93 + 0.12 * pb.g;
-  w = mix(w, vec3(0.97, 0.955, 0.92), 0.1 + 0.12 * smoothstep(0.5, 1.0, l));
-  w += (pa.b - 0.5) * 0.02;
-  vec3 col = mix(w, vec3(0.13, 0.115, 0.11) * (0.9 + 0.2 * pa.r), clamp(ink, 0.0, 1.0) * 0.8);
-  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
-}`,
-  gouache: `
-// one quadrant of a Kuwahara filter: the patch's mean colour and how much it varies
-void quad(vec2 u, vec2 dir, vec2 st, inout vec3 best, inout float bv) {
-  vec3 m = vec3(0.0), s = vec3(0.0);
-  for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) { vec3 c = texture2D(T, u + vec2(float(i), float(j)) * dir * st).rgb; m += c; s += c * c; }
-  m /= 9.0; s = s / 9.0 - m * m; float v = s.r + s.g + s.b; if (v < bv) { bv = v; best = m; }
-}
-void main() {
-  vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S;
-  vec4 pa = texture2D(P, fc / 360.0);
-  vec2 u = uv + (vec2(texture2D(P, fc / 800.0).a, texture2D(P, fc / 800.0 + 0.5).a) - 0.5) * px * 1.4 * S;
-  vec2 st = px * S * 2.3; vec3 best = vec3(0.0); float bv = 1e9;
-  quad(u, vec2(-1.0, -1.0), st, best, bv); quad(u, vec2(1.0, -1.0), st, best, bv); quad(u, vec2(-1.0, 1.0), st, best, bv); quad(u, vec2(1.0, 1.0), st, best, bv);
-  vec3 col = best; float l = lum(col);
-  col = mix(vec3(l), col, 1.12);                                            // opaque, saturated paint
-  col = mix(col, floor(col * 9.0 + 0.5) / 9.0, 0.2);
-  col = col * 0.94 + 0.05;                                                  // a chalky, matte lift
-  float streak = texture2D(P, fc * vec2(0.0022, 0.018)).r;                  // faint dry-brush streaks
-  col *= 0.965 + 0.06 * streak; col *= 0.975 + 0.04 * pa.r; col += (pa.b - 0.5) * 0.015;
-  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
+    vec3 s1 = texture2D(T, uv + d * px * S * 1.5).rgb; ring += s1; g1 += d * lum(s1); g2 += d * lum(texture2D(T, uv + d * px * S * 5.0).rgb); }
+  ring *= 0.125;
+  vec2 gg = g1 + g2 * 0.7; float gm = length(gg);
+  float na = texture2D(P, fc / 1400.0 + 0.2).a * 6.2832 * 2.0;               // in flat areas, strokes go their own (slowly varying) way
+  vec2 dir = mix(vec2(cos(na), sin(na)), vec2(-gg.y, gg.x) / max(gm, 1e-4), smoothstep(0.02, 0.12, gm));
+  // drag the brush: average along a short stroke through this pixel
+  vec3 acc = vec3(0.0); float ws = 0.0;
+  for (int i = -4; i <= 4; i++) { float t = float(i), w = 1.0 - abs(t) / 5.0; acc += texture2D(T, uv + dir * t * 2.1 * px * S).rgb * w; ws += w; }
+  vec3 col = acc / ws;
+  // bristle ridges along the stroke, lit from the upper left
+  vec2 sp = vec2(dot(fc, dir), dot(fc, vec2(-dir.y, dir.x)));
+  float br = texture2D(P, vec2(sp.x * 0.00018, sp.y * 0.0032)).r, br2 = texture2D(P, vec2(sp.x * 0.00018, sp.y * 0.0032 + 0.0035)).r; // streaks: long along the stroke, fine across it
+  col *= 0.86 + 0.24 * br; col += (br - br2) * 0.28 * (0.6 + 0.4 * dot(vec2(-dir.y, dir.x), vec2(-0.7, 0.7)));
+  vec3 tint = texture2D(P, vec2(sp.x * 0.0001, sp.y * 0.0009) + 0.5).rgb - 0.5; col += vec3(tint.r, tint.g * 0.5, -tint.r) * 0.08; // each stroke a slightly different mix
+  // keep the forms crisp: sharpen back against the original, a richer palette
+  col += (c - ring) * 0.45; col = mix(col, c, 0.08);
+  col = mix(vec3(lum(col)), col, 1.12); col = mix(col, floor(col * 10.0 + 0.5) / 10.0, 0.15);
+  col *= 0.97 + 0.05 * texture2D(P, fc / 300.0).r;                          // the canvas underneath
+  gl_FragColor = vec4(mix(c, clamp(col, 0.0, 1.0), K), 1.0);
 }`,
   glass: `
 const float TS = 7.5;                                                        // pane size, css pixels
@@ -7145,16 +7195,16 @@ const WC = {
     return (this.progs[style] = P);
   },
   paper() { return this.k > 0.5 && !!STYLE_PAPER[this.style]; },
-  fail(why) { this.ok = false; this.on = false; this.style = 'off'; this.k = 0; this.why = why; if (this.cv) this.cv.style.display = 'none'; WCButton.sync(); },
+  fail(why) { this.ok = false; if (this.on) { this.on = false; this.style = 'off'; } this.k = 0; this.why = why; if (this.cv) this.cv.style.display = 'none'; WCButton.sync(); },
   set(style, remember = true) {
     if (!STYLES.includes(style)) style = 'off';
-    if (style !== 'off') { if (!this.init()) return; try { this.program(style); } catch (err) { console.warn(err.message); style = 'off'; } }
+    if (SH[style]) { if (!this.init()) style = 'off'; else try { this.program(style); } catch (err) { console.warn(err.message); style = 'off'; } }
     if (style !== this.style) this.k = 0; // each new look fades in from the plain one
-    this.style = style; this.on = style !== 'off'; this.slowT = 0;
+    this.style = style; this.on = !!SH[style]; this.slowT = 0; PAINT.set(style === 'painted');
     if (remember) try { localStorage.setItem('azurine.style', style); } catch (e) { }
     if (this.on && this.cv) this.cv.style.display = 'block'; WCButton.sync();
   },
-  next() { const i = STYLES.indexOf(this.style); this.set(STYLES[(i + 1) % STYLES.length]); WCButton.label(STYLE_NAME[this.style]); },
+  next() { let i = STYLES.indexOf(this.style); do i = (i + 1) % STYLES.length; while (!this.ok && SH[STYLES[i]]); this.set(STYLES[i]); WCButton.label(STYLE_NAME[this.style]); },
   // after each frame: repaint it
   present(src, dt) {
     if (!this.gl) return;
@@ -7166,7 +7216,7 @@ const WC = {
     gl.uniform2f(P.uR, cv.width, cv.height); gl.uniform1f(P.uS, View.dpr); gl.uniform1f(P.uK, this.k); gl.uniform1f(P.uN, W.night || 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     // a device that can't keep up gets the plain look back (the screen's own rate isn't counted against it)
-    if (Q.ft > 48 && (Q.work || 0) < 30) { this.slowT += dt; if (this.slowT > 6 && !SEARCH.has('style') && !SEARCH.has('watercolor')) { this.set('off', false); this.why = 'slow'; WCButton.label('plain (too slow here)'); } } else this.slowT = Math.max(0, this.slowT - dt);
+    if (Q.ft > 48 && (Q.work || 0) < 30) { this.slowT += dt; if (this.slowT > 6 && !SEARCH.has('style')) { this.set('off', false); this.why = 'slow'; WCButton.label('plain (too slow here)'); } } else this.slowT = Math.max(0, this.slowT - dt);
   },
 };
 // a seamless sheet of paper: R fine grain, G large soft blotches, B the grain lit from one side, A a smooth wobble field
@@ -7196,13 +7246,12 @@ const WCButton = {
     window.addEventListener('keydown', e => { if (e.key === 'w' || e.key === 'W') WC.next(); });
     this.sync();
   },
-  sync() { if (!this.el) return; this.el.classList.toggle('on', WC.on); this.el.style.display = WC.ok ? '' : 'none'; this.el.setAttribute('aria-label', 'Look: ' + STYLE_NAME[WC.style] + ' (tap for the next)'); },
+  sync() { if (!this.el) return; this.el.classList.toggle('on', WC.style !== 'off'); this.el.setAttribute('aria-label', 'Look: ' + STYLE_NAME[WC.style] + ' (tap for the next)'); },
   label(text) { if (!this.lab) return; this.lab.textContent = text; this.lab.classList.add('on'); clearTimeout(this.t); this.t = setTimeout(() => this.lab.classList.remove('on'), 1800); },
 };
-function wcBoot() { // the last look chosen (watercolour the first time), or ?style=… for this visit
-  let want = 'watercolour';
-  try { const s = localStorage.getItem('azurine.style'); if (STYLES.includes(s)) want = s; else if (localStorage.getItem('azurine.wc') === '0') want = 'off'; } catch (e) { }
-  if (SEARCH.has('watercolor')) want = SEARCH.get('watercolor') === '0' ? 'off' : 'watercolour';
+function wcBoot() { // the last look chosen (plain the first time), or ?style=… for this visit
+  let want = 'off';
+  try { const s = localStorage.getItem('azurine.style'); if (STYLES.includes(s)) want = s; } catch (e) { } // (looks since retired fall back to plain)
   if (SEARCH.has('style')) want = SEARCH.get('style');
   WCButton.init(); WC.set(want, false); WC.k = WC.on ? 1 : 0;
 }
@@ -7533,14 +7582,14 @@ function render() {
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
   for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
   // squirrel
-  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(ctx, SQ); }
+  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, SQ); }
   M('squirrel');
   // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
-  drawNestBack(ctx); drawVisitors(ctx);
+  drawNestBack(ctx); drawVisitors(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx);
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
     const down = sitsIn(b) ? 7 : 0; if (down) { ctx.save(); ctx.translate(0, down); } // settled down into the cup
-    withBird(b, () => drawBird(ctx, b.pose));
+    withBird(b, () => drawBird(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, b.pose));
     if (down) ctx.restore();
     if (b.held) drawObj(ctx, b.held);
     if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }

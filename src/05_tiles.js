@@ -20,7 +20,7 @@ class TileLayer {
     g.scale(px / T, px / T); g.translate(-tx * T, -ty * T + this.yoff);
     const rect = { x0: tx * T - 2, x1: (tx + 1) * T + 2, y0: ty * T - this.yoff - 2, y1: (ty + 1) * T - this.yoff + 2 };
     g.beginPath(); g.rect(rect.x0 + 2, rect.y0 + 2, T, T); g.clip();
-    this.drawFn(g, rect);
+    this.drawFn(PAINT.on ? paintCtx(g) : g, rect); // with brushwork when the painted look is on
     return c;
   }
   draw(ctx, scale = 1) {

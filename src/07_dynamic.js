@@ -201,7 +201,7 @@ function initFoliageSprites() {
   list.forEach(([x, y, rx, ry, t], i) => {
     rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
     const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    leafMass(g, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 });
+    leafMass(PAINT.on ? paintCtx(g) : g, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 });
     FSPR.push({ c, x, y, w, h, ph: i * 1.9 % TAU, b: 0 });
   });
 }

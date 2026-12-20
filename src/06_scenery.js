@@ -623,7 +623,7 @@ function crownSprite(sp, res) {
   if (!e) {
     if (CROWN.renders > 2) { for (const r of RES_STEPS) { const f = CROWN.cache.get(sp.id + ',' + r); if (f && (!e || Math.abs(r - res) < Math.abs(e.r - res))) e = f; } if (e) { e.last = View.frame; return e; } }
     CROWN.renders++; const [x0, y0, x1, y1] = sp.box, c = makeCanvas((x1 - x0) * res, (y1 - y0) * res), g = c.getContext('2d');
-    g.scale(c.width / (x1 - x0), c.height / (y1 - y0)); g.translate(-x0, -y0); sp.draw(g);
+    g.scale(c.width / (x1 - x0), c.height / (y1 - y0)); g.translate(-x0, -y0); sp.draw(PAINT.on ? paintCtx(g) : g);
     e = { c, r: res, last: View.frame, key }; CROWN.cache.set(key, e); CROWN.px += c.width * c.height;
     if (CROWN.px > 24e6 * TILE_MEM) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6 * TILE_MEM) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; v.c.width = v.c.height = 0; } }
   }

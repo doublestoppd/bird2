@@ -1,85 +1,47 @@
-// ---------- painted looks: optional styles repainted over the whole frame on the GPU ----------
-// The 2D scene is drawn as usual, then handed to the GPU and repainted by one of a few small shaders:
-//  - watercolour: a slight wobble, colour bleeding, pigment pooling at the edges of washes, gentle tonal steps, on paper
-//  - ink & wash: wobbly ink lines traced around shapes (not around fine texture) over pale, flattened washes, on paper
-//  - gouache: opaque matte poster paint: colour gathered into soft brushy patches (a Kuwahara filter), crisp shapes,
-//    faint brush streaks
-//  - stained glass: irregular panes of saturated glass, each coloured from the scene behind it, glowing toward the middle
-//    as if lit from behind, with streaks and ripples in the glass, fitted edge to edge
+// ---------- looks: the scene repainted in a few different ways ----------
+// - painted: brushwork laid into the scenery as it is drawn (see 05b_paint.js): crisp, at no cost per frame
+// The rest are small shaders run over each finished frame on the GPU:
+//  - oil paint: strokes laid along the forms (directions from the image's own edges), bristle ridges catching the light,
+//    sharpened back against the original so shapes stay crisp
+//  - stained glass: small irregular panes of saturated glass, each coloured from the scene behind it, glowing toward the
+//    middle as if lit from behind, with streaks and ripples in the glass, fitted edge to edge
 //  - cinematic light: the art as it is, with soft glow around bright things (sun, water glints, fireflies, the moon),
 //    a filmic grade (cool shadows, warm highlights), and a little lens softness and colour fringing toward the edges
-// Paper is fixed to the screen, not the world, as a painting's would be (and replaces the film grain).
-// The brush button (top right), the 'w' key or ?style=… cycles or picks a style; the choice is remembered. A device that
-// can't keep up gets the plain look back.
-const STYLES = ['off', 'watercolour', 'ink', 'gouache', 'glass', 'cinematic'];
-const STYLE_NAME = { off: 'plain', watercolour: 'watercolour', ink: 'ink & wash', gouache: 'gouache', glass: 'stained glass', cinematic: 'cinematic light' };
-const STYLE_PAPER = { watercolour: true, ink: true, gouache: true, glass: true }; // (no film grain over these)
+// The brush button (top right), the 'w' key or ?style=… steps through or picks one; the choice is remembered. A device
+// that can't keep up with a shader, or has no WebGL, gets the plain look.
+const STYLES = ['off', 'painted', 'oil', 'glass', 'cinematic'];
+const STYLE_NAME = { off: 'plain', painted: 'painted', oil: 'oil paint', glass: 'stained glass', cinematic: 'cinematic light' };
+const STYLE_PAPER = { oil: true, glass: true }; // (no film grain over these)
 const SH_HEAD = `uniform sampler2D T; uniform sampler2D P; uniform vec2 R; uniform float S; uniform float K; uniform float N; varying vec2 uv;
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 `;
 const SH = {
-  watercolour: `
+  oil: `
+// oil paint: strokes laid along the forms (the direction comes from the image's own edges), bristle ridges catching the
+// light, then sharpened back against the original so shapes stay crisp
 void main() {
   vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S;
-  vec4 pa = texture2D(P, fc / 360.0), pb = texture2D(P, fc / 1500.0 + 0.31);
-  vec2 u = uv + (vec2(texture2D(P, fc / 900.0).a, pb.a) - 0.5) * px * 1.8 * S;   // a gentle hand-drawn wobble
-  vec3 c = texture2D(T, u).rgb, b1 = vec3(0.0), b2 = vec3(0.0);
-  for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982 + 0.39; vec2 d = vec2(cos(a), sin(a)) * px * S;
-    b1 += texture2D(T, u + d * 1.6).rgb; b2 += texture2D(T, u + d * 3.6).rgb; }
-  b1 *= 0.125; b2 *= 0.125;
-  vec3 col = mix(c, b1, 0.24);                                              // colour bleeding
-  float e = length(col - b2), l0 = lum(col), l2 = lum(b2);
-  col *= 1.0 - smoothstep(0.04, 0.28, e) * (0.1 + 0.3 * smoothstep(-0.02, 0.06, l2 - l0)); // pigment pools on the painted side of an edge
-  col = mix(col, floor(col * 8.0 + 0.5) / 8.0, 0.12);                       // gentle tonal steps
-  float l = lum(col);
-  col *= 0.955 + 0.07 * pa.r + (1.0 - l) * 0.1 * (pa.r - 0.5);              // pigment settling into the paper's tooth
-  col *= 0.9 + 0.19 * pb.g;                                                 // soft blooms of more and less pigment
-  col = mix(col, vec3(0.968, 0.952, 0.918), 0.08 + 0.1 * smoothstep(0.55, 1.0, l)); // the paper's white through thin paint
-  col += (pa.b - 0.5) * 0.022;                                              // the paper's tooth, lit from the upper left
-  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
-}`,
-  ink: `
-void main() {
-  vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S;
-  vec4 pa = texture2D(P, fc / 360.0), pb = texture2D(P, fc / 1500.0 + 0.31);
-  vec2 u = uv + (vec2(texture2D(P, fc / 700.0).a, pb.a) - 0.5) * px * 2.2 * S;   // the pen wanders a little
-  vec3 c = texture2D(T, u).rgb, b1 = vec3(0.0), b4 = vec3(0.0); vec2 g = vec2(0.0);
+  vec3 c = texture2D(T, uv).rgb, ring = vec3(0.0); vec2 g1 = vec2(0.0), g2 = vec2(0.0);
   for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982; vec2 d = vec2(cos(a), sin(a));
-    vec3 s1 = texture2D(T, u + d * px * S * 1.4).rgb; b1 += s1; g += d * lum(s1); b4 += texture2D(T, u + d * px * S * 4.5).rgb; }
-  b1 *= 0.125; b4 *= 0.125;
-  // ink only where a shape's edge stands out at both small and large scale (so leaves, grass and feathers aren't scribbled over)
-  float grad = length(g) * 0.5, big = length(c - b4);
-  float pressure = 0.65 + 0.7 * texture2D(P, fc / 2400.0 + 0.7).g;          // the line thickens and thins
-  float ink = smoothstep(0.08, 0.22, grad * pressure) * smoothstep(0.06, 0.14, big);
-  // washes: flatter, paler, a little bled, on paper
-  vec3 w = mix(c, b1, 0.38); float l = lum(w);
-  w = mix(vec3(l), w, 1.08); w = mix(w, floor(w * 6.0 + 0.5) / 6.0, 0.18);
-  w *= 0.96 + 0.06 * pa.r; w *= 0.93 + 0.12 * pb.g;
-  w = mix(w, vec3(0.97, 0.955, 0.92), 0.1 + 0.12 * smoothstep(0.5, 1.0, l));
-  w += (pa.b - 0.5) * 0.02;
-  vec3 col = mix(w, vec3(0.13, 0.115, 0.11) * (0.9 + 0.2 * pa.r), clamp(ink, 0.0, 1.0) * 0.8);
-  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
-}`,
-  gouache: `
-// one quadrant of a Kuwahara filter: the patch's mean colour and how much it varies
-void quad(vec2 u, vec2 dir, vec2 st, inout vec3 best, inout float bv) {
-  vec3 m = vec3(0.0), s = vec3(0.0);
-  for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) { vec3 c = texture2D(T, u + vec2(float(i), float(j)) * dir * st).rgb; m += c; s += c * c; }
-  m /= 9.0; s = s / 9.0 - m * m; float v = s.r + s.g + s.b; if (v < bv) { bv = v; best = m; }
-}
-void main() {
-  vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S;
-  vec4 pa = texture2D(P, fc / 360.0);
-  vec2 u = uv + (vec2(texture2D(P, fc / 800.0).a, texture2D(P, fc / 800.0 + 0.5).a) - 0.5) * px * 1.4 * S;
-  vec2 st = px * S * 2.3; vec3 best = vec3(0.0); float bv = 1e9;
-  quad(u, vec2(-1.0, -1.0), st, best, bv); quad(u, vec2(1.0, -1.0), st, best, bv); quad(u, vec2(-1.0, 1.0), st, best, bv); quad(u, vec2(1.0, 1.0), st, best, bv);
-  vec3 col = best; float l = lum(col);
-  col = mix(vec3(l), col, 1.12);                                            // opaque, saturated paint
-  col = mix(col, floor(col * 9.0 + 0.5) / 9.0, 0.2);
-  col = col * 0.94 + 0.05;                                                  // a chalky, matte lift
-  float streak = texture2D(P, fc * vec2(0.0022, 0.018)).r;                  // faint dry-brush streaks
-  col *= 0.965 + 0.06 * streak; col *= 0.975 + 0.04 * pa.r; col += (pa.b - 0.5) * 0.015;
-  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
+    vec3 s1 = texture2D(T, uv + d * px * S * 1.5).rgb; ring += s1; g1 += d * lum(s1); g2 += d * lum(texture2D(T, uv + d * px * S * 5.0).rgb); }
+  ring *= 0.125;
+  vec2 gg = g1 + g2 * 0.7; float gm = length(gg);
+  float na = texture2D(P, fc / 1400.0 + 0.2).a * 6.2832 * 2.0;               // in flat areas, strokes go their own (slowly varying) way
+  vec2 dir = mix(vec2(cos(na), sin(na)), vec2(-gg.y, gg.x) / max(gm, 1e-4), smoothstep(0.02, 0.12, gm));
+  // drag the brush: average along a short stroke through this pixel
+  vec3 acc = vec3(0.0); float ws = 0.0;
+  for (int i = -4; i <= 4; i++) { float t = float(i), w = 1.0 - abs(t) / 5.0; acc += texture2D(T, uv + dir * t * 2.1 * px * S).rgb * w; ws += w; }
+  vec3 col = acc / ws;
+  // bristle ridges along the stroke, lit from the upper left
+  vec2 sp = vec2(dot(fc, dir), dot(fc, vec2(-dir.y, dir.x)));
+  float br = texture2D(P, vec2(sp.x * 0.00018, sp.y * 0.0032)).r, br2 = texture2D(P, vec2(sp.x * 0.00018, sp.y * 0.0032 + 0.0035)).r; // streaks: long along the stroke, fine across it
+  col *= 0.86 + 0.24 * br; col += (br - br2) * 0.28 * (0.6 + 0.4 * dot(vec2(-dir.y, dir.x), vec2(-0.7, 0.7)));
+  vec3 tint = texture2D(P, vec2(sp.x * 0.0001, sp.y * 0.0009) + 0.5).rgb - 0.5; col += vec3(tint.r, tint.g * 0.5, -tint.r) * 0.08; // each stroke a slightly different mix
+  // keep the forms crisp: sharpen back against the original, a richer palette
+  col += (c - ring) * 0.45; col = mix(col, c, 0.08);
+  col = mix(vec3(lum(col)), col, 1.12); col = mix(col, floor(col * 10.0 + 0.5) / 10.0, 0.15);
+  col *= 0.97 + 0.05 * texture2D(P, fc / 300.0).r;                          // the canvas underneath
+  gl_FragColor = vec4(mix(c, clamp(col, 0.0, 1.0), K), 1.0);
 }`,
   glass: `
 const float TS = 7.5;                                                        // pane size, css pixels
@@ -166,16 +128,16 @@ const WC = {
     return (this.progs[style] = P);
   },
   paper() { return this.k > 0.5 && !!STYLE_PAPER[this.style]; },
-  fail(why) { this.ok = false; this.on = false; this.style = 'off'; this.k = 0; this.why = why; if (this.cv) this.cv.style.display = 'none'; WCButton.sync(); },
+  fail(why) { this.ok = false; if (this.on) { this.on = false; this.style = 'off'; } this.k = 0; this.why = why; if (this.cv) this.cv.style.display = 'none'; WCButton.sync(); },
   set(style, remember = true) {
     if (!STYLES.includes(style)) style = 'off';
-    if (style !== 'off') { if (!this.init()) return; try { this.program(style); } catch (err) { console.warn(err.message); style = 'off'; } }
+    if (SH[style]) { if (!this.init()) style = 'off'; else try { this.program(style); } catch (err) { console.warn(err.message); style = 'off'; } }
     if (style !== this.style) this.k = 0; // each new look fades in from the plain one
-    this.style = style; this.on = style !== 'off'; this.slowT = 0;
+    this.style = style; this.on = !!SH[style]; this.slowT = 0; PAINT.set(style === 'painted');
     if (remember) try { localStorage.setItem('azurine.style', style); } catch (e) { }
     if (this.on && this.cv) this.cv.style.display = 'block'; WCButton.sync();
   },
-  next() { const i = STYLES.indexOf(this.style); this.set(STYLES[(i + 1) % STYLES.length]); WCButton.label(STYLE_NAME[this.style]); },
+  next() { let i = STYLES.indexOf(this.style); do i = (i + 1) % STYLES.length; while (!this.ok && SH[STYLES[i]]); this.set(STYLES[i]); WCButton.label(STYLE_NAME[this.style]); },
   // after each frame: repaint it
   present(src, dt) {
     if (!this.gl) return;
@@ -187,7 +149,7 @@ const WC = {
     gl.uniform2f(P.uR, cv.width, cv.height); gl.uniform1f(P.uS, View.dpr); gl.uniform1f(P.uK, this.k); gl.uniform1f(P.uN, W.night || 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     // a device that can't keep up gets the plain look back (the screen's own rate isn't counted against it)
-    if (Q.ft > 48 && (Q.work || 0) < 30) { this.slowT += dt; if (this.slowT > 6 && !SEARCH.has('style') && !SEARCH.has('watercolor')) { this.set('off', false); this.why = 'slow'; WCButton.label('plain (too slow here)'); } } else this.slowT = Math.max(0, this.slowT - dt);
+    if (Q.ft > 48 && (Q.work || 0) < 30) { this.slowT += dt; if (this.slowT > 6 && !SEARCH.has('style')) { this.set('off', false); this.why = 'slow'; WCButton.label('plain (too slow here)'); } } else this.slowT = Math.max(0, this.slowT - dt);
   },
 };
 // a seamless sheet of paper: R fine grain, G large soft blotches, B the grain lit from one side, A a smooth wobble field
@@ -217,13 +179,12 @@ const WCButton = {
     window.addEventListener('keydown', e => { if (e.key === 'w' || e.key === 'W') WC.next(); });
     this.sync();
   },
-  sync() { if (!this.el) return; this.el.classList.toggle('on', WC.on); this.el.style.display = WC.ok ? '' : 'none'; this.el.setAttribute('aria-label', 'Look: ' + STYLE_NAME[WC.style] + ' (tap for the next)'); },
+  sync() { if (!this.el) return; this.el.classList.toggle('on', WC.style !== 'off'); this.el.setAttribute('aria-label', 'Look: ' + STYLE_NAME[WC.style] + ' (tap for the next)'); },
   label(text) { if (!this.lab) return; this.lab.textContent = text; this.lab.classList.add('on'); clearTimeout(this.t); this.t = setTimeout(() => this.lab.classList.remove('on'), 1800); },
 };
-function wcBoot() { // the last look chosen (watercolour the first time), or ?style=… for this visit
-  let want = 'watercolour';
-  try { const s = localStorage.getItem('azurine.style'); if (STYLES.includes(s)) want = s; else if (localStorage.getItem('azurine.wc') === '0') want = 'off'; } catch (e) { }
-  if (SEARCH.has('watercolor')) want = SEARCH.get('watercolor') === '0' ? 'off' : 'watercolour';
+function wcBoot() { // the last look chosen (plain the first time), or ?style=… for this visit
+  let want = 'off';
+  try { const s = localStorage.getItem('azurine.style'); if (STYLES.includes(s)) want = s; } catch (e) { } // (looks since retired fall back to plain)
   if (SEARCH.has('style')) want = SEARCH.get('style');
   WCButton.init(); WC.set(want, false); WC.k = WC.on ? 1 : 0;
 }
