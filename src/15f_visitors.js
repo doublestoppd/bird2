@@ -263,7 +263,7 @@ class Visitor {
   *runHand() { // land on a very still finger for a moment
     const s = Hand.surf; if (!s) return; const u = rnd(0.3, 0.7); if (!(yield* this.flyTo({ hand: true, u }))) return;
     const t0 = this.t, e = this.t + rnd(3, 8); while (this.t < e && Hand.surf && Hand.speed < 30) { if (chance(this.dt * 0.6)) this.F = -this.F; if (chance(this.dt * 1.2)) this.peck = 0.5; if (chance(this.dt * 2)) this.lookX = rnd(-1, 1); yield; }
-    if (this.t - t0 > 2.5 && Hand.speed < 30) vFed(this, 'sat calmly on the finger', 0.1);
+    if (this.t - t0 > 2.5 && Hand.speed < 30) vFed(this, 'sat calmly on the finger', 0.06);
     if (Hand.speed >= 30) { this.fear = clamp(this.fear + 0.4); REL.add(vPop(this.kind), 'hand', { fear: 0.1, like: -0.08 }, 'shaken off the finger'); } const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p);
   }
   // ---- reacting to danger (every frame, interrupts whatever it is doing) ----
@@ -313,7 +313,7 @@ const vKnowSum = (L, x, y, r) => { if (!L) return 0; let s = 0; for (const e of 
 const vJayFear = (v, f) => { const k = jayKey(f); return Math.max(v.group ? REL.get(v.group, k).fear : 0, REL.get(vPop(v.kind), k).fear * 0.6); }; // (jays by the same names the squirrel uses: 'jay:main', ...)
 const vAbout = c => !c ? null : /^jay|avoids/.test(c) ? 'jay' : c === 'hand' ? 'hand' : c === 'squirrel' ? 'squirrel' : /owl/.test(c) ? 'owl' : /^sound/.test(c) ? 'sound' : /^heard /.test(c) ? c.slice(6) || null : null;
 const V_HEAR = ['alarm', 'scold', 'flee', 'hunt', 'food'], V_DANGER = { owl: 1, hawk: 1, 'cat-like': 1, cat: 1, hand: 0.55, jay: 0.45, squirrel: 0.4, sound: 0.3 };
-function vFed(v, note, k = 0.25) { const r = REL.add(vPop(v.kind), 'hand', { like: k, fam: 0.15 }, note); if (v.group) REL.add(v.group, 'hand', { like: k }, note);
+function vFed(v, note, k = 0.15) { const r = REL.add(vPop(v.kind), 'hand', { like: k, fam: 0.15 }, note); if (v.group) REL.add(v.group, 'hand', { like: k }, note);
   socCount('vis.fedByHand'); chronicle(v.kind + ' #' + v.id + ' ' + note + ' → its kind\'s liking for the hand ' + r.like.toFixed(2)); vSave(v.kind); }
 // the party's own knowledge passes to its kind when it leaves (and is kept, lightly, for next time); a new party starts from it
 function vMerge(g) { const L = KNOW.m[relKey(g)]; if (L) for (const e of L) if (Math.abs(e.v) > 0.1) KNOW.note(vPop(g.kind), e.what, e.x, e.y, e.v * 0.8, 'flock'); vSave(g.kind); }
@@ -457,7 +457,7 @@ const Visits = {
     const KP = KNOW.m[vPop(kind)], hl = clamp(vHandLike(kind)); let dest = null, ds = -1e9, dsk = 0;
     for (const p of L) { const [qx, qy] = P.perchPos(p); let sc = rnd(0, 300) + vKnowSum(KP, qx, qy, 120) * 420;
       if (VISITORS.some(v => v.kind !== kind && v.mode === 'perch' && dist(v.x, v.y, qx, qy) < 350)) sc += 160; /* (company: a mixed party) */
-      if (hl > 0.25 && Hand.present && Hand.speed < 40 && dist(Hand.x, Hand.y, qx, qy) < 400) sc += 300 * hl;
+      if (hl > 0.25 && Hand.present && Hand.speed < 40 && dist(Hand.x, Hand.y, qx, qy) < 400) sc += 200 * hl;
       if (sc > ds) { ds = sc; dest = p; dsk = vKnowSum(KP, qx, qy, 120); } }
     const [dx, dy] = P.perchPos(dest); let side = chance(0.5) ? -1 : 1, x = dx + side * rnd(450, 750);
     if (x < -100 || x > W.w + 100) { side = -side; x = dx + side * rnd(450, 750); }
