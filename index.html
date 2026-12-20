@@ -290,11 +290,15 @@ const Snd = {
   decodeMusic(i, cb) { /* each track decoded once (a rebuilt context reuses the buffer); cb gets it when ready */
     if (this.musicBufs[i]) { cb(this.musicBufs[i]); return; }
     (this.musicDecs[i] = this.musicDecs[i] || []).push(cb); if (this.musicDecs[i].length > 1) return; /* a decode is already under way */
-    const data = this.musicData()[i], ctx = this.ctx; let ab; try { const bin = atob(data), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); ab = u.buffer; } catch (e) { this.musicDecs[i] = null; return; }
+    const data = this.musicData()[i], ctx = this.ctx;
     let settled = false;
     const ok = buf => { if (settled) return; settled = true; this.musicBufs[i] = buf; const L = this.musicDecs[i] || []; this.musicDecs[i] = null; for (const f of L) f(buf); };
     const fail = () => { if (settled) return; settled = true; this.musicDecs[i] = null; if (this.musicSrc === 'loading') { this.musicSrc = null; if (this.ctx !== ctx) this.startMusic(); } }; // (a context closed mid-decode: try again on the new one)
-    const p = ctx.decodeAudioData(ab, ok, fail); if (p && p.then) p.then(ok, fail);
+    const decode = ab => { try { const p = ctx.decodeAudioData(ab, ok, fail); if (p && p.then) p.then(ok, fail); } catch (e) { fail(); } };
+    const slow = () => { let ab; try { const bin = atob(data), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); ab = u.buffer; } catch (e) { this.musicDecs[i] = null; return; } decode(ab); };
+    /* the text is turned back into bytes by the browser, off the page's own thread (a loop over a million characters
+       here held up a frame by tens of milliseconds on a phone); the old way if that is not allowed */
+    if (window.fetch) fetch('data:audio/mpeg;base64,' + data).then(r => r.arrayBuffer()).then(decode, slow); else slow();
   },
   startMusic() {
     if (this.musicSrc || !this.musicData().length || /[?&]nomusic\b/.test(location.search)) return;
@@ -322,6 +326,7 @@ const Snd = {
       g0.gain.cancelScheduledValues(T); g0.gain.setValueAtTime(V, t0); g0.gain.linearRampToValueAtTime(0, tEnd); try { cur.stop(tEnd + 0.05); } catch (e) { }
       const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf; src.loop = true; g.gain.value = 0; src.connect(g); g.connect(this.master);
       g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(V, tEnd); src.start(t0, 0);
+      const old = this.musicIdx; setTimeout(() => { if (this.musicIdx === j && old !== j) this.musicBufs[old] = null; }, (tEnd - T + 1) * 1000); /* the track that has ended is let go (each holds tens of megabytes of decoded sound): it is decoded afresh, well ahead, when its turn comes round */
       this.musicSrc = src; this.musicG = g; this.musicIdx = j; this.musicT0 = t0; this.queueNextMusic();
     });
   },
@@ -1176,7 +1181,7 @@ function worldXform(ctx, p = 1) {
 }
 const toScreen = (x, y) => [(x - View.cx) * View.z + View.sw / 2, (y - View.cy) * View.z + View.sh / 2];
 const toWorld = (sx, sy) => [(sx - View.sw / 2) / View.z + View.cx, (sy - View.sh / 2) / View.z + View.cy];
-function onScreen(x, y, m = 80) { const [sx, sy] = toScreen(x, y); return sx > -m && sx < View.sw + m && sy > -m && sy < View.sh + m; }
+function onScreen(x, y, m = 80) { const sx = (x - View.cx) * View.z + View.sw / 2, sy = (y - View.cy) * View.z + View.sh / 2; return sx > -m && sx < View.sw + m && sy > -m && sy < View.sh + m; } /* (asked for every object several times a frame: no array made each time) */
 
 // ===== 05c_story.js =====
 // ---------- the storybook look: a pop-up book made of printed card ----------
@@ -1340,30 +1345,42 @@ function storyCut(c, k, drawM, wx, wy, cut = CUT) {
   g.restore(); s.width = s.height = 0;
 }
 // ---- 3. puppets: an animal drawn off the page, then set on it with a cut edge and a shadow ----
-const PUP = { c: null, s: null }, PUP_O = { pastel: true };
+const PUP = { pool: new Map() }, PUP_O = { pastel: true };
+/* The work sheets a puppet is put together on, a pair for each size of frame (in steps of 64 or 128 pixels): a small
+   animal is never made up on a sheet cut for the biggest one. Drawing a sheet onto the page and then drawing on it again
+   makes the browser copy the whole sheet, so a visitor on a sheet sized for the hand paid for the hand's size; and with
+   a pair per size, a zoom no longer remade one big sheet every frame as the frames grew. Sizes unused for a few seconds
+   are let go. */
+function pupSheets(W, H) {
+  const q = n => n <= 256 ? Math.ceil(n / 64) * 64 : Math.ceil(n / 128) * 128, w = q(W), h = q(H), key = w * 8192 + h, F = View.frame; let P = PUP.pool.get(key);
+  if (!P) { P = { c: makeCanvas(w, h), t: makeCanvas(w + 24, h + 24), last: F }; PUP.pool.set(key, P);
+    const drop = k => { const e = PUP.pool.get(k); e.c.width = e.c.height = e.t.width = e.t.height = 0; PUP.pool.delete(k); };
+    for (const [k, e] of PUP.pool) if (F - e.last > 90) drop(k);
+    while (PUP.pool.size > 6) { let o = null, ol = F; for (const [k, e] of PUP.pool) if (e.last < ol) { ol = e.last; o = k; } if (o === null) break; drop(o); } }
+  P.last = F; return P;
+}
 // pieces of a puppet cut as separate sheets (a wing over the body, the head over the neck) cast a soft shadow on the
 // sheet beneath: paperSh(g, d) before such a fill, paperSh(g, 0) after
 function paperSh(g, d) { if (!STORY.on) return; if (d) shadowOn(g, d, 'rgba(70,46,80,0.3)'); else { g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetX = g.shadowOffsetY = 0; } }
 // Each frame an animal is drawn off the page at full resolution, then set on it: a pale cut edge (its silhouette, offset a
 // little each way, behind it) and a crisp shadow, offset down and to the right.
 function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
-  const v = View, k = v.z * v.dpr, W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
+  const v = View, k = v.z * v.dpr, X0 = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y0 = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, X = Math.floor(X0), Y = Math.floor(Y0);
+  bx0 -= (X0 - X) / k; by0 -= (Y0 - Y) / k; /* the frame starts on a whole screen pixel: the animal is drawn at its exact place inside it, and the finished piece goes on the page as a plain copy (never resampled, never softened) */
+  const W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
   if (W < 4 || H < 4 || W > 2400 || H > 2400) { fn(storyCtx(ctx, PUP_O)); return; }
-  if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { const w = Math.max(W, PUP.c ? PUP.c.width : 0), h = Math.max(H, PUP.c ? PUP.c.height : 0); if (PUP.c) { PUP.c.width = PUP.c.height = PUP.s.width = PUP.s.height = 0; } PUP.c = makeCanvas(w, h); PUP.s = makeCanvas(w, h); }
-  const c = PUP.c, g = c.getContext('2d'), s = PUP.s, sg = s.getContext('2d');
+  const zk = v.dpr * Math.min(2.5, v.z), r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk)), R = Math.ceil(r) + 1, TW = W + 2 * R, TH = H + 2 * R;
+  const P = pupSheets(W, H), c = P.c, g = c.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W + 2, H + 2);
   g.save(); g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O)); g.restore(); g.setTransform(1, 0, 0, 1, 0, 0); // (save/restore: a clip the animal sets must not outlive it)
-  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0, W, H, 0, 0, W, H);
-  sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
   // the cut edge: an even ring of the silhouette all round it (four diagonal copies while it is thin, eight once it is
   // thick enough for the gaps between four to show, past 4 px); it grows with the zoom up to 2.5, like the scenery's cut edges
-  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk));
-  // the cut edge (four diagonal copies of the silhouette) and the piece itself are put together off the page, so the
-  // page takes one draw per animal (with its shadow), not six
-  const R = Math.ceil(r) + 1, TW = W + 2 * R, TH = H + 2 * R;
-  if (!PUP.t || PUP.t.width < TW || PUP.t.height < TH) { if (PUP.t) PUP.t.width = PUP.t.height = 0; PUP.t = makeCanvas(Math.max(TW, PUP.c.width + 2 * R + 8), Math.max(TH, PUP.c.height + 2 * R + 8)); }
-  const t = PUP.t, tg = t.getContext('2d'); tg.setTransform(1, 0, 0, 1, 0, 0); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, TW + 2, TH + 2);
-  for (let i = 0; i < 4; i++) { const a = (i + 0.5) * TAU / 4; tg.drawImage(s, 0, 0, W, H, R + Math.cos(a) * r, R + Math.sin(a) * r, W, H); }
+  /* the cut edge and the piece are put together off the page, so the page takes one draw per animal (with its shadow):
+     four copies of the piece, offset diagonally, are turned to cream card where they lie (that keeps their outline,
+     the same as copying a cream silhouette four times), then the piece goes on top */
+  const t = P.t, tg = t.getContext('2d'); tg.setTransform(1, 0, 0, 1, 0, 0); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, TW + 2, TH + 2);
+  for (let i = 0; i < 4; i++) { const a = (i + 0.5) * TAU / 4; tg.drawImage(c, 0, 0, W, H, R + Math.cos(a) * r, R + Math.sin(a) * r, W, H); }
+  tg.globalCompositeOperation = 'source-in'; tg.fillStyle = 'rgb(255,250,238)'; tg.fillRect(0, 0, TW, TH); tg.globalCompositeOperation = 'source-over';
   tg.drawImage(c, 0, 0, W, H, R, R, W, H);
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.shadowColor = 'rgba(84,52,76,0.26)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 2 * zk; ctx.shadowOffsetY = 4 * zk; // the shadow
@@ -2031,7 +2048,7 @@ function drawCrown(ctx) {
   const bx0 = Math.max(0, Math.floor(X(CROWN_BOX[0]))), by0 = Math.max(0, Math.floor(Y(CROWN_BOX[1]))), bx1 = Math.min(cv.width, Math.ceil(X(CROWN_BOX[2]))), by1 = Math.min(cv.height, Math.ceil(Y(CROWN_BOX[3])));
   if (bx1 <= bx0 || by1 <= by0) return;
   const bw = bx1 - bx0, bh = by1 - by0;
-  if (!crownC || crownC.width < bw || crownC.height < bh) { crownC = makeCanvas(Math.max(bw, crownC ? crownC.width : 0), Math.max(bh, crownC ? crownC.height : 0)); crownG = crownC.getContext('2d'); crownKey = ''; }
+  if (!crownC || crownC.width < bw || crownC.height < bh) { const up = (n, m) => Math.min(m, Math.ceil(n * 1.25 / 64) * 64), w = up(Math.max(bw, crownC ? crownC.width : 0), cv.width), h = up(Math.max(bh, crownC ? crownC.height : 0), cv.height); if (crownC) crownC.width = crownC.height = 0; crownC = makeCanvas(w, h); crownG = crownC.getContext('2d'); crownKey = ''; } /* (it grows with room to spare, never past the screen: zooming in grew it a little every frame, a new screen-sized sheet each time) */
   const key = v.cx.toFixed(2) + ',' + v.cy.toFixed(2) + ',' + v.z.toFixed(4) + ',' + D + ',' + bx0 + ',' + by0 + ',' + bw + ',' + bh;
   const every = typeof Q !== 'undefined' && Q.ft > 15 ? 3 : 2;
   if (key !== crownKey || crownPend || ++crownN >= every) {
@@ -4447,11 +4464,11 @@ function physics(dt) {
     const sup = objSupport(o, py);
     if (o.y + o.r >= sup.y) {
       const mat = sup.s === GROUND ? groundMat(o.x) : sup.s.mat;
-      const vin = o.vy;
+      const vin = o.vy, vHit = vin - (light ? 0 : G * dt); /* (less the pull of this one step: a thing lying still gains G·dt each step and is put back; at a slow frame, 45 ms or more, that alone passed for a fall, and every object lying anywhere knocked at once) */
       o.y = sup.y - o.r; o.noBranch = false;
-      if (vin > 30) {
+      if (vHit > 30) {
         if (o.def.nut && o.type === 'walnut') { const th = mat === 'stone' ? 420 : mat === 'wood' || mat === 'metal' ? 640 : 900; if (vin > th && chance(0.55 + (vin - th) / 500)) { o.crackedOn = mat; crackNut(o); continue; } }
-        impactSound(o, vin, mat);
+        impactSound(o, vHit, mat);
       }
       o.vy = vin > 60 ? -vin * o.def.bounce : 0;
       const sl = sup.s.slope ? sup.s.slope(o.x) : 0;
@@ -11212,6 +11229,7 @@ function thUpdate(dt) {
     if (B.out && B.outAge === undefined) B.outAge = B.age; if (B.out && B.age - B.outAge > 0.4) T.list.splice(i, 1); else if (!B.out && B.age > B.life) B.out = true; }
   T.checkT -= dt; if (T.checkT > 0) return; const DT = 0.4; T.checkT = DT;
   const A = thAnimals(), G = Indicator.geo(), now = T.t, cand = [];
+  if (T.rec.size > 30) for (const [k, r] of T.rec) if (now - (r.seen || 0) > 120) T.rec.delete(k); /* (visitors long gone: forget them) */
   for (const a of A) {
     let r = T.rec.get(a.key); if (!r) T.rec.set(a.key, r = { cool: rnd(6, 25), task: a.task, fear: a.fear, far: false, pend: null, n: 0 });
     r.cool -= DT; r.seen = now;
@@ -11496,7 +11514,7 @@ const KNOW = { m: {},
   // a watcher sees another do well or badly at a place: it learns too, a little less surely
   watch(watcher, actor, what, x, y, v) { if (watcher === actor) return; this.note(watcher, what, x, y, v * 0.6, 'seen'); },
 };
-function worldMindUpdate(dt) { SIG.update(); REL.decay(dt); }
+function worldMindUpdate(dt) { SIG.acc = (SIG.acc || 0) + dt; if (SIG.acc < 0.25) return; SIG.update(); REL.decay(SIG.acc); SIG.acc = 0; } /* (four times a second is plenty: the fading is the same, and the lists are not remade every frame) */
 // one-line stories of notable emergent events, when the URL has ?chronicle (var on purpose: several files may add this line)
 var chronicle = typeof chronicle === 'function' ? chronicle : t => { if (SEARCH.has('chronicle')) console.log('t=' + Math.round(W.t) + 's ' + t); };
 
@@ -12610,6 +12628,7 @@ function resize() {
   if (Cam.inited && oldMin > 0 && !Cam.auto) View.z = Cam.zT = View.z * newMin / oldMin; // rotating keeps the same amount of world on screen
   const sized = View.sw !== window.innerWidth || View.sh !== window.innerHeight; /* (a change of resolution alone, from the quality governor, is not a new view) */
   View.sw = window.innerWidth; View.sh = window.innerHeight; View.dpr = dpr;
+  Q.grace = performance.now() + 6000; /* (the first seconds at a new size cut every tile afresh: not a sign of a slow device) */
   canvas.width = Math.round(View.sw * dpr); canvas.height = Math.round(View.sh * dpr);
   const zmin = Math.max(View.sh / 1150, View.sw / 3700);
   Cam.zmin = View.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
@@ -13067,17 +13086,17 @@ function render() {
   for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(SP, o); }
   if (STORY.on && !SK.fol) drawFoliageSprites(ctx, 'back'); // sprays an animal is in sit behind it (paper isn't see-through)
   // squirrel
-  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) { let x0 = SQ.x - 78, x1 = SQ.x + 78, y0 = SQ.y - 90, y1 = SQ.y + 55; for (const t of SQ.tail || []) { x0 = Math.min(x0, t.x - 28); x1 = Math.max(x1, t.x + 28); y0 = Math.min(y0, t.y - 28); y1 = Math.max(y1, t.y + 28); } drawPuppet(ctx, x0, y0, x1, y1, g => drawSquirrel(g, SQ)); } /* its frame takes in the whole body and tail, however it is posed */ else drawSquirrel(ctx, SQ); }
+  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) { const lk = SQ.loc.k, den = lk === 'd', fw = lk === 't' ? 78 : 62, bk = SQ.F < 0 ? fw : 78, fr = SQ.F < 0 ? 78 : fw; /* (framed round every pose: on the ground or a limb, 55 ahead, 90 behind, 82 above, 26 below; peeping from the den, its head alone) */ let x0 = SQ.x - (den ? 26 : bk), x1 = SQ.x + (den ? 26 : fr), y0 = SQ.y - (den ? 30 : 90), y1 = SQ.y + (den ? 26 : lk === 's' ? 36 : 55); if (!den) for (const t of SQ.tail || []) { x0 = Math.min(x0, t.x - 28); x1 = Math.max(x1, t.x + 28); y0 = Math.min(y0, t.y - 28); y1 = Math.max(y1, t.y + 28); } drawPuppet(ctx, x0, y0, x1, y1, g => drawSquirrel(g, SQ)); } /* its frame takes in the whole body and tail, however it is posed */ else drawSquirrel(ctx, SQ); }
   M('squirrel');
   // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
-  drawNestBack(S);
-  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 52, v.y - 52, v.x + 52, v.y + 22, g => drawVisitor(g, v, false)); } else drawVisitors(ctx);
-  drawOwlAll(ctx); /* the owl, by night (15i_owl.js) */
+  drawNestBack(S); M('nest');
+  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - (v.F < 0 ? 30 : 42), v.y - 36, v.x + (v.F < 0 ? 42 : 30), v.y + 32, g => drawVisitor(g, v, false)); /* (framed round every pose: 34 behind, 19 ahead, 27 above, 26 below) */ } else drawVisitors(ctx);
+  M('visitors'); drawOwlAll(ctx); /* the owl, by night (15i_owl.js) */ M('owl');
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
     const down = sitsIn(b) ? NEST_SINK : 0; // settled down into the cup
-    const wf = b.pose && b.pose.wings ? Math.min(b.pose.wings[0].fold, b.pose.wings[1].fold) : 0, ex = wf > 0.85 ? [88, 72, 60] : [100, 90, 72]; // wings folded: a tighter frame to redraw
-    if (STORY.on) drawPuppet(ctx, b.cx - ex[0] * sz, b.cy - ex[1] * sz + down, b.cx + ex[0] * sz, b.cy + ex[2] * sz + down, g => { if (down) { const rim = NEST.y - NEST_H(nestFrac()) + 4; g.beginPath(); g.rect(b.cx - 300, b.cy - 400, 600, rim - (b.cy - 400)); g.clip(); } g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); }); // in the nest: nothing below the rim shows (it is down in the cup)
+    const wf = b.pose && b.pose.wings ? Math.min(b.pose.wings[0].fold, b.pose.wings[1].fold) : 0, ex = wf > 0.85 ? 66 : 88, bk = (b.F < 0 ? 74 : 88) * sz, fw = (b.F < 0 ? 88 : 74) * sz; /* the frame redrawn each frame, measured round every pose (tail 83 behind, bill 69 ahead, wings up 82, feet 63): behind and ahead of it, and above (less with the wings folded) */
+    if (STORY.on) drawPuppet(ctx, b.cx - bk, b.cy - ex * sz + down, b.cx + fw, b.cy + 72 * sz + down, g => { if (down) { const rim = NEST.y - NEST_H(nestFrac()) + 4; g.beginPath(); g.rect(b.cx - 300, b.cy - 400, 600, rim - (b.cy - 400)); g.clip(); } g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); }); // in the nest: nothing below the rim shows (it is down in the cup)
     else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(ctx, b.pose)); if (down) ctx.restore(); }
     if (b.held) drawObj(SP, b.held);
     if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
@@ -13191,7 +13210,9 @@ function frame(ts) {
   try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
   const w1 = performance.now();
   try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
-  Q.work = lerp(Q.work || 0, performance.now() - w0, 0.05);
+  /* the governor judges the device by its ordinary frames: not one that cut a tile or a crown sprite (one-off work that
+     is soon done), nor the first seconds after starting or resizing, when every tile is cut at once */
+  if (tileBudget >= 1 && !(CROWN.renders > 0) && performance.now() > (Q.grace || 0)) Q.work = lerp(Q.work || 0, performance.now() - w0, 0.05);
   if (PERF.on) perfHud(dt, w1 - w0, performance.now() - w1);
   if (DEBUG) try { debugPanel(); } catch (err) { }
 }
@@ -13397,10 +13418,10 @@ function boot() {
     setTimeout(() => { if (Snd.ctx === c && !document.hidden && (c.state !== 'running' || c.currentTime - t0 < 0.1)) { Snd.stale = true; sndEl.classList.add('on'); } }, 450); };
   const back = () => { if (!Snd.ctx || !started) return; Snd.ctx.resume().catch(() => { });
     if (IOS && performance.now() - hiddenAt > 400) { Snd.stale = true; sndEl.classList.add('on'); } else setTimeout(checkAlive, 400); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else back(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else { Q.grace = performance.now() + 3000; back(); } });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { SEASON, SIG, REL, KNOW, FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { SEASON, Parts, PUP, Q, BGC, SIG, REL, KNOW, FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
 

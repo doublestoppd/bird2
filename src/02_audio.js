@@ -50,11 +50,15 @@ const Snd = {
   decodeMusic(i, cb) { /* each track decoded once (a rebuilt context reuses the buffer); cb gets it when ready */
     if (this.musicBufs[i]) { cb(this.musicBufs[i]); return; }
     (this.musicDecs[i] = this.musicDecs[i] || []).push(cb); if (this.musicDecs[i].length > 1) return; /* a decode is already under way */
-    const data = this.musicData()[i], ctx = this.ctx; let ab; try { const bin = atob(data), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); ab = u.buffer; } catch (e) { this.musicDecs[i] = null; return; }
+    const data = this.musicData()[i], ctx = this.ctx;
     let settled = false;
     const ok = buf => { if (settled) return; settled = true; this.musicBufs[i] = buf; const L = this.musicDecs[i] || []; this.musicDecs[i] = null; for (const f of L) f(buf); };
     const fail = () => { if (settled) return; settled = true; this.musicDecs[i] = null; if (this.musicSrc === 'loading') { this.musicSrc = null; if (this.ctx !== ctx) this.startMusic(); } }; // (a context closed mid-decode: try again on the new one)
-    const p = ctx.decodeAudioData(ab, ok, fail); if (p && p.then) p.then(ok, fail);
+    const decode = ab => { try { const p = ctx.decodeAudioData(ab, ok, fail); if (p && p.then) p.then(ok, fail); } catch (e) { fail(); } };
+    const slow = () => { let ab; try { const bin = atob(data), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); ab = u.buffer; } catch (e) { this.musicDecs[i] = null; return; } decode(ab); };
+    /* the text is turned back into bytes by the browser, off the page's own thread (a loop over a million characters
+       here held up a frame by tens of milliseconds on a phone); the old way if that is not allowed */
+    if (window.fetch) fetch('data:audio/mpeg;base64,' + data).then(r => r.arrayBuffer()).then(decode, slow); else slow();
   },
   startMusic() {
     if (this.musicSrc || !this.musicData().length || /[?&]nomusic\b/.test(location.search)) return;
@@ -82,6 +86,7 @@ const Snd = {
       g0.gain.cancelScheduledValues(T); g0.gain.setValueAtTime(V, t0); g0.gain.linearRampToValueAtTime(0, tEnd); try { cur.stop(tEnd + 0.05); } catch (e) { }
       const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf; src.loop = true; g.gain.value = 0; src.connect(g); g.connect(this.master);
       g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(V, tEnd); src.start(t0, 0);
+      const old = this.musicIdx; setTimeout(() => { if (this.musicIdx === j && old !== j) this.musicBufs[old] = null; }, (tEnd - T + 1) * 1000); /* the track that has ended is let go (each holds tens of megabytes of decoded sound): it is decoded afresh, well ahead, when its turn comes round */
       this.musicSrc = src; this.musicG = g; this.musicIdx = j; this.musicT0 = t0; this.queueNextMusic();
     });
   },

@@ -159,30 +159,42 @@ function storyCut(c, k, drawM, wx, wy, cut = CUT) {
   g.restore(); s.width = s.height = 0;
 }
 // ---- 3. puppets: an animal drawn off the page, then set on it with a cut edge and a shadow ----
-const PUP = { c: null, s: null }, PUP_O = { pastel: true };
+const PUP = { pool: new Map() }, PUP_O = { pastel: true };
+/* The work sheets a puppet is put together on, a pair for each size of frame (in steps of 64 or 128 pixels): a small
+   animal is never made up on a sheet cut for the biggest one. Drawing a sheet onto the page and then drawing on it again
+   makes the browser copy the whole sheet, so a visitor on a sheet sized for the hand paid for the hand's size; and with
+   a pair per size, a zoom no longer remade one big sheet every frame as the frames grew. Sizes unused for a few seconds
+   are let go. */
+function pupSheets(W, H) {
+  const q = n => n <= 256 ? Math.ceil(n / 64) * 64 : Math.ceil(n / 128) * 128, w = q(W), h = q(H), key = w * 8192 + h, F = View.frame; let P = PUP.pool.get(key);
+  if (!P) { P = { c: makeCanvas(w, h), t: makeCanvas(w + 24, h + 24), last: F }; PUP.pool.set(key, P);
+    const drop = k => { const e = PUP.pool.get(k); e.c.width = e.c.height = e.t.width = e.t.height = 0; PUP.pool.delete(k); };
+    for (const [k, e] of PUP.pool) if (F - e.last > 90) drop(k);
+    while (PUP.pool.size > 6) { let o = null, ol = F; for (const [k, e] of PUP.pool) if (e.last < ol) { ol = e.last; o = k; } if (o === null) break; drop(o); } }
+  P.last = F; return P;
+}
 // pieces of a puppet cut as separate sheets (a wing over the body, the head over the neck) cast a soft shadow on the
 // sheet beneath: paperSh(g, d) before such a fill, paperSh(g, 0) after
 function paperSh(g, d) { if (!STORY.on) return; if (d) shadowOn(g, d, 'rgba(70,46,80,0.3)'); else { g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetX = g.shadowOffsetY = 0; } }
 // Each frame an animal is drawn off the page at full resolution, then set on it: a pale cut edge (its silhouette, offset a
 // little each way, behind it) and a crisp shadow, offset down and to the right.
 function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
-  const v = View, k = v.z * v.dpr, W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
+  const v = View, k = v.z * v.dpr, X0 = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y0 = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, X = Math.floor(X0), Y = Math.floor(Y0);
+  bx0 -= (X0 - X) / k; by0 -= (Y0 - Y) / k; /* the frame starts on a whole screen pixel: the animal is drawn at its exact place inside it, and the finished piece goes on the page as a plain copy (never resampled, never softened) */
+  const W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
   if (W < 4 || H < 4 || W > 2400 || H > 2400) { fn(storyCtx(ctx, PUP_O)); return; }
-  if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { const w = Math.max(W, PUP.c ? PUP.c.width : 0), h = Math.max(H, PUP.c ? PUP.c.height : 0); if (PUP.c) { PUP.c.width = PUP.c.height = PUP.s.width = PUP.s.height = 0; } PUP.c = makeCanvas(w, h); PUP.s = makeCanvas(w, h); }
-  const c = PUP.c, g = c.getContext('2d'), s = PUP.s, sg = s.getContext('2d');
+  const zk = v.dpr * Math.min(2.5, v.z), r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk)), R = Math.ceil(r) + 1, TW = W + 2 * R, TH = H + 2 * R;
+  const P = pupSheets(W, H), c = P.c, g = c.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W + 2, H + 2);
   g.save(); g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O)); g.restore(); g.setTransform(1, 0, 0, 1, 0, 0); // (save/restore: a clip the animal sets must not outlive it)
-  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0, W, H, 0, 0, W, H);
-  sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
   // the cut edge: an even ring of the silhouette all round it (four diagonal copies while it is thin, eight once it is
   // thick enough for the gaps between four to show, past 4 px); it grows with the zoom up to 2.5, like the scenery's cut edges
-  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk));
-  // the cut edge (four diagonal copies of the silhouette) and the piece itself are put together off the page, so the
-  // page takes one draw per animal (with its shadow), not six
-  const R = Math.ceil(r) + 1, TW = W + 2 * R, TH = H + 2 * R;
-  if (!PUP.t || PUP.t.width < TW || PUP.t.height < TH) { if (PUP.t) PUP.t.width = PUP.t.height = 0; PUP.t = makeCanvas(Math.max(TW, PUP.c.width + 2 * R + 8), Math.max(TH, PUP.c.height + 2 * R + 8)); }
-  const t = PUP.t, tg = t.getContext('2d'); tg.setTransform(1, 0, 0, 1, 0, 0); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, TW + 2, TH + 2);
-  for (let i = 0; i < 4; i++) { const a = (i + 0.5) * TAU / 4; tg.drawImage(s, 0, 0, W, H, R + Math.cos(a) * r, R + Math.sin(a) * r, W, H); }
+  /* the cut edge and the piece are put together off the page, so the page takes one draw per animal (with its shadow):
+     four copies of the piece, offset diagonally, are turned to cream card where they lie (that keeps their outline,
+     the same as copying a cream silhouette four times), then the piece goes on top */
+  const t = P.t, tg = t.getContext('2d'); tg.setTransform(1, 0, 0, 1, 0, 0); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, TW + 2, TH + 2);
+  for (let i = 0; i < 4; i++) { const a = (i + 0.5) * TAU / 4; tg.drawImage(c, 0, 0, W, H, R + Math.cos(a) * r, R + Math.sin(a) * r, W, H); }
+  tg.globalCompositeOperation = 'source-in'; tg.fillStyle = 'rgb(255,250,238)'; tg.fillRect(0, 0, TW, TH); tg.globalCompositeOperation = 'source-over';
   tg.drawImage(c, 0, 0, W, H, R, R, W, H);
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.shadowColor = 'rgba(84,52,76,0.26)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 2 * zk; ctx.shadowOffsetY = 4 * zk; // the shadow
