@@ -71,7 +71,7 @@ function resize() {
   View.sw = window.innerWidth; View.sh = window.innerHeight; View.dpr = dpr;
   canvas.width = Math.round(View.sw * dpr); canvas.height = Math.round(View.sh * dpr);
   const zmin = Math.max(View.sh / 1150, View.sw / 3700);
-  Cam.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
+  Cam.zmin = View.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
   if (!Cam.inited) { Cam.inited = true; View.z = Cam.zT = clamp(View.sh / 680, zmin, Cam.zmax); }
   View.z = clamp(View.z, zmin, Cam.zmax); Cam.zT = clamp(Cam.zT, zmin, Cam.zmax);
   clampCam();
@@ -120,8 +120,8 @@ function updateCam(dt) {
 }
 function glideTo(x, y) { Cam.glide = { x0: View.cx, y0: View.cy, x, y: clamp(y, 160 + View.hh, 1340 - View.hh), t: 0, dur: clamp(Math.abs(x - View.cx) / 900, 0.6, 1.8) }; }
 // ---------- switches ----------
-// The opening screen is switched off for now (?intro brings it back); the hand is on (?nohand turns it off).
-const SHOW_INTRO = SEARCH.has('intro'), HAND_ON = !SEARCH.has('nohand');
+// The start page is always shown first (?nointro or ?auto skips it, for testing); the hand is on (?nohand turns it off).
+const SHOW_INTRO = !SEARCH.has('nointro') && !SEARCH.has('auto'), HAND_ON = !SEARCH.has('nohand');
 // ---------- input ----------
 const LONGPRESS = 420; // ms a finger rests before the hand comes
 const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
@@ -274,7 +274,7 @@ let farC = null, farG = null;
 function drawFar(ctx) {
   const v = View, k = 0.5, w = Math.ceil(v.sw * v.dpr * k), h = Math.ceil(v.sh * v.dpr * k);
   if (!farC || farC.width !== w || farC.height !== h) { farC = makeCanvas(w, h); farG = farC.getContext('2d'); }
-  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * v.z + v.sh / 2) * v.dpr * k); // highest mountain
+  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr * k); // highest mountain
   if (top >= h) return;
   const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); // clear it all: stale rows above 'top' would bleed into the copy as a faint line
   BG.hills.draw(g, k); BG.ridge.draw(g, k);
@@ -494,7 +494,8 @@ function boot() {
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
   const go = (e) => {
-    if (started) return; e && e.preventDefault(); started = true; Snd.init(); intro.classList.add('gone'); Input.lastT = W.t;
+    if (started) return; e && e.preventDefault(); started = true; unlock(); intro.classList.add('gone'); Input.lastT = W.t; checkSnd();
+    setTimeout(() => { intro.style.display = 'none'; }, 1000);
     if (!fresh) { mind.greeted = false; }
     if (SEARCH.has('auto')) { }
   };
@@ -508,11 +509,12 @@ function boot() {
   };
   const done = () => { sndEl.classList.remove('on'); if (Snd.ctx && !Snd.ctx.onstatechange) Snd.ctx.onstatechange = () => { if (Snd.ctx.state !== 'running' && !document.hidden) setTimeout(() => { if (Snd.ctx.state !== 'running' && !document.hidden) sndEl.classList.add('on'); }, 800); else if (Snd.ctx.state === 'running') sndEl.classList.remove('on'); }; };
   for (const ev of evs) window.addEventListener(ev, unlock, true);
-  setTimeout(() => { if (!Snd.ctx || Snd.ctx.state !== 'running') sndEl.classList.add('on'); }, 1500);
+  const checkSnd = () => setTimeout(() => { if (!Snd.ctx || Snd.ctx.state !== 'running') sndEl.classList.add('on'); }, 1500); // offer a tap for sound only if Start didn't manage it
   setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running') done(); }, 600); // however it started, hide the label once sound is on
-  intro.addEventListener('pointerdown', go);
-  if (!SHOW_INTRO) { intro.style.display = 'none'; go(); } // sound starts at the first touch (browsers require a gesture)
-  else if (SEARCH.has('auto')) go();
+  // Start must be a click (or Enter / Space): browsers, iOS above all, only let sound begin inside such a gesture
+  document.getElementById('start').addEventListener('click', go);
+  window.addEventListener('keydown', e => { if (!started && (e.key === 'Enter' || e.key === ' ')) go(e); });
+  if (!SHOW_INTRO) { intro.style.display = 'none'; go(); } // (testing: sound then starts at the first touch)
   canvas.addEventListener('pointerdown', onDown, { passive: false });
   canvas.addEventListener('pointermove', onMove, { passive: false });
   canvas.addEventListener('pointerup', onUp, { passive: false });
@@ -522,6 +524,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { CLOUDS, layerZoom, WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

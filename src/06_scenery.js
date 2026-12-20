@@ -474,7 +474,7 @@ const NEAR_TURF = [[4, 9, 0, 5, 'rgba(150,160,80,0.4)'], [11, 12, 0.5, 6, 'rgba(
 function fogBand(ctx, p, a) {
   if (STORY.on) return; // the storybook keeps depth with paper and shadow, not haze
   const v = View, s = W.sky || skyAt(W.dayT); const yoff = -W.cy0 * (1 - p);
-  const sy = (baseY(p) + yoff - v.cy * p) * v.z + v.sh / 2, h = Math.max(60, 260 * v.z * p + 40);
+  const zp = layerZoom(p), sy = (baseY(p) + yoff - v.cy * p) * zp + v.sh / 2, h = Math.max(60, 260 * zp * p + 40);
   const col = mixRgb(s.bot, s.top, 0.15); const k = a * (1 - W.night * 0.5);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   const g = ctx.createLinearGradient(0, sy - h, 0, sy + h * 0.5); g.addColorStop(0, rgbStr(col, 0)); g.addColorStop(0.75, rgbStr(col, k)); g.addColorStop(1, rgbStr(col, k * 0.5));

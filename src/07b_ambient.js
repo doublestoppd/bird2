@@ -68,7 +68,7 @@ const Ambient = {
     if (!this.flocks.length) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); const hy = horizonY();
     ctx.strokeStyle = `rgba(40,48,60,${0.55 * this.day()})`; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
     for (const f of this.flocks) for (const [ox, oy, ph] of f.off) {
-      const x = (f.x + ox) * v.sw - (v.cx - 1900) * v.z * 0.03, y = (f.y + oy) * hy, w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
+      const x = (f.x + ox) * v.sw - (v.cx - 1900) * layerZoom(0.03) * 0.03, y = (f.y + oy) * hy, w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
       ctx.beginPath(); ctx.moveTo(x - s, y - w); ctx.quadraticCurveTo(x - s * 0.4, y - 0.5, x, y); ctx.quadraticCurveTo(x + s * 0.4, y - 0.5, x + s, y - w); ctx.stroke();
     }
   },
