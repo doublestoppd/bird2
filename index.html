@@ -4206,7 +4206,7 @@ function drawHead(ctx, p, R, k, jk) {
   p.eyeW = eW;
 }
 function drawBeak(ctx, p, yaw, jk) {
-  const o = clamp(p.beak), L = (1 - yaw * 0.72) * (1 - (p.tuck || 0) * 0.75) * (1 - 0.3 * jk); // a fledgling's beak is short
+  const o = clamp(p.beak), L = (1 - yaw * 0.72) * (1 - (p.tuck || 0) * 0.15) * (1 - 0.3 * jk); /* (asleep, the bill only lies back along the shoulder: it keeps its size) */ // a fledgling's beak is short
   ctx.save(); ctx.translate(8.4, 0.5);
   if (o > 0.04) { // open: the mouth inside, one flat piece
     const ua = -o * 0.13, la = o * 0.55, d = 13 * L;
