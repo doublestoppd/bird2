@@ -109,6 +109,7 @@ function watchables() { const L = [];
   for (const f of FLOCK) if (f.role !== 'leaver' && isFinite(f.b.cx) && isFinite(f.b.cy)) L.push({ k: 'b', o: f.b });
   if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd' && isFinite(SQ.x)) L.push({ k: 'sq', o: SQ });
   for (const v of VISITORS) if (isFinite(v.x) && v.x > 40 && v.x < W.w - 40) L.push({ k: 'v', o: v });
+  if (OWL.here && isFinite(OWL.x) && OWL.x > 40 && OWL.x < W.w - 40) L.push({ k: 'owl', o: OWL }); /* the owl, by night */
   return L; }
 const watchAt = w => w.k === 'b' ? [w.o.cx, w.o.cy - 20] : w.k === 'sq' ? [w.o.x, w.o.y - 24] : [w.o.x, w.o.y - 14];
 function nearestWatchable(x, y) { let best = null, bd = 1e9; for (const w of watchables()) { const [wx, wy] = watchAt(w), d = dist(wx, wy, x, y); if (d < bd) { bd = d; best = w; } } return best; }
@@ -304,6 +305,7 @@ const Indicator = {
   targets() { const L = [];
     for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.uid || (f.b.uid = ++Indicator.uid)), kind: f.role === 'main' ? 'jay' : f.role === 'mate' ? 'mate' : 'juv', x: f.b.cx, y: f.b.cy }); }
     if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', kind: 'sq', x: SQ.x, y: SQ.y - 10 });
+    if (OWL.here) L.push({ key: 'owl', kind: 'owl', x: OWL.x, y: OWL.y - 22 }); /* the owl, by night */
     return L; },
   // the frame's window: inside the rose band, under the arch (the same curve drawBookFrame cuts), above the foot band; less the safe areas
   geo() { const v = View, { u, t, pb, ah } = bookMetrics(), i = t * 3, r = clamp(u * 0.09, 24, 60) + i * 0.4, cx = v.sw / 2, ys = i + ah;
@@ -368,6 +370,7 @@ function tabBox(kind) { if (TAB_BOX[kind]) return TAB_BOX[kind];
   return TAB_BOX[kind] = { cx: ((x0 + x1 + 1) / 2 - n / 2) / k, cy: ((y0 + y1 + 1) / 2 - n / 2) / k, w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k }; }
 function drawTabHead(c, kind) {
   const P = (col, f) => { c.fillStyle = col; c.beginPath(); f(); c.fill(); };
+  if (kind === 'owl') { drawOwlTab(c); return; } /* (in 15i_owl.js) */
   if (kind === 'sq') {
     for (const s of [-1, 1]) { P('#c9714a', () => { c.moveTo(s * 3, -6); c.lineTo(s * 9.5, -17); c.lineTo(s * 9.5, -4); }); P('#a85a3c', () => { c.moveTo(s * 7.8, -14); c.lineTo(s * 9.5, -18.5); c.lineTo(s * 10.6, -13); }); }
     P('#dc8a5a', () => c.arc(0, 0, 9.5, 0, TAU)); P('#f8e2cc', () => c.ellipse(0, 4.2, 6.2, 4.6, 0, 0, TAU));
@@ -532,6 +535,7 @@ function render() {
   // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
   drawNestBack(S);
   if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 52, v.y - 52, v.x + 52, v.y + 22, g => drawVisitor(g, v, false)); } else drawVisitors(ctx);
+  drawOwlAll(ctx); /* the owl, by night (15i_owl.js) */
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
     const down = sitsIn(b) ? NEST_SINK : 0; // settled down into the cup
@@ -562,7 +566,7 @@ function render() {
   else if (!SK.grade && !STORY.on) drawGrade(ctx);
   Rain.draw(ctx); /* over land and sky alike, in the room's light */
   M('grade');
-  worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
+  worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); owlEyeShine(ctx); /* (15i_owl.js) */ if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   if (STORY.on) drawBookFrame(ctx);
   Indicator.draw(ctx);
   // spare time this frame: cut a tile or two just beyond the screen, so panning rarely has to wait for one
@@ -580,6 +584,7 @@ function step(dt) {
     withBird(f.b, () => { f.m.update(dt); f.b.update(dt); });
   }
   famUpdate(dt); Visits.update(dt); eastUpdate(dt); Bees.update(dt); /* (15j) */
+  owlUpdate(dt); /* the owl, by night (15i_owl.js) */
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
   { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
     if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
@@ -834,6 +839,6 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
