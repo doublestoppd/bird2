@@ -707,7 +707,7 @@ function boot() {
   STORY.set(true); // the storybook is the look
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
-  try { buildCover(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => buildCover(true)); } catch (err) { console.error(err); }
+  try { buildCover(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => buildCover(true)); } catch (err) { console.error(err); } finally { const cv = document.getElementById('cover'); if (cv) cv.classList.add('ready'); } /* shown once cut (or as it is, if cutting failed) */
   window.addEventListener('resize', () => requestAnimationFrame(() => { try { buildCover(); } catch (err) { } placeSnd(); }));
   const go = (e) => {
     if (started) return; e && e.preventDefault(); started = true; unlock(); Input.lastT = W.t; checkSnd();
