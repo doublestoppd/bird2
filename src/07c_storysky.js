@@ -97,6 +97,7 @@ function makePaperCloud(puffs, night, tint) {
 // the layered arch of a pop-up page; the front sheet's top edge is scalloped. Along the bottom lie the open pages,
 // curving down into the gutter. The book is in the room's light, not the scene's, so it is drawn after the day's grading.
 const BOOK = { c: null, key: '' };
+const BOOK_EDGE = { top: '#fcf1e2', bot: '#fdf5e8' }; // the front card and the pages: the browser's bars take these colours
 function drawBookFrame(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr), key = w + 'x' + h;
   if (BOOK.key !== key) {
@@ -112,15 +113,14 @@ function drawBookFrame(ctx) {
       P.quadraticCurveTo(x1, y0, x1, y0 + r); P.lineTo(x1, y1); P.closePath();
       g.save(); g.shadowColor = 'rgba(90,50,70,0.32)'; g.shadowBlur = 8 * d; g.shadowOffsetY = 2 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
     };
-    sheet(t * 3, '#eeaeb2'); sheet(t * 2, '#f5c8ae'); sheet(t, '#fcf1e2', true);
+    sheet(t * 3, '#eeaeb2'); sheet(t * 2, '#f5c8ae'); sheet(t, BOOK_EDGE.top, true);
     // the open pages: two leaves curving down into the gutter, their edges showing as fine lines
     const cx = SW / 2, yTop = x => { const k = Math.abs(x - cx) / cx; return SH - pb * (0.55 + 0.45 * Math.sin(PI * Math.min(1, k) * 0.9 + 0.1)) + Math.max(0, 0.06 - k) * pb * 4; };
     const P = new Path2D(); P.moveTo(-10, SH + 10); for (let x = -10; x <= SW + 10; x += 6) P.lineTo(x, yTop(x)); P.lineTo(SW + 10, SH + 10); P.closePath();
-    g.save(); g.shadowColor = 'rgba(90,50,70,0.3)'; g.shadowBlur = 10 * d; g.shadowOffsetY = -1 * d; g.fillStyle = '#fdf5e8'; g.fill(P); g.restore();
+    g.save(); g.shadowColor = 'rgba(90,50,70,0.3)'; g.shadowBlur = 10 * d; g.shadowOffsetY = -1 * d; g.fillStyle = BOOK_EDGE.bot; g.fill(P); g.restore();
     g.strokeStyle = 'rgba(214,158,150,0.55)'; g.lineWidth = 0.8;
     for (const dy of [pb * 0.18, pb * 0.34, pb * 0.5]) { g.beginPath(); for (let x = 0; x <= SW; x += 6) { const y = yTop(x) + dy; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
     g.strokeStyle = 'rgba(190,130,130,0.5)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(cx, yTop(cx)); g.lineTo(cx, SH); g.stroke();
-    g.fillStyle = '#e48f92'; g.fillRect(0, SH - 3, SW, 3); // the cover, peeking out beneath the pages
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(BOOK.c, 0, 0);
 }
