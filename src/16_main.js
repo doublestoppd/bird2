@@ -403,6 +403,7 @@ function topEdgeColour() { // average of the rendered pixels in a thin band alon
 function updateEdges(dt) {
   Edges.t -= dt; if (Edges.t > 0) return; Edges.t = 0.35;
   if (!Edges.elT) { Edges.elT = document.getElementById('edgeT'); Edges.elB = document.getElementById('edgeB'); Edges.meta = document.querySelector('meta[name="theme-color"]'); }
+  if (STORY.on) { setEdges(BOOK_EDGE.top, BOOK_EDGE.bot); return; } // the storybook: the bars continue the book's cream card
   const v = View, same = BGC.key === Edges.lastKey && W.t - (Edges.lastS || -9) < 3; // only read pixels back when the view changed
   const tc = same ? null : topEdgeColour(); if (!same) { Edges.lastKey = BGC.key; Edges.lastS = W.t; }
   // grass: the meadow's colour at the world height of the bottom of the screen (never higher than the turf)
@@ -410,8 +411,11 @@ function updateEdges(dt) {
   const [ua, ca] = GROUND_STOPS[k], [ub, cb] = GROUND_STOPS[k + 1]; let grass = mixRgb(ca, cb, clamp((gu - ua) / (ub - ua)));
   grass = mixRgb(grass, [8, 10, 6], clamp((wy - 1150) / 350) * 0.35);
   const top = tc ? toHex(tc) : Edges.top, bot = toHex(gradeRgb(grass));
+  setEdges(top, bot);
+}
+function setEdges(top, bot) {
   if (top && top !== Edges.top) { Edges.top = top; Edges.elT.style.background = top; if (Edges.meta) Edges.meta.setAttribute('content', top); document.documentElement.style.background = top; document.body.style.background = top; }
-  if (bot !== Edges.bot) { Edges.bot = bot; Edges.elB.style.background = bot; }
+  if (bot && bot !== Edges.bot) { Edges.bot = bot; Edges.elB.style.background = bot; }
 }
 let stepErrs = 0;
 function frame(ts) {
