@@ -38,6 +38,7 @@ function saveMem() {
   if (bird.surf && bird.surf.kind !== 'hand') MEM.bird = { x: bird.x, s: bird.surf.id };
   if (sqMind) { MEM.sq = sqMind.mem; MEM.sq.drives = sqMind.d; MEM.sq.pos = SQ.loc.k === 's' ? { k: 's', s: SQ.loc.s.id, x: Math.round(SQ.x) } : SQ.loc.k === 't' ? { k: 't', y: Math.round(SQ.y) } : { k: 'd' }; }
   MEM.drives = mind.d; MEM.dayT = W.dayT; MEM.family = famSave();
+  MEM.journal = Journal.save(); /* the nature journal (15o) */
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(MEM)); } catch (e) { }
 }
 function defaultObjects() {
@@ -313,7 +314,7 @@ const Indicator = {
     const top = x => ys - ah * Math.cos(clamp((x - cx) / (cx - i), -1, 1) * PI / 2), slope = x => ah * PI / 2 / (cx - i) * Math.sin(clamp((x - cx) / (cx - i), -1, 1) * PI / 2);
     return { x0: Math.max(i, SAFE.l), x1: v.sw - Math.max(i, SAFE.r), top, slope, ys, r, yt: Math.max(ys + r, SAFE.t), yb: v.sh - Math.max(i, SAFE.b) }; },
   // screen rects the tabs keep clear of: the sound ribbon and the hint caption, while they show
-  clear() { const L = []; for (const id of ['snd', 'note']) { const el = document.getElementById(id); if (el && el.classList.contains('on')) { const r = el.getBoundingClientRect(); if (r.width) L.push(r); } } return L; },
+  clear() { const L = []; for (const id of ['snd', 'note', 'jbtn']) { const el = document.getElementById(id); if (el && el.classList.contains('on')) { const r = el.getBoundingClientRect(); if (r.width) L.push(r); } } return L; },
   update(dt) {
     const v = View, G = this.geo(), R = this.R, D = this.D, seen = new Set(), placed = [], rects = this.clear(), show = started && introGone;
     const yA = G.yt + R + 4, yB = Math.max(yA, G.yb - G.r - R - 4), xA = G.x0 + G.r + R, xB = G.x1 - G.r - R; /* (clear of the window's rounded corners) */
@@ -592,6 +593,7 @@ function step(dt) {
   worldMindUpdate(dt); /* signals, relationships, local knowledge (15m_world_mind.js) */
   owlUpdate(dt); /* the owl, by night (15i_owl.js) */
   Thoughts.update(dt); /* thought bubbles (src/15k_thoughts.js) */
+  Journal.update(dt); /* the nature journal (15o_journal.js) */
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
   { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
     if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
@@ -802,6 +804,7 @@ function boot() {
   if (fresh) { bird.place(1000, TREE.perches[1]); bird.cx = -120; bird.cy = 520; bird.mode = 'fly'; bird.surf = null; bird.F = 1; bird.action = new Fly(bird, 965, TREE.perches[1], { air: true, speed: 260 }); }
   else { const s = MEM.bird && (MEM.bird.s === 'ground' ? GROUND : SURFMAP[MEM.bird.s]); if (s && Number.isFinite(MEM.bird.x) && standable(MEM.bird.x, s)) bird.place(MEM.bird.x, s); else bird.place(900, TREE.perches[1]); }
   famLoad(MEM.family, fresh);
+  Journal.load(MEM); /* the nature journal (15o) */
   for (const f of FLOCK) withBird(f.b, () => f.b.update(1 / 60)); Hand.update(1 / 60);
   View.cx = (fresh ? 965 : bird.x) + 60; View.cy = Math.min(900, (fresh ? 720 : bird.y) + 140);
   resize();
