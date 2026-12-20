@@ -2390,7 +2390,7 @@ function sbWall(g) {
 // ===== 07_dynamic.js =====
 // ---------- dynamic scenery: sky, water, grass, foliage, particles, grading ----------
 // clouds: four authored cumulus shapes, each a list of puffs [x, y, r] over a flat base at y 150
-const CLOUD_SHAPES = [ /* each a dome: one big puff, shoulders either side, small ends, all cut off flat along the base */
+const CLOUD_SHAPES = [ /* each a dome: one big puff, shoulders either side, small ends, and a row of soft bumps underneath */
   [[330, 96, 60], [250, 114, 44], [408, 112, 46], [186, 134, 28], [468, 134, 27], [296, 132, 40], [372, 130, 40], [300, 66, 32]],
   [[300, 88, 50], [334, 54, 34], [250, 118, 36], [362, 112, 40], [204, 138, 22], [412, 138, 23], [300, 130, 36]],
   [[296, 106, 44], [226, 122, 32], [366, 118, 37], [170, 138, 21], [428, 138, 22], [266, 134, 28], [336, 134, 28]],
@@ -3116,10 +3116,10 @@ function sbSky(ctx, hy) {
   }
   ctx.restore();
 }
-// the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, flat along the bottom
+// the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, round all the way round
 function makePaperCloud(puffs, night, tint, q = 1) { // q: the scale it is cut at (it is cached at the size it is shown)
   const w = 640, h = 220, base = 150, c = makeCanvas(Math.ceil(w * q), Math.ceil(h * q)), g = c.getContext('2d');
-  const sheet = (x, col, dx, dy, k, cut) => { x.save(); x.beginPath(); x.rect(-50, -50, w + 100, base + 50 + cut); x.clip(); x.fillStyle = col; x.beginPath();
+  const sheet = (x, col, dx, dy, k) => { x.save(); x.fillStyle = col; x.beginPath(); /* whole puffs: round all the way round, never sliced flat */
     for (const [px, py, r] of puffs) { x.moveTo(px + dx + r * k, py + dy); x.arc(px + dx, py + dy, r * k, 0, TAU); } x.fill(); x.restore(); };
   const draw = (x, m, sh) => { x.setTransform(q, 0, 0, q, m * q, m * q);
     sheet(x, tint ? (night ? tint.nback : tint.back) : night ? '#8783b6' : '#f5d9e2', -6, -8, 0.92, 0); /* a blush halo, up toward the light */
@@ -3149,8 +3149,8 @@ function drawBookFrame(ctx) {
       P.rect(-20, -20, SW + 40, SH + 40);
       P.moveTo(x0, y1); P.lineTo(x0, ys + r); P.quadraticCurveTo(x0, ys, x0 + r, top(x0 + r));
       const a0 = x0 + r, a1 = x1 - r;
-      if (scallop) { const sr = clamp(u * 0.022, 6, 11), n = Math.max(4, Math.round((a1 - a0) / (sr * 2.1))), bw = (a1 - a0) / n;
-        for (let i = 0; i < n; i++) { const xa = a0 + i * bw, xb = xa + bw, xm = (xa + xb) / 2; P.quadraticCurveTo(xm, top(xm) + sr * 1.5, xb, top(xb)); } }
+      if (scallop) { const n = Math.max(4, Math.round((a1 - a0) / 19)), bw = (a1 - a0) / n; /* round lobes, the same size on every screen */
+        for (let i = 0; i < n; i++) { const xa = a0 + i * bw, xb = xa + bw, xm = (xa + xb) / 2, ya = top(xa), yb = top(xb); P.lineTo(xa, ya); P.ellipse(xm, (ya + yb) / 2, bw / 2, bw * 0.38, Math.atan2(yb - ya, bw), PI, 0, true); } }
       else for (let x = a0; x <= a1; x += 8) P.lineTo(x, top(x));
       P.lineTo(a1, top(a1)); P.quadraticCurveTo(x1, ys, x1, ys + r); P.lineTo(x1, y1); P.closePath();
       g.save(); g.shadowColor = SHC; g.shadowBlur = 0; g.shadowOffsetX = 2 * d; g.shadowOffsetY = 4 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();

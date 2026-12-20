@@ -1,6 +1,6 @@
 // ---------- dynamic scenery: sky, water, grass, foliage, particles, grading ----------
 // clouds: four authored cumulus shapes, each a list of puffs [x, y, r] over a flat base at y 150
-const CLOUD_SHAPES = [ /* each a dome: one big puff, shoulders either side, small ends, all cut off flat along the base */
+const CLOUD_SHAPES = [ /* each a dome: one big puff, shoulders either side, small ends, and a row of soft bumps underneath */
   [[330, 96, 60], [250, 114, 44], [408, 112, 46], [186, 134, 28], [468, 134, 27], [296, 132, 40], [372, 130, 40], [300, 66, 32]],
   [[300, 88, 50], [334, 54, 34], [250, 118, 36], [362, 112, 40], [204, 138, 22], [412, 138, 23], [300, 130, 36]],
   [[296, 106, 44], [226, 122, 32], [366, 118, 37], [170, 138, 21], [428, 138, 22], [266, 134, 28], [336, 134, 28]],
