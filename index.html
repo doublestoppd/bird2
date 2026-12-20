@@ -1233,7 +1233,7 @@ function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
   // the cut edge: an even ring of the silhouette all round it (four diagonal copies while it is thin, eight once it is
   // thick enough for the gaps between four to show, past 4 px); it grows with the zoom up to 2.5, like the scenery's cut edges
-  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * zk), n = r > 4 ? 8 : 4;
+  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk)), n = 4; /* (four copies, the edge capped at a few pixels: eight full-size copies of every animal each frame cost too much on a phone) */
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   for (let i = 0; i < n; i++) { const a = (i + 0.5) * TAU / n; ctx.drawImage(s, 0, 0, W, H, X + Math.cos(a) * r, Y + Math.sin(a) * r, W, H); }
   ctx.shadowColor = 'rgba(84,52,76,0.26)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 2 * zk; ctx.shadowOffsetY = 4 * zk; // the shadow
@@ -5888,8 +5888,9 @@ const HPOSE = {
   pinch: { index: [0.55, 0.6, 0.45], middle: [1.1, 1.1, 0.8], ring: [1.35, 1.3, 0.9], pinky: [1.45, 1.3, 0.9], thumb: [-0.3, 0.2, 1, 0], spread: [0.7] },
   pet: { index: [0.08, 0.12, 0.1], middle: [0.1, 0.14, 0.1], ring: [0.55, 0.55, 0.4], pinky: [0.75, 0.65, 0.45], thumb: [-0.5, 0.25, 0, 0], spread: [0.8] },
   open: { index: [0.04, 0.06, 0.04], middle: [0.05, 0.07, 0.05], ring: [0.08, 0.1, 0.06], pinky: [0.12, 0.12, 0.08], thumb: [-0.75, 0.15, 0, 0], spread: [1.6] },
-  snapA: { index: [0.35, 0.4, 0.3], middle: [0.85, 0.85, 0.55], ring: [1.35, 1.3, 0.9], pinky: [1.45, 1.3, 0.9], thumb: [-0.25, 0.2, 0, 1], spread: [0.7] }, // thumb and middle finger pressed together...
-  snapB: { index: [0.35, 0.4, 0.3], middle: [1.55, 1.5, 0.9], ring: [1.35, 1.3, 0.9], pinky: [1.45, 1.3, 0.9], thumb: [-0.02, 0, 0, 0], spread: [0.7] }, // ...and snap: the middle finger slaps down, the thumb flicks up
+  // a beckoning 'come here': the other fingers tucked in, the index finger straight, then curling in, twice
+  beckonOut: { index: [0.06, 0.1, 0.06], middle: [1.5, 1.45, 0.9], ring: [1.52, 1.45, 0.9], pinky: [1.55, 1.45, 0.9], thumb: [-0.1, 0.42, 0, 0], spread: [0.55] },
+  beckonIn: { index: [1.05, 1.25, 0.95], middle: [1.5, 1.45, 0.9], ring: [1.52, 1.45, 0.9], pinky: [1.55, 1.45, 0.9], thumb: [-0.1, 0.42, 0, 0], spread: [0.55] },
 };
 const HSC = 1.12;
 const HWRIST = [7, 0]; // where the sleeve meets the hand (it bends there)
@@ -5972,14 +5973,14 @@ const Hand = {
     // pose
     let pose = 'relax';
     if (this.holding) pose = 'pinch';
-    else if (this.snapT >= 0) { this.snapT += dt; pose = this.snapT < 0.16 ? 'snapA' : 'snapB'; if (this.snapT >= 0.16 && this.snapT - dt < 0.16) { Snd.snap(this.x, this.y, 1); World_onSound && World_onSound('snap', this.x, this.y, 0.6, null); } if (this.snapT > 0.55) this.snapT = -1; }
+    else if (this.snapT >= 0) { this.snapT += dt; const st = this.snapT; pose = (st > 0.14 && st < 0.32) || (st > 0.46 && st < 0.64) ? 'beckonIn' : 'beckonOut'; if (st >= 0.2 && st - dt < 0.2) { Snd.snap(this.x, this.y, 0.7); World_onSound && World_onSound('snap', this.x, this.y, 0.6, null); } if (st > 0.9) this.snapT = -1; } /* the call: a finger beckoning, twice */
     else if (this.petting > 0) pose = 'pet';
     else if (this.reach && this.present) pose = 'open'; // reaching in: the fingers open, ready
     else if ((this.stillT > 0.5 || birdOn) && this.present) pose = 'perch';
     this.pose = pose;
-    const P = HPOSE[pose], kk = pose.startsWith('snap') ? 30 : 7;
+    const P = HPOSE[pose], kk = pose.startsWith('beckon') ? 22 : 7;
     for (const f in P) for (let i = 0; i < P[f].length; i++) this.cur[f][i] = damp(this.cur[f][i], P[f][i], kk, dt);
-    this.perchK = damp(this.perchK || 0, pose === 'perch' ? 1 : 0, 5, dt);
+    if (!pose.startsWith('beckon')) this.perchK = damp(this.perchK || 0, pose === 'perch' ? 1 : 0, 5, dt); /* (beckoning keeps the hand as it was held: it only curls a finger) */
     // orientation: the arm comes from below the screen, from the side nearer the middle, so the hand (which reaches
     // away from it) keeps its body in view even at the edge of a narrow phone screen. It turns round only once the
     // fingertip is well past the middle (never while a bird is standing on it).
@@ -6022,7 +6023,8 @@ const Hand = {
     }
     const it = L.index[3], tt = L.thumb[2];
     const pk = this.holding || this.pose === 'pinch' ? 1 : 0;
-    const cl = pk ? [(it[0] + tt[0]) / 2, (it[1] + tt[1]) / 2] : it;
+    const bk = this.pose && this.pose.startsWith('beckon'), FI = FING.index, ai = FI.a * spr, LI = FI.L[0] + FI.L[1] + FI.L[2];
+    const cl = pk ? [(it[0] + tt[0]) / 2, (it[1] + tt[1]) / 2] : bk ? [FI.b[0] + Math.cos(ai) * LI, FI.b[1] + Math.sin(ai) * LI] : it; /* (beckoning, the hand stays put while the finger curls: it is held by where the straight fingertip would be) */
     this.local = L;
     const ca = Math.cos(this.th), sa = Math.sin(this.th), sy = this.sy;
     const K = HSC; const toW = (p) => [(p[0] * ca - p[1] * sy * sa) * K, (p[0] * sa + p[1] * sy * ca) * K];
@@ -8152,7 +8154,7 @@ function visitorSpots(kind) {
   const on = (s, x) => { if (s && x >= s.x0 + 2 && x <= s.x1 - 2 && s.top(x) !== null && standable(x, s)) L.push({ surf: s, x }); };
   if (kind === 'high') { on(S.post, 3205); for (const x of [3310, 3420, 3530]) on(S.wall, x); on(S.stump, 990); on(S.fall, 2430); on(S.log, 2800); on(S.log, 3120);
     for (const s of TREE.perches) { on(s, s.x0 + 14); on(s, s.x1 - 14); } on(S.bush, 1254); }
-  if (kind === 'low') { for (const f of FLOWERS) if (!isWater(f.x)) L.push({ flower: f }); on(S.bush, 1215); on(S.bush, 1290); for (let i = 0; i < 4; i++) { const x = meadowX(); on(GROUND, x); } }
+  if (kind === 'low') { for (const f of FLOWERS) if (!isWater(f.x) && !(f.x > 1120 && f.x < 1390)) L.push({ flower: f }); /* (not the flowers hidden behind the berry bush: a bird on one would seem to stand on nothing) */ on(S.bush, 1215); on(S.bush, 1290); for (let i = 0; i < 4; i++) { const x = meadowX(); on(GROUND, x); } }
   if (kind === 'brush') { on(S.bush, 1205); on(S.bush, 1254); on(S.bush, 1300); on(S.log, 2850); on(S.log, 3050); on(S.stump, 980); for (const x of [1120, 1180, 1340, 1400, 2700, 2750]) on(GROUND, x); }
   return L;
 }
@@ -8317,7 +8319,7 @@ class Visitor {
   *runSeeds() { // cling to flower heads and pick the seeds
     for (let i = 0; i < rndi(2, 4); i++) {
       const lead = this.flockLead(), c = lead ? lead.x : this.x; // feed alongside the rest of the flock
-      const fl = FLOWERS.filter(f => !isWater(f.x) && Math.abs(f.x - c) < (lead ? 260 : 450) && Math.abs(f.x - this.x) < 600 && !this.wary(f.x, groundAt(f.x) - f.h) && !this.crowded(...flowerHead(f), 24) && !VISITORS.some(v => v !== this && (v.perch && v.perch.flower === f || v.mode === 'fly' && v.goal && v.goal.flower === f)) && vSafe(...flowerHead(f))); if (!fl.length) return;
+      const fl = FLOWERS.filter(f => !isWater(f.x) && !(f.x > 1120 && f.x < 1390) && Math.abs(f.x - c) < (lead ? 260 : 450) && Math.abs(f.x - this.x) < 600 && !this.wary(f.x, groundAt(f.x) - f.h) && !this.crowded(...flowerHead(f), 24) && !VISITORS.some(v => v !== this && (v.perch && v.perch.flower === f || v.mode === 'fly' && v.goal && v.goal.flower === f)) && vSafe(...flowerHead(f))); if (!fl.length) return;
       const f = pick(fl); if (!(yield* this.flyTo({ flower: f }))) return;
       for (let k = 0, n = rndi(7, 15); k < n; k++) { this.peck = 1; if (chance(0.3)) Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#e8e0b0' }); yield* this.wait(rnd(0.3, 0.7)); if (chance(0.15)) yield* this.look(0.6); }
       if (chance(0.25 * vSongRate())) yield* this.sing();
@@ -8509,7 +8511,7 @@ function drawVisitor(ctx, v, mirror) {
   const post = fly ? -0.05 + clamp(-(v.vy || 0) / 600, -0.3, 0.3) : S.post + v.peck * 0.5;
   const hip = fly ? [0, -6] : [0, kind === 'emberwren' ? -6.5 : -5];
   // legs
-  if (!fly) { ctx.strokeStyle = C.leg; ctx.lineWidth = 1.15; ctx.lineCap = 'round'; for (const dx of [-1.2, 1.2]) { ctx.beginPath(); ctx.moveTo(hip[0] + dx * 0.6, hip[1] + 1); ctx.lineTo(dx, 0); ctx.lineTo(dx + 2, 0.2); ctx.stroke(); } }
+  if (!fly) { ctx.strokeStyle = C.leg; ctx.lineWidth = 1.9; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; for (const dx of [-1.4, 1.4]) { ctx.beginPath(); ctx.moveTo(hip[0] + dx * 0.6, hip[1] + 2); ctx.lineTo(dx, -0.2); ctx.lineTo(dx + 2.6 * (v.F || 1), 0); ctx.stroke(); } } /* (legs thick enough to read: a bird on its feet, not floating) */
   else { ctx.strokeStyle = C.leg; ctx.lineWidth = 1.1; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-1, hip[1] + 3); ctx.lineTo(-4, hip[1] + 4); ctx.stroke(); }
   ctx.translate(hip[0], hip[1]); ctx.rotate(post);
   // tail

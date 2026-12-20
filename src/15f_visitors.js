@@ -32,7 +32,7 @@ function visitorSpots(kind) {
   const on = (s, x) => { if (s && x >= s.x0 + 2 && x <= s.x1 - 2 && s.top(x) !== null && standable(x, s)) L.push({ surf: s, x }); };
   if (kind === 'high') { on(S.post, 3205); for (const x of [3310, 3420, 3530]) on(S.wall, x); on(S.stump, 990); on(S.fall, 2430); on(S.log, 2800); on(S.log, 3120);
     for (const s of TREE.perches) { on(s, s.x0 + 14); on(s, s.x1 - 14); } on(S.bush, 1254); }
-  if (kind === 'low') { for (const f of FLOWERS) if (!isWater(f.x)) L.push({ flower: f }); on(S.bush, 1215); on(S.bush, 1290); for (let i = 0; i < 4; i++) { const x = meadowX(); on(GROUND, x); } }
+  if (kind === 'low') { for (const f of FLOWERS) if (!isWater(f.x) && !(f.x > 1120 && f.x < 1390)) L.push({ flower: f }); /* (not the flowers hidden behind the berry bush: a bird on one would seem to stand on nothing) */ on(S.bush, 1215); on(S.bush, 1290); for (let i = 0; i < 4; i++) { const x = meadowX(); on(GROUND, x); } }
   if (kind === 'brush') { on(S.bush, 1205); on(S.bush, 1254); on(S.bush, 1300); on(S.log, 2850); on(S.log, 3050); on(S.stump, 980); for (const x of [1120, 1180, 1340, 1400, 2700, 2750]) on(GROUND, x); }
   return L;
 }
@@ -197,7 +197,7 @@ class Visitor {
   *runSeeds() { // cling to flower heads and pick the seeds
     for (let i = 0; i < rndi(2, 4); i++) {
       const lead = this.flockLead(), c = lead ? lead.x : this.x; // feed alongside the rest of the flock
-      const fl = FLOWERS.filter(f => !isWater(f.x) && Math.abs(f.x - c) < (lead ? 260 : 450) && Math.abs(f.x - this.x) < 600 && !this.wary(f.x, groundAt(f.x) - f.h) && !this.crowded(...flowerHead(f), 24) && !VISITORS.some(v => v !== this && (v.perch && v.perch.flower === f || v.mode === 'fly' && v.goal && v.goal.flower === f)) && vSafe(...flowerHead(f))); if (!fl.length) return;
+      const fl = FLOWERS.filter(f => !isWater(f.x) && !(f.x > 1120 && f.x < 1390) && Math.abs(f.x - c) < (lead ? 260 : 450) && Math.abs(f.x - this.x) < 600 && !this.wary(f.x, groundAt(f.x) - f.h) && !this.crowded(...flowerHead(f), 24) && !VISITORS.some(v => v !== this && (v.perch && v.perch.flower === f || v.mode === 'fly' && v.goal && v.goal.flower === f)) && vSafe(...flowerHead(f))); if (!fl.length) return;
       const f = pick(fl); if (!(yield* this.flyTo({ flower: f }))) return;
       for (let k = 0, n = rndi(7, 15); k < n; k++) { this.peck = 1; if (chance(0.3)) Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#e8e0b0' }); yield* this.wait(rnd(0.3, 0.7)); if (chance(0.15)) yield* this.look(0.6); }
       if (chance(0.25 * vSongRate())) yield* this.sing();
@@ -389,7 +389,7 @@ function drawVisitor(ctx, v, mirror) {
   const post = fly ? -0.05 + clamp(-(v.vy || 0) / 600, -0.3, 0.3) : S.post + v.peck * 0.5;
   const hip = fly ? [0, -6] : [0, kind === 'emberwren' ? -6.5 : -5];
   // legs
-  if (!fly) { ctx.strokeStyle = C.leg; ctx.lineWidth = 1.15; ctx.lineCap = 'round'; for (const dx of [-1.2, 1.2]) { ctx.beginPath(); ctx.moveTo(hip[0] + dx * 0.6, hip[1] + 1); ctx.lineTo(dx, 0); ctx.lineTo(dx + 2, 0.2); ctx.stroke(); } }
+  if (!fly) { ctx.strokeStyle = C.leg; ctx.lineWidth = 1.9; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; for (const dx of [-1.4, 1.4]) { ctx.beginPath(); ctx.moveTo(hip[0] + dx * 0.6, hip[1] + 2); ctx.lineTo(dx, -0.2); ctx.lineTo(dx + 2.6 * (v.F || 1), 0); ctx.stroke(); } } /* (legs thick enough to read: a bird on its feet, not floating) */
   else { ctx.strokeStyle = C.leg; ctx.lineWidth = 1.1; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-1, hip[1] + 3); ctx.lineTo(-4, hip[1] + 4); ctx.stroke(); }
   ctx.translate(hip[0], hip[1]); ctx.rotate(post);
   // tail
