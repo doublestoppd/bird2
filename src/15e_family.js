@@ -345,7 +345,7 @@ BEH({ name: 'buildNest', lock: 4, score: m => {
   if (st) { yield* m.orient(st); if (!(yield* m.fetch(st))) return; }
   else {
     const p = m.pickSpot('rest', p => (TREE.perches.includes(p.surf) && p.surf !== NEST.surf ? 0 : -1e4) - Math.abs(p.x - NEST.x) * 0.3 + rnd(0, 200)); yield* m.goTo(p.x, p.surf); if (!b.grounded) return; // (twigs are snapped off the nest tree's other limbs)
-    for (let i = 0; i < 3; i++) { const px = b.x + b.F * 14; yield* m.peck(px, b.surf.top(px) ?? b.y, 'wood', 0.6); }
+    for (let i = 0; i < 3; i++) { const px = b.x + b.F * 14; yield* m.peck(px, (b.surf && b.surf.top(px)) ?? b.y, 'wood', 0.6); }
     jostleCrown(b.x, b.y, 0.8); Snd.knock && Snd.knock(b.x, b.y, 0.3); const [bx, by] = b.beakPoint(0.7); b.grab(spawn('stick', bx, by));
   }
   if (!b.held || b.held.type !== 'stick') return;
