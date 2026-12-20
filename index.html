@@ -438,7 +438,7 @@ const Snd = {
     const ctx = this.ctx, t = this.t();
     const mkLoop = (buf, rate = 1) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(t, Math.random()); return s; };
     // wind body
-    const w = mkLoop(this.brown); this.windLP = this.filt('lowpass', 400, 0.6); this.windG = ctx.createGain(); this.windG.gain.value = 0.05;
+    const w = mkLoop(this.brown); this.windLP = this.filt('lowpass', 400, 0.6); this.windG = ctx.createGain(); this.windG.gain.value = 0.02;
     w.connect(this.windLP); this.windLP.connect(this.windG); this.windG.connect(this.amb);
     // leaves
     const l = mkLoop(this.white, 0.9); this.leafBP = this.filt('bandpass', 4200, 0.5); this.leafG = ctx.createGain(); this.leafG.gain.value = 0.0;
@@ -458,7 +458,7 @@ const Snd = {
     if (!this.ok) return; const t = this.t();
     const wind = env.wind;
     this.windLP.frequency.setTargetAtTime(220 + 520 * wind, t, 0.3);
-    this.windG.gain.setTargetAtTime(0.03 + 0.16 * wind * wind, t, 0.4);
+    this.windG.gain.setTargetAtTime(0.012 + 0.064 * wind * wind, t, 0.4); // a soft bed: the birds and the music sit over it
     this.leafG.gain.setTargetAtTime(0.005 + 0.05 * Math.pow(wind, 1.6) * (0.6 + 0.4 * Math.sin(t * 0.7)), t, 0.25);
     this.leafBP.frequency.setTargetAtTime(3200 + 1800 * wind, t, 0.5);
     if (this.leafPan) this.leafPan.pan.setTargetAtTime(Math.sin(t * 0.13) * 0.5, t, 0.5);
