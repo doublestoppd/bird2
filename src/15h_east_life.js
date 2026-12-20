@@ -246,15 +246,16 @@ BEH({ name: 'playtoss', lock: 5, score: m => {
 } });
 
 // ---- the squirrel ----
-SQBEH({ name: 'feeder', busy: true, lock: 6, score: m => (W.night > 0.5 || EAST.feeder.seeds < 3 || m.e.fear > 0.35 || m.d.hunger < 0.15) ? null : { s: (m.d.hunger * 0.7 + 0.05 + (W.dayT < 0.42 ? 0.12 : 0)) * (m.side ? 1 : Math.max(0.3 * smoothstep(40, 160, m.t - m.crossT), m.sideK(SCN.feeder.x))) }, run: function* (m) {
+SQBEH({ name: 'feeder', busy: true, lock: 6, score: m => (W.night > 0.5 || EAST.feeder.seeds < 3 || m.e.fear > 0.35 + m.scarce * 0.2 || m.d.hunger < 0.15) ? null : { s: (m.d.hunger * 0.7 + 0.05 + (W.dayT < 0.42 ? 0.12 : 0)) * (1 + m.scarce * 0.7) * (m.side ? 1 : Math.max(0.3 * smoothstep(40, 160, m.t - m.crossT), m.sideK(SCN.feeder.x))) }, run: function* (m) {
   // up onto the feeder's tray in one leap; sit and stuff its cheeks until the seed is gone or it is driven off
   const q = m.q, F = SURFMAP.feeder; if (!(yield* m.goTo({ k: 's', s: F, x: SCN.feeder.x + rnd(-6, 6) }))) return;
   m.say('squeak'); const e = m.t + rnd(10, 22);
-  while (m.t < e && EAST.feeder.seeds > 0 && m.e.fear < 0.55 && q.loc.s === F) {
+  const bold = m.scarce; if (bold > 0.6) socCount('sq.feederLean'); /* (in lean times it holds the feeder harder) */
+  while (m.t < e && EAST.feeder.seeds > 0 && m.e.fear < 0.55 + bold * 0.25 && q.loc.s === F) {
     // a jay coming in at it: a squirrel holds a feeder it has found against jays, with a feint at the bird and a burst of chatter
     if (m.bird.seen && m.bird.d < 110 && m.t - (m.lungeT || -9) > 2.5 && (bird.mode === 'fly' || m.bird.appr > 30)) {
       m.lungeT = m.t; m.lockGaze('bird', 1.2, 3); yield* m.face(bird.cx); m.say('chatter', { dur: rnd(0.5, 1) }); q.flick(1.2); yield* m.doG(SG.lunge());
-      m.e.fear = Math.max(0, m.e.fear - m.P.bold * 0.25); m.e.anger = clamp(m.e.anger + 0.15); continue;
+      m.e.fear = Math.max(0, m.e.fear - m.P.bold * 0.25 - bold * 0.15); m.e.anger = clamp(m.e.anger + 0.15); { const f = typeof memberOf === 'function' && memberOf(bird); if (f) REL.add(m.q, jayKey(f), { fam: 0.03 }, 'held the feeder against it'); } continue;
     }
     yield* m.doG(SG.chew(rnd(0.9, 1.5))); EAST.feeder.seeds = Math.max(0, EAST.feeder.seeds - 2); m.d.hunger = clamp(m.d.hunger - 0.06);
     if (chance(0.5)) Parts.add({ kind: 'crumb', x: q.x + rnd(-14, 14), y: SCN.feeder.tray, vx: rnd(-50, 50), vy: rnd(-30, 10), life: 1.5, c: '#e9c98f' });

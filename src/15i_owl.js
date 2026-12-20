@@ -22,6 +22,7 @@ const OWL = {
   preen: 0, preenT: 0, hoot: 0, open: [0, 0], openT: [0, 0], shake: 0, hop: 0, bob: 0, bobPh: 0,
   flapPh: 0, theta: 0.2, beats: 0, glideT: 0, legs: 0, pitch: 0, landT: 0, held: 0,
   look: null, lookUntil: 0,
+  relId: 'owl', disc: 0, discT: 0, sigT: 0, early: false, catches: 0, strikes: 0,
 };
 const owlNote = s => { OWL.log.push((W.dayT * 24).toFixed(2) + 'h ' + s); if (OWL.log.length > 300) OWL.log.shift(); };
 const owlHeadPt = () => OWL.mode === 'perch' ? [OWL.x + OWL.F * OWL_K, OWL.y - 36 * OWL_K] : [OWL.x + OWL.F * 11 * OWL_K, OWL.y - 26 * OWL_K];
@@ -42,6 +43,7 @@ function owlPickSpot(fn) {
   for (const p of owlSpots()) { const y = p.surf.top(p.x); let s = rnd(0, 320) * p.w - (far ? 0 : Math.min(1500, Math.abs(p.x - O.x)) * 0.1);
     if (O.here && Math.abs(p.x - O.x) < 140 && Math.abs(y - O.y) < 80) { if (Math.abs(p.x - O.x) < 40) continue; s -= 250; } /* (a new place, not a shuffle along the same limb) */
     if (O.used.includes(p.surf.id)) s -= 140;
+    s += owlPlaceSense(p.x, y);
     for (const f of FLOCK) { const d = dist(f.b.cx, f.b.cy, p.x, y - 20); if (d < 120) s -= 900; else if (d < 220) s -= 200; }
     if (NEST && NEST.surf && dist(p.x, y, NEST.x, NEST.y) < 150) s -= 700;
     if (Hand.present && dist(Hand.x, Hand.y, p.x, y) < 300) s -= 1200;
@@ -50,7 +52,7 @@ function owlPickSpot(fn) {
     if (s > bs) { bs = s; best = p; } }
   return best;
 }
-const owlNight = () => W.dayT > 0.8 || W.dayT < OWL.leaveT;
+const owlNight = () => W.dayT > (OWL.early ? 0.762 : 0.8) || W.dayT < OWL.leaveT;
 // ---- comings and goings ----
 function owlArrive() {
   const O = OWL, p = owlPickSpot((p, y) => (Math.abs(p.x - View.cx) < View.hw * 2.5 ? 160 : 0)); if (!p) { O.next = 20; return; } /* (it comes in somewhere you can see it, as a rule) */
@@ -58,15 +60,17 @@ function owlArrive() {
   let x = px + side * rnd(500, 800); if (x < -100 || x > W.w + 100) { side = -side; x = px + side * rnd(500, 800); }
   let y = Math.min(rnd(260, 420), py - 140);
   if (onScreen(x, y, 90)) { const ex = side > 0 ? v.cx + v.hw + 110 : v.cx - v.hw - 110; if (Math.abs(ex - px) < 1300) x = ex; else y = rnd(40, 100); } /* from beyond the edge of the view */
-  Object.assign(O, { here: true, mode: 'fly', perch: null, x, y, vx: -side * 60, vy: 10, F: -side, fear: 0, flushN: 0, mobbed: 0, presentT: 0, stayFor: rnd(900, 3600), theta: 0.2, beats: 0, glideT: 0, legs: 0, pitch: 0, held: 0, task: null, taskName: '' });
+  Object.assign(O, { here: true, mode: 'fly', perch: null, x, y, vx: -side * 60, vy: 10, F: -side, fear: 0, flushN: 0, mobbed: 0, presentT: 0, disc: 0, stayFor: rnd(900, 3600) * (0.6 + owlPreyLevel() * 0.8), theta: 0.2, beats: 0, glideT: 0, legs: 0, pitch: 0, held: 0, task: null, taskName: '' });
   O.start('arrive', owlRunArrive(p)); owlNote('arrives, heading for ' + p.surf.id + ' x' + Math.round(px));
 }
 OWL.start = function (name, gen) { if (this.task) { try { this.task.return(); } catch (e) { } } this.taskName = name; this.task = gen; };
 function owlUpdate(dt) {
   const O = OWL; O.dt = dt; O.t += dt;
   const nid = W.dayT >= 0.5 ? W.day : W.day - 1; /* one night runs from evening to the next morning */
-  if (nid !== O.nightKey) { O.nightKey = nid; O.gone = false; O.awayN = 0; O.next = rnd(10, 40); O.leaveT = chance(0.7) ? rnd(0.2, 0.235) : rnd(0.24, 0.262); } /* some nights it lingers into the first light */
-  if (!O.here) { if (owlNight() && !O.gone && W.rain < 0.75 && W.night > 0.75) { O.next -= dt; if (O.next < 0) owlArrive(); } return; }
+  if (nid !== O.nightKey) { O.nightKey = nid; O.gone = false; O.awayN = 0; O.next = rnd(10, 40); O.leaveT = chance(0.7) ? rnd(0.2, 0.235) : rnd(0.24, 0.262); /* some nights it lingers into the first light */
+    O.early = chance(0.3); O.catches = 0; O.strikes = 0; owlMemLoad(); { const M = owlMem(); M.nights = (Number.isFinite(M.nights) ? M.nights : 0) + 1; } } /* (some evenings it is out before dark) */
+  if (!O.here) { if (owlNight() && !O.gone && W.rain < 0.75 && (W.night > 0.75 || O.early && W.dayT > 0.762)) { O.next -= dt; if (O.next < 0) owlArrive(); } return; }
+  owlSocial(dt);
   O.presentT += dt; O.fear = Math.max(0, O.fear - dt * 0.08); O.mobbed = Math.max(0, O.mobbed - dt * 0.15);
   if (O.mode === 'perch' && O.perch) { const y = O.perch.surf.top(O.perch.x); if (y === null) O.start('move', owlRunMove()); else { O.x = O.perch.x; O.y = y; } }
   if (!owlNight() && O.taskName !== 'leave') { O.start('leave', owlRunLeave()); owlNote('first light: leaves'); }
@@ -81,10 +85,11 @@ function owlDecide() {
   if (O.mode !== 'perch') { const p = owlPickSpot(); if (p) O.start('move', owlRunFly(p)); else O.start('leave', owlRunLeave()); return; }
   // a long night is not spent on one branch: now and then it goes off beyond the page for a while (only on the real clock's long nights)
   if (W.realTime && O.presentT > O.stayFor && O.awayN < 6) { O.start('away', owlRunLeave(true)); owlNote('goes off for a while'); return; }
-  const r = Math.random(), prey = owlPrey();
+  const r = Math.random(), prey = owlPrey(), lvl = owlPreyLevel();
+  if (W.night < 0.45 && W.dayT > 0.5) return O.start('sit', owlRunSit()); /* (out before dark: it sits tight until the light goes) */
   if (prey && r < 0.75) return O.start('hunt', owlRunHunt(prey));
-  if (r < 0.32 && O.t - (O.huntT || -99) > 25) return O.start('hunt', owlRunHunt(null));
-  if (r < 0.55 && O.t - (O.movedT || 0) > 40) return O.start('move', owlRunMove());
+  if (r < 0.2 + lvl * 0.2 && O.t - (O.huntT || -99) > 25 - lvl * 10) return O.start('hunt', owlRunHunt(null)); /* (more insects about: it watches the ground more) */
+  if (r < 0.5 + (1 - lvl) * 0.15 && O.t - (O.movedT || 0) > 25 + lvl * 30) return O.start('move', owlRunMove()); /* (a poor place: it moves on sooner) */
   O.start('sit', owlRunSit());
 }
 // something to catch: a beetle on the ground or a moth in the air, below it and not too far
@@ -103,9 +108,12 @@ function owlSense(dt) {
   for (const f of FLOCK) { if (!f.m) continue; const m = f.m, d = dist(f.b.cx, f.b.cy, O.x, O.y - 20);
     if (d < (O.mode === 'perch' ? 58 : 36) && m.task && m.task.name === 'sleep' && f.b.sleeping > 0.5 && O.t - (f.owlT || -99) > 20) { f.owlT = O.t;
       m.wake(0.9); m.e.fear = clamp(m.e.fear + 0.5); m.say('alarm', { val: -0.8, aro: 1 }, { n: 2 }); m.flinch(0.8, O.x, O.y - 20); m.lockGaze(owlHead(), 4, 3);
+      SIG.emit('alarm', f.b.cx, f.b.cy, f.b, { about: 'owl', s: 1, life: 6 }); socCount('owl.wokeJay');
       owlNote('came too close to a sleeping jay: alarm'); if (O.taskName !== 'flush') owlFlush(f.b.cx, f.b.cy, 'the jay'); return; } }
   if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd' && dist(SQ.x, SQ.y, O.x, O.y) < 70 && O.taskName !== 'flush') { owlFlush(SQ.x, SQ.y, 'the squirrel'); return; }
-  if (O.mobbed > 9 && O.taskName !== 'flush') { owlNote('mobbed by the jays: leaves'); O.gone = true; O.start('leave', owlRunLeave()); }
+  if (O.mobbed > 9 && O.taskName !== 'flush') { owlNote('mobbed: leaves'); const dawn = W.dayT < 0.5; owlRemember(O.x, O.y, 1);
+    socCount('owl.mobbedOut'); chronicle('the owl is mobbed off its perch at x=' + Math.round(O.x) + (O.perch ? ' (' + O.perch.surf.id + ')' : '') + ' at ' + (dawn ? 'dawn' : 'dusk') + ': it will avoid that spot');
+    O.mobbed = 0; if (dawn) { O.gone = true; O.start('leave', owlRunLeave()); } else O.start('away', owlRunLeave(true)); } /* (at dusk it comes back later, elsewhere) */
 }
 function owlFlush(x, y, why) {
   const O = OWL; O.fear = clamp(O.fear + 0.5); O.flushN++; owlNote('flushed by ' + why);
@@ -187,7 +195,7 @@ function* owlRunSit() { // a long, still spell on the perch
     if (r < 0.3) yield* owlLookRound(rnd(3, 7));
     else if (r < 0.34) yield* owlPreen();
     else if (r < 0.42) { O.puff = 1; O.shake = 0.6; yield* owlWait(rnd(1.2, 2)); } /* a ruffle */
-    else if (r < 0.58 && O.t - (O.hootT || -99) > (O.hootGap || 30)) yield* owlHootBout();
+    else if (r < 0.58 && O.t - (O.hootT || -99) > (O.hootGap || 30) && W.night > 0.4) yield* owlHootBout();
     else if (r < 0.63) yield* owlStretch();
     else if (r < 0.655 && O.perch && O.perch.surf !== GROUND) { O.F = -O.F; O.hop = 0.25; owlNote('turns round'); yield* owlWait(rnd(2, 4)); }
     else { O.yawT = damp(O.yawT, 0, 1, 1); O.lidT = rnd(0.35, 0.75); yield* owlWait(rnd(3, 9)); } } /* still, eyes half shut */
@@ -198,6 +206,7 @@ function* owlPreen() { const O = OWL, side = chance(0.5) ? -1 : 1, e = O.t + rnd
 function* owlStretch() { const O = OWL, i = chance(0.5) ? 0 : 1; O.openT[i] = 1; yield* owlWait(rnd(1, 1.8)); O.openT[i] = 0; yield* owlWait(0.6); }
 function* owlHootBout() {
   const O = OWL; O.hootT = O.t; O.hootGap = rnd(80, 240); const n = rndi(2, 4), trill = chance(0.25); /* (a bout every few minutes) */ owlNote(trill ? 'trills' : 'hoots');
+  SIG.emit('song', O.x, O.y - 30, O, { about: 'owl', s: 0.6, life: 8 });
   for (let i = 0; i < n; i++) { O.yawT = rnd(-0.6, 0.6); O.lidT = 0.2; const d = owlCall(trill ? 'trill' : 'hoot');
     const e = O.t + d; while (O.t < e) { O.hoot = 1; yield; } yield* owlWait(rnd(2.2, 4.5)); }
   for (const f of FLOCK) if (f.m && !(f.m.task && f.m.task.name === 'sleep') && dist(f.b.cx, f.b.cy, O.x, O.y) < 900) f.m.lockGaze(owlHead(), 2, 2); /* an awake jay turns to the sound */
@@ -206,7 +215,9 @@ function* owlHootBout() {
 // over it a moment; then back up to a perch
 function* owlRunHunt(prey) {
   const O = OWL; O.huntT = O.t; let tx, ty;
-  if (!prey) { for (let k = 0; k < 12; k++) { const x = O.x + (chance(0.5) ? 1 : -1) * rnd(70, 380); if (x > 80 && x < W.w - 80 && standable(x, GROUND) && !isWater(x) && groundAt(x) > O.y + 50 && !(Hand.present && Math.abs(Hand.x - x) < 220) && !FLOCK.some(f => dist(f.b.cx, f.b.cy, x, groundAt(x)) < 120)) { tx = x; break; } } if (tx === undefined) return; ty = groundAt(tx); }
+  if (!prey) { let bs = -1e9; const K = KNOW.m.owl; for (let k = 0; k < 12; k++) { const x = O.x + (chance(0.5) ? 1 : -1) * rnd(70, 380); if (x > 80 && x < W.w - 80 && standable(x, GROUND) && !isWater(x) && groundAt(x) > O.y + 50 && !(Hand.present && Math.abs(Hand.x - x) < 220) && !FLOCK.some(f => dist(f.b.cx, f.b.cy, x, groundAt(x)) < 120)) {
+      let s = rnd(0, 1); if (K) for (const e of K) if (e.what === 'hunt' && Math.abs(e.x - x) < 80) s += e.v * 1.5; if (s > bs) { bs = s; tx = x; } } } /* (where it has caught things before) */
+    if (tx === undefined) return; ty = groundAt(tx); if (bs > 1.2) socCount('owl.huntKnownSpot'); }
   const at = () => prey ? [prey.x, prey.y] : [tx, ty];
   owlNote(prey ? 'watches a ' + prey.type : 'watches the grass');
   // watching: the head turns down to it, steady; a couple of bobs
@@ -214,7 +225,8 @@ function* owlRunHunt(prey) {
   for (let i = 0, n = rndi(2, 4); i < n; i++) { if (prey && !owlCanTarget(prey)) { O.leanT = 0; return; } O.look = { x: at()[0], y: at()[1] }; O.lookUntil = O.t + 3; if (chance(0.7)) O.bob = rnd(0.7, 1.3); yield* owlWait(rnd(1, 2.2)); }
   if (prey && !owlCanTarget(prey)) { O.leanT = 0; return; }
   if (!prey && chance(0.3)) { O.leanT = 0; O.look = null; owlNote('lets it go'); return; } /* nothing worth the drop */
-  O.leanT = 0; owlTakeoff(); O.vx = sign(at()[0] - O.x) * 60; O.vy = 20; O.beats = 1; owlNote('drops on it');
+  O.leanT = 0; owlTakeoff(); O.vx = sign(at()[0] - O.x) * 60; O.vy = 20; O.beats = 1; owlNote('drops on it'); O.strikes++;
+  SIG.emit('hunt', at()[0], at()[1], O, { about: 'owl', s: 0.8, life: 8 });
   const t0 = O.t; let caught = false;
   while (O.t - t0 < 12) { const [px, py] = at(); const dd = dist(px, py, O.x, O.y);
     if (prey && prey.type === 'moth' && !prey.grounded && py < groundAt(px) - 10) { // a moth: taken in the air, in the feet
@@ -229,8 +241,8 @@ function* owlRunHunt(prey) {
   const got = prey ? owlCanTarget(prey) || prey.held === O : chance(0.45);
   if (prey && got) removeObj(prey);
   O.openT = [0, 0]; O.leanT = 0;
-  if (got) { O.held = 1; owlNote(prey ? 'catches the ' + prey.type : 'catches something small'); yield* owlWait(moth ? 0.2 : 0.7); }
-  else { owlNote('misses'); if (!moth) { O.yawT = rnd(-1, 1); yield* owlWait(rnd(0.8, 1.5)); } }
+  if (got) { O.held = 1; O.catches++; owlNote(prey ? 'catches the ' + prey.type : 'catches something small'); KNOW.note(O, 'hunt', O.x, groundAt(O.x), 0.7); socCount('owl.catch'); yield* owlWait(moth ? 0.2 : 0.7); }
+  else { owlNote('misses'); KNOW.note(O, 'hunt', O.x, groundAt(O.x), -0.25); socCount('owl.miss'); if (!moth) { O.yawT = rnd(-1, 1); yield* owlWait(rnd(0.8, 1.5)); } }
   const p = owlPickSpot((p, y) => -Math.abs(p.x - O.x) * 0.5); if (!p) return;
   yield* owlRunFly(p); if (O.held) { yield* owlWait(rnd(0.6, 1.2)); O.held = 0; Snd.gulp(O.x, O.y - 30); O.puff = 0.7; yield* owlWait(0.6); }
   yield* owlLookRound(rnd(2, 4));
@@ -241,9 +253,34 @@ function* owlRunLeave(back) {
   const v = View, onv = Math.abs(O.x - v.cx) < v.hw && Math.abs(O.y - v.cy) < v.hh, edge = Math.min(O.x, W.w - O.x) < 900 ? (O.x < W.w / 2 ? -1 : 1) : onv ? (O.x < v.cx ? -1 : 1) : (chance(0.5) ? -1 : 1);
   const tx = Math.min(O.x, W.w - O.x) < 900 ? (edge < 0 ? -160 : W.w + 160) : O.x + edge * rnd(700, 1000), ty = rnd(60, 160), t0 = O.t;
   while (O.t - t0 < 40) { if (owlStepFly(tx, ty, { speed: 190 })) break; if (O.y < 420 && dist(O.x, O.y, tx, ty) < 500 && !onScreen(O.x, O.y, 60)) break; yield; }
-  O.here = false; O.mode = 'away'; O.task = null; O.taskName = ''; O.held = 0;
+  O.here = false; O.mode = 'away'; O.task = null; O.taskName = ''; O.held = 0; owlMemSave();
+  if (!(back && owlNight())) chronicle('the owl leaves for the ' + (W.dayT < 0.5 ? 'day' : 'night') + ': ' + O.catches + ' catches from ' + O.strikes + ' strikes');
   if (back && owlNight()) { O.awayN++; O.next = rnd(90, 300) * (W.realTime ? 1 : 0.25); owlNote('out of sight; back later'); } else { O.gone = true; owlNote('gone for the night'); }
 }
+// ---- what the owl learns and remembers: where it was mobbed (avoided for nights after; kept, lightly, between visits),
+// where its strikes have paid (it perches above those places and watches them), how much there is to hunt; and the
+// others' alarms and mobbing calls give it away: found, it moves on ----
+function owlMem() { if (typeof MEM === 'undefined' || !MEM) return { mob: [], hunt: [] }; const o = MEM.owl && typeof MEM.owl === 'object' && !Array.isArray(MEM.owl) ? MEM.owl : (MEM.owl = {}); if (OWL.memOk === o) return o; OWL.memOk = o; /* (checked once a session) */
+  if (!Array.isArray(o.mob)) o.mob = []; if (!Array.isArray(o.hunt)) o.hunt = []; o.mob = o.mob.filter(e => e && [e.x, e.y, e.w, e.n].every(Number.isFinite)).slice(-8); o.hunt = o.hunt.filter(e => Array.isArray(e) && e.length === 3 && e.every(Number.isFinite)).slice(-8); if (!Number.isFinite(o.nights)) o.nights = 0; return o; }
+function owlRemember(x, y, w) { const M = owlMem(), n = M.nights || 0; let e = M.mob.find(e => dist(e.x, e.y, x, y) < 120); if (!e) { e = { x: Math.round(x), y: Math.round(y), w: 0, n }; M.mob.push(e); if (M.mob.length > 8) M.mob.shift(); } e.w = Math.min(2, e.w + w); e.n = n; }
+function owlMemLoad() { if (OWL.memLoaded) return; OWL.memLoaded = true; for (const e of owlMem().hunt) KNOW.note(OWL, 'hunt', e[0], e[1], clamp(e[2], -1, 1) * 0.7 / 0.6, 'past'); }
+function owlMemSave() { const M = owlMem(), K = (KNOW.m.owl || []).filter(e => e.what === 'hunt' && Math.abs(e.v) > 0.15).sort((a, b) => b.v - a.v).slice(0, 8); M.hunt = K.map(e => [Math.round(e.x), Math.round(e.y), +e.v.toFixed(2)]); }
+function owlPlaceSense(x, y) { let s = 0; const n = owlMem().nights || 0;
+  for (const e of owlMem().mob) if (dist(e.x, e.y, x, y) < 170) s -= 520 * e.w * Math.pow(0.75, Math.max(0, n - e.n)); /* (fading over the nights) */
+  const K = KNOW.m.owl; if (K) for (const e of K) if (e.what === 'hunt' && Math.abs(e.x - x) < 260 && e.y > y) s += 160 * e.v;
+  return s; }
+// how much is about to hunt (0..1): the beetles and moths it can see, the insects on the wing, the ecology's word on it
+function owlPreyLevel() { if (OWL.preyT > OWL.t) return OWL.prey || 0; OWL.preyT = OWL.t + 4; let n = 0; for (const o of OBJS) if ((o.type === 'beetle' || o.type === 'moth') && !o.removed) n++;
+  try { n += Math.min(4, Ambient.critters().length * 0.3); } catch (e) { }
+  let lv = clamp(n / 6); if (typeof ECO !== 'undefined' && ECO) try { const e = typeof ECO.level === 'function' ? ECO.level('insects') : typeof ECO.insects === 'number' ? ECO.insects : null; if (Number.isFinite(e)) lv = 0.5 * lv + 0.5 * clamp(e); } catch (e) { }
+  return OWL.prey = lv; }
+// given away: others' alarms and scolding about it, near it, add up; past a point it slips off to somewhere far from them
+function owlSocial(dt) { const O = OWL; O.discT -= dt; O.disc = Math.max(0, O.disc - dt * 0.04); if (O.discT > 0) return; O.discT = 0.5;
+  let cx = 0, n = 0; for (const g of SIG.near(O.x, O.y - 20, 420, ['alarm', 'scold'], 2)) { if (g.t <= O.sigT || g.from === O || g.about !== 'owl') continue; O.disc += g.kind === 'scold' ? 0.5 : 0.8; cx += g.x; n++; }
+  O.sigT = W.t;
+  if (n && O.disc > 2.5 && O.mode === 'perch' && !['flush', 'leave', 'away'].includes(O.taskName) && O.t - (O.discMoveT || -99) > 30) { O.discMoveT = O.t; owlRemember(O.x, O.y, 0.5); socCount('owl.givenAway');
+    chronicle('the owl, given away by the others\' alarms and scolding (' + O.disc.toFixed(1) + '), moves off from x=' + Math.round(O.x)); owlFlush(cx / n, O.y, 'the alarms'); } }
+
 // ---- its voice: a soft, hollow hoot ('hoo, hoo-hoo-hooo'), or a gentle descending whinny; quiet, from wherever it sits ----
 function owlCall(kind) {
   if (!Snd.ok) return kind === 'trill' ? 1.3 : 1.6;
@@ -258,15 +295,16 @@ function owlCall(kind) {
 // ---- the jays' side: awake at first light, they mob it ----
 BEH({ name: 'mobOwl', pri: 2, lock: 6, score: m => {
   const O = OWL; if (!O.here || O.mode !== 'perch' || O.taskName === 'leave' || W.night > 0.55 || m.e.fear > 0.6 || (m.role === 'juv' && m.b.juv && m.b.juv.age < 0.5)) return null;
-  const d = dist(m.b.cx, m.b.cy, O.x, O.y); if (d > 900) return null;
-  return { s: 0.55 + m.P.bold * 0.3 - d / 2000 };
+  const d = dist(m.b.cx, m.b.cy, O.x, O.y); if (d > (O.disc > 0.5 ? 900 : 380)) return null; /* (far off, only once the others have given it away) */
+  return { s: 0.55 + m.P.bold * 0.3 - d / 2000 + Math.min(0.3, O.disc * 0.1) };
 }, run: function* (m) {
   const b = m.b, O = OWL; m.lockGaze(owlHead(), 3, 2); m.say('kraa', { val: -0.6, aro: 0.9 }, { vol: 0.8 });
   const L = []; for (const s of [...TREE.perches, ...OAK.perches, SURFMAP.post, SURFMAP.fence, SURFMAP.wall]) { if (!s) continue; for (let i = 0; i < 4; i++) { const x = lerp(s.x0 + 6, s.x1 - 6, (i + 0.5) / 4); if (standable(x, s)) L.push({ x, surf: s }); } }
   let best = null, bs = -1e9; for (const p of L) { const s = -Math.abs(dist(p.x, p.surf.top(p.x), O.x, O.y) - 105) * 2 + rnd(0, 40); if (s > bs) { bs = s; best = p; } }
   if (best) yield* m.goTo(best.x, best.surf, { quick: true });
   const e = m.t + rnd(8, 14);
-  while (m.t < e && O.here && O.taskName !== 'leave') { yield* m.face(O.x); m.lockGaze(owlHead(), 2, 2); b.sp.crest.kick(10); m.say(chance(0.6) ? 'kraa' : 'rattle', { val: -0.6, aro: 0.9 }, { vol: 0.8 });
+  socCount('owl.jayMob'); chronicle(jayKey(m.fm || { role: m.role || 'main', b }) + ' mobs the owl at x=' + Math.round(O.x) + (O.disc > 0.5 ? ' (others had found it)' : ''));
+  while (m.t < e && O.here && O.taskName !== 'leave') { yield* m.face(O.x); m.lockGaze(owlHead(), 2, 2); b.sp.crest.kick(10); m.say(chance(0.6) ? 'kraa' : 'rattle', { val: -0.6, aro: 0.9 }, { vol: 0.8 }); SIG.emit('scold', b.cx, b.cy, b, { about: 'owl', s: 0.9, life: 6 });
     if (dist(b.cx, b.cy, O.x, O.y) < 260) { O.mobbed += 1.2; O.look = { x: b.cx, y: b.cy }; O.lookUntil = O.t + 1.5; O.thinT = Math.min(1, O.mobbed / 5); O.tuftT = 1; } yield* m.wait(rnd(0.7, 1.4)); }
 } });
 // ---- drawing ----

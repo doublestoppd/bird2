@@ -124,17 +124,18 @@ class Visitor {
   // ---- what to do next ----
   decide() {
     const S = this.S, sp = this.kind;
-    if (this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) return this.start('leave', this.runLeave());
+    if (this.stay < 0 || W.dayT > (this.group ? this.group.bed : 0.73) || W.rain > 0.55 || this.fear > 0.9) return this.start('leave', this.runLeave());
     // a visitor already in the air settles first
     if (this.mode === 'fly') return this.start('settle', this.runSettle());
     const r = Math.random(), lead = this.flockLead();
     // a finch strays from its flock only briefly: it flies to rejoin the others
     if (lead && lead.mode === 'perch' && Math.abs(lead.x - this.x) > (sp === 'goldcap' ? 200 : 450) && chance(0.85)) return this.start('join', this.runJoin(lead)); /* (a wren pair keeps in touch more loosely) */
+    if (this.socialMove()) return; /* (another party's food calls, or a party of another kind to keep company with) */
     // scold a jay sitting close by, if there are friends about (wrens and flycatchers mob; finches just keep away)
     const jay = nearestJay(this.x, this.y), friends = VISITORS.filter(v => v !== this && dist(v.x, v.y, this.x, this.y) < 220).length;
     if (S.mobs && jay && jay.d < 180 && jay.f.b.grounded && (friends || sp === 'sootwing') && chance(0.4) && this.t - (this.mobT || -99) > 25) { this.mobT = this.t; return this.start('mob', this.runMob(jay.f)); }
     if (sp === 'sootwing' && jay && !jay.f.b.grounded && jay.d < 260 && chance(0.3)) return this.start('harry', this.runHarry(jay.f));
-    if (S.handPerch && Hand.surf && Hand.speed < 8 && Hand.stillT > 2.5 && dist(Hand.x, Hand.y, this.x, this.y) < 500 && this.fear < 0.15 && chance(0.25)) return this.start('hand', this.runHand());
+    { const hl = clamp(vHandLike(this.kind)); if (S.handPerch && Hand.surf && Hand.speed < 8 && Hand.stillT > 2.5 - hl * 1.5 && dist(Hand.x, Hand.y, this.x, this.y) < 500 + hl * 300 && this.fear < 0.15 + hl * 0.15 && chance(0.25 + hl * 0.5)) return this.start('hand', this.runHand()); } /* (sooner, from further, once the hand has fed their kind) */
     const food = this.foodNear(); if (food && chance(0.6)) return this.start('food', this.runFood(food));
     if (r < 0.14 && this.t - (this.drankT || -99) > 60 && Math.min(Math.abs(this.x - W.wx0), Math.abs(this.x - W.wx1)) < S.range) { this.drankT = this.t; return this.start('drink', this.runDrink()); }
     if (sp === 'goldcap') { if (r < 0.55) return this.start('seeds', this.runSeeds()); }
@@ -148,9 +149,13 @@ class Visitor {
   flockLead() { const g = this.group, l = g && g.lead; return l && l !== this && VISITORS.includes(l) && !l.leaving ? l : null; }
   foodNear() { let best = null, bd = 260; for (const o of OBJS) { if (!o.def.edible || o.held || o.cached || o.inJar || o.bush || o.removed || o.r > 4.5 || o.def.alive || o.inWater) continue; const d = dist(o.x, o.y, this.x, this.y); if (d < bd && vSafe(o.x, o.y)) { bd = d; best = o; } } return best; }
   pickSpot(near, ok) { const L = visitorSpots(this.S.perches); if (!L.length) return null; let best = null, bs = -1e9;
+    const jf = FLOCK.map(f => vJayFear(this, f)), hl = clamp(vHandLike(this.kind)), still = Hand.present && Hand.speed < 30, own = this.group || vPop(this.kind), KO = KNOW.m[relKey(own)], KP = this.group && KNOW.m[vPop(this.kind)];
     for (const p of L) { const q = this.perchPos(p); if (!q || ok && !ok(q)) continue; let s = rnd(0, 200) - Math.abs(q[0] - (near ?? this.x)) * 0.8;
       if (VISITORS.some(v => { if (v === this) return false; const g = v.mode === 'fly' && v.goal ? v.perchPos(v.goal) : v.perch ? [v.x, v.y] : null; return g && Math.abs(g[0] - q[0]) < 16 && Math.abs(g[1] - q[1]) < 16; })) continue; // never on top of another, nor where one is about to land
-      for (const f of FLOCK) if (dist(f.b.cx, f.b.cy, q[0], q[1]) < 130) s -= 300; if (Hand.present && dist(Hand.x, Hand.y, q[0], q[1]) < 150) s -= 400; if (sqNear(q[0], q[1], 130)) s -= 300; if (this.wary(q[0], q[1])) s -= 900;
+      for (let i = 0; i < FLOCK.length; i++) { const f = FLOCK[i], d = dist(f.b.cx, f.b.cy, q[0], q[1]); if (d < 130 + jf[i] * 220) s -= 300 + jf[i] * 700; } /* (a jay that has chased them is given a wide berth) */
+      if (Hand.present) { const d = dist(Hand.x, Hand.y, q[0], q[1]); if (d < 150) s -= 400 * (1 - hl); if (hl > 0.25 && still && d < 320) s += 170 * hl; } /* (a hand that has fed them: they land nearer) */
+      s += vKnowSum(KO, q[0], q[1], 110) * 320 + vKnowSum(KP, q[0], q[1], 110) * 140; /* good places they know of (food), and bad (danger) */
+      if (sqNear(q[0], q[1], 130)) s -= 300; if (this.wary(q[0], q[1])) s -= 900;
       if (s > bs) { bs = s; best = p; } }
     return best; }
   *runSettle() { // a party flies in to the place the first of them chose; the others land close round it
@@ -170,7 +175,7 @@ class Visitor {
   // leaving: by the nearer edge of the world when it is close, otherwise up over the trees and away, out of sight above the
   // page (the view never shows the sky above y 160). A party goes together, the same way, a little apart.
   *runLeave() { this.leaving = true; const g = this.group; if (this.mode === 'perch') this.takeoff();
-    if (g && !g.out) { const v = View, onv = Math.abs(this.x - v.cx) < v.hw && Math.abs(this.y - v.cy) < v.hh, edge = this.x < W.w - this.x ? -1 : 1;
+    if (g && !g.out) { vMerge(g); const v = View, onv = Math.abs(this.x - v.cx) < v.hw && Math.abs(this.y - v.cy) < v.hh, edge = this.x < W.w - this.x ? -1 : 1;
       const side = Math.min(this.x, W.w - this.x) < 900 ? edge : onv ? (this.x < v.cx ? -1 : 1) : chance(0.5) ? -1 : 1, near = Math.min(this.x, W.w - this.x) < 900;
       g.out = { side, x: near ? (side < 0 ? -140 : W.w + 140) : this.x + side * rnd(650, 950), y: near ? rnd(250, 380) : rnd(30, 80) }; if (!g.leaving && (g.lead === this || this.fear < 0.75)) g.leaving = W.t; } /* (one bird bolting alone does not take the party; its leader going, or the time to go, does) */
     const o = g ? g.out : { x: this.x < W.w / 2 ? -140 : W.w + 140, y: 300 }, ox = g && g.lead !== this ? rnd(-40, 40) : 0, oy = g && g.lead !== this ? rnd(-25, 25) : 0, x0 = this.x, y0 = this.y;
@@ -191,7 +196,7 @@ class Visitor {
     if (!standable(x, s.s) || taken(x)) return;
     yield* this.flyTo({ surf: s.s, x }); if (o.removed || o.held) return; this.F = sign(o.x - this.x) || this.F;
     yield* this.pecks(rndi(3, 6), o.x); if (o.removed || o.held) return;
-    if (dist(o.x, o.y, this.x, this.y) < 18 * this.S.k) { removeObj(o); for (let i = 0; i < 3; i++) Parts.add({ kind: 'crumb', x: o.x, y: o.y, vx: rnd(-30, 30), vy: rnd(-50, -10), life: 1, c: '#d8c690' }); }
+    if (dist(o.x, o.y, this.x, this.y) < 18 * this.S.k) { if (o.droppedBy === 'hand' || o.fromHand) vFed(this, 'ate the ' + o.type + ' the hand dropped'); removeObj(o); this.foodCall(o.x, o.y, 0.7); for (let i = 0; i < 3; i++) Parts.add({ kind: 'crumb', x: o.x, y: o.y, vx: rnd(-30, 30), vy: rnd(-50, -10), life: 1, c: '#d8c690' }); }
     yield* this.look(rnd(1, 2));
   }
   *runSeeds() { // cling to flower heads and pick the seeds
@@ -199,7 +204,8 @@ class Visitor {
       const lead = this.flockLead(), c = lead ? lead.x : this.x; // feed alongside the rest of the flock
       const fl = FLOWERS.filter(f => !isWater(f.x) && !(f.x > 1120 && f.x < 1390) && Math.abs(f.x - c) < (lead ? 260 : 450) && Math.abs(f.x - this.x) < 600 && !this.wary(f.x, groundAt(f.x) - f.h) && !this.crowded(...flowerHead(f), 24) && !VISITORS.some(v => v !== this && (v.perch && v.perch.flower === f || v.mode === 'fly' && v.goal && v.goal.flower === f)) && vSafe(...flowerHead(f))); if (!fl.length) return;
       const f = pick(fl); if (!(yield* this.flyTo({ flower: f }))) return;
-      for (let k = 0, n = rndi(7, 15); k < n; k++) { this.peck = 1; if (chance(0.3)) Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#e8e0b0' }); yield* this.wait(rnd(0.3, 0.7)); if (chance(0.15)) yield* this.look(0.6); }
+      for (let k = 0, n = rndi(7, 15); k < n; k++) { this.peck = 1; if (chance(0.3)) Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#e8e0b0' }); yield* this.wait(rnd(0.3, 0.7)); if (chance(0.15 / (1 + this.mixed() * 0.4))) yield* this.look(0.6); } /* (in a mixed party, more eyes: it looks up less) */
+      this.foodCall(this.x, this.y, 0.4);
       if (chance(0.25 * vSongRate())) yield* this.sing();
     }
   }
@@ -217,7 +223,7 @@ class Visitor {
   *runBerries() { // flutter up to the bush and take a berry
     const an = Bush.anchors.filter(a => a.berry && !a.berry.removed && !a.berry.held && a.berry.ripe > 0.6); if (!an.length) return;
     const a = pick(an), o = a.berry; yield* this.flyPoint(o.x - this.F * 6, o.y + 3);
-    if (o.removed || o.held) return; this.peck = 1; yield* this.wait(0.25); Snd.pluck(o.x, o.y); removeObj(o); a.berry = null; this.held = 'berry';
+    if (o.removed || o.held) return; this.peck = 1; yield* this.wait(0.25); Snd.pluck(o.x, o.y); removeObj(o); a.berry = null; this.held = 'berry'; this.foodCall(o.x, o.y, 0.5);
     const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p); yield* this.wait(0.5); this.held = null; this.bill = 1; yield* this.wait(0.4);
   }
   *runSally() { // watch from a high perch; dart out after a passing insect and back
@@ -226,7 +232,7 @@ class Visitor {
     while (this.t < e) {
       yield* this.look(rnd(1, 3));
       const c = Ambient.critters().find(c => dist(c.x, c.y, this.x, this.y) < 260 && c.y < groundAt(c.x) - 8);
-      if (c && chance(0.5)) { yield* this.flyPoint(c.x, c.y); this.bill = 1; Snd.click(this.x, this.y, 3000, 6, 0.01, 0.12); if (dist(c.x, c.y, this.x, this.y) < 14) { c.x = chance(0.5) ? -900 : W.w + 900; c.tx = c.x; } if (home) yield* this.flyTo(home); }
+      if (c && chance(0.5)) { yield* this.flyPoint(c.x, c.y); this.bill = 1; Snd.click(this.x, this.y, 3000, 6, 0.01, 0.12); if (dist(c.x, c.y, this.x, this.y) < 14) { c.x = chance(0.5) ? -900 : W.w + 900; c.tx = c.x; if (home) KNOW.note(this.group || vPop(this.kind), 'food', home.surf ? home.x : this.x, this.perchPos(home) ? this.perchPos(home)[1] : this.y, 0.4); } if (home) yield* this.flyTo(home); } /* (a good perch for hunting from) */
       else if (home && chance(0.15)) { // a gnat too small to see: out in a short loop, a twist and a snap of the bill, and back to the same perch
         const hx = this.x, hy = this.y, ix = hx + rnd(50, 140) * (chance(0.5) ? 1 : -1), iy = Math.min(hy - rnd(-10, 70), groundAt(ix) - 30);
         yield* this.flyPoint(ix, iy); this.F = -this.F; this.bill = 1; Snd.click(this.x, this.y, 3000, 6, 0.01, 0.12); this.closed = false;
@@ -245,7 +251,7 @@ class Visitor {
     for (let i = 0, n = rndi(3, 6); i < n && this.fear < 0.3; i++) { this.tailK = 1; yield* this.sing(); yield* this.look(rnd(2.5, 6) / Math.max(0.6, vSongRate())); }
   }
   *runMob(f) { // scold a jay sitting too close: chip, flick, edge nearer, back off
-    const e = this.t + rnd(4, 8); for (const v of VISITORS) if (v !== this && v.kind === this.kind && dist(v.x, v.y, this.x, this.y) < 250 && !v.task) v.start('mob', v.runMob(f));
+    const e = this.t + rnd(4, 8); SIG.emit('scold', this.x, this.y - 8, this, { about: 'jay', s: 0.5, data: { at: f.b } }); for (const v of VISITORS) if (v !== this && v.kind === this.kind && dist(v.x, v.y, this.x, this.y) < 250 && !v.task) v.start('mob', v.runMob(f));
     while (this.t < e && FLOCK.includes(f)) { this.F = sign(f.b.cx - this.x) || this.F; yield* this.chip(rndi(2, 4)); this.wing = 0.5; if (f.m) { f.m.lockGaze(visitorHead(this), 1, 1); f.m.e.anger = clamp(f.m.e.anger + 0.03); } yield* this.wait(rnd(0.3, 0.7)); if (this.perch && this.perch.surf && chance(0.4)) yield* this.hopTo(this.x + sign(f.b.cx - this.x) * 12); }
   }
   *runHarry(f) { // the sootwing chases a flying jay, diving at its back
@@ -256,28 +262,31 @@ class Visitor {
   }
   *runHand() { // land on a very still finger for a moment
     const s = Hand.surf; if (!s) return; const u = rnd(0.3, 0.7); if (!(yield* this.flyTo({ hand: true, u }))) return;
-    const e = this.t + rnd(3, 8); while (this.t < e && Hand.surf && Hand.speed < 30) { if (chance(this.dt * 0.6)) this.F = -this.F; if (chance(this.dt * 1.2)) this.peck = 0.5; if (chance(this.dt * 2)) this.lookX = rnd(-1, 1); yield; }
-    if (Hand.speed >= 30) this.fear = clamp(this.fear + 0.4); const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p);
+    const t0 = this.t, e = this.t + rnd(3, 8); while (this.t < e && Hand.surf && Hand.speed < 30) { if (chance(this.dt * 0.6)) this.F = -this.F; if (chance(this.dt * 1.2)) this.peck = 0.5; if (chance(this.dt * 2)) this.lookX = rnd(-1, 1); yield; }
+    if (this.t - t0 > 2.5 && Hand.speed < 30) vFed(this, 'sat calmly on the finger', 0.1);
+    if (Hand.speed >= 30) { this.fear = clamp(this.fear + 0.4); REL.add(vPop(this.kind), 'hand', { fear: 0.1, like: -0.08 }, 'shaken off the finger'); } const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p);
   }
   // ---- reacting to danger (every frame, interrupts whatever it is doing) ----
   sense(dt) {
     if (this.leaving && this.taskName === 'leave') return;
-    let threat = null, s = 0;
-    if (Hand.present) { const d = dist(Hand.x, Hand.y, this.x, this.y); if (!(this.perch && this.perch.hand) && !(this.taskName === 'hand' && Hand.speed < 30) && (d < 45 || (d < 130 && Hand.speed > 110))) { threat = [Hand.x, Hand.y, 'hand']; s = d < 45 ? 0.6 : 0.4; } }
+    let threat = null, s = 0, tj = null;
+    if (Hand.present) { const d = dist(Hand.x, Hand.y, this.x, this.y), hl = clamp(vHandLike(this.kind)); if (!(this.perch && this.perch.hand) && !(this.taskName === 'hand' && Hand.speed < 30) && (d < 45 * (1 - hl * 0.5) || (d < 130 && Hand.speed > 110 + hl * 120))) { threat = [Hand.x, Hand.y, 'hand']; s = d < 45 ? 0.6 : 0.4; } } /* (a hand that has fed them may come closer) */
     for (const f of FLOCK) { const d = dist(f.b.cx, f.b.cy, this.x, this.y), chasing = f.m && f.m.task && f.m.task.name === 'chaseVisitor' && f.m.chaseV === this;
-      if (this.taskName === 'harry' || this.taskName === 'mob' && d > 35) continue;
+      if (this.taskName === 'harry' || (this.taskName === 'mob' || this.taskName === 'mobOwl') && d > 35) continue;
       const closing = ((f.b.vx || 0) * (this.x - f.b.cx) + (f.b.vy || 0) * (this.y - f.b.cy)) / Math.max(d, 1); // how fast it is coming this way
-      if (d < 26 || (chasing && d < 110) || (d < 70 && closing > 60) || (d < 110 && closing > 200)) { threat = [f.b.cx, f.b.cy, 'jay ' + Math.round(d) + ' v' + Math.round(Math.hypot(f.b.vx || 0, f.b.vy || 0))]; s = Math.max(s, chasing ? 0.45 : 0.3); } }
-    if (typeof SQ !== 'undefined' && SQ && SQ.visible) { const d = dist(SQ.x, SQ.y, this.x, this.y); if (d < 70 && (SQ.gaitK > 0.3 || d < 35)) { threat = [SQ.x, SQ.y, 'squirrel']; s = Math.max(s, 0.35); } }
-    if (threat) { this.cause = threat[2]; this.scare(threat[0], threat[1], s); return; }
+      if (d < 26 || (chasing && d < 110) || (d < 70 && closing > 60) || (d < 110 && closing > 200)) { threat = [f.b.cx, f.b.cy, 'jay ' + Math.round(d) + ' v' + Math.round(Math.hypot(f.b.vx || 0, f.b.vy || 0))]; s = Math.max(s, chasing ? 0.45 : 0.3); tj = f; this.chasedBy = chasing; } }
+    if (typeof SQ !== 'undefined' && SQ && SQ.visible) { const d = dist(SQ.x, SQ.y, this.x, this.y); if (d < 70 && (SQ.gaitK > 0.3 || d < 35)) { threat = [SQ.x, SQ.y, 'squirrel']; s = Math.max(s, 0.35); tj = null; } }
+    if (threat) { this.cause = threat[2]; this.threatJay = tj; this.scare(threat[0], threat[1], s); return; }
+    if (this.socialSense(dt)) return; /* what it hears from the others, the jays it keeps clear of, the owl */
     if (this.S.mobs && this.mode === 'perch' && !['mob', 'flee', 'leave', 'hand'].includes(this.taskName) && this.fear < 0.5 && this.t - (this.mobT || -99) > 25) { const j = nearestJay(this.x, this.y);
       if (j && j.d < 170 && j.f.b.grounded && (this.kind === 'sootwing' || VISITORS.some(v => v !== this && dist(v.x, v.y, this.x, this.y) < 220)) && chance(dt * 0.35)) { this.mobT = this.t; this.start('mob', this.runMob(j.f)); return; } }
     if (this.kind === 'sootwing' && this.taskName !== 'harry' && this.fear < 0.4 && this.t - (this.harryT || -99) > 30) { const j = nearestJay(this.x, this.y);
       if (j && !j.f.b.grounded && j.d < 220 && chance(dt * 1.5)) { this.harryT = this.t; this.start('harry', this.runHarry(j.f)); } }
   }
-  scare(x, y, s) {
+  scare(x, y, s, hop = 0) {
     if (this.taskName === 'flee' || this.taskName === 'leave') return;
     this.fear = clamp(this.fear + s * (0.35 + this.S.shy * 0.45)); this.start('flee', this.runFlee(x, y)); this.threat = { x, y, t: W.t }; // and keeps clear of that spot for a while
+    this.scared(x, y, s, hop); /* its alarm goes out to everyone; the party remembers the place, and the jay */
     for (const v of VISITORS) if (v !== this && dist(v.x, v.y, this.x, this.y) < 200 && v.taskName !== 'flee' && v.taskName !== 'leave') { v.fear = clamp(v.fear + s * 0.2); v.cause = 'flockmate'; v.start('flee', v.runFlee(x, y)); v.threat = this.threat; } // the flock goes up together
     for (const f of FLOCK) if (f.m && dist(f.b.cx, f.b.cy, this.x, this.y) < 500) f.m.onVisitorAlarm(this.x, this.y); // and the jays take note
   }
@@ -286,6 +295,111 @@ const sqNear = (x, y, r) => typeof SQ !== 'undefined' && SQ && SQ.visible && dis
 const vSafe = (x, y) => !FLOCK.some(f => dist(f.b.cx, f.b.cy, x, y) < 95) && !(Hand.present && dist(Hand.x, Hand.y, x, y) < 130) && !sqNear(x, y, 110);
 const visitorHead = v => ({ get x() { return v.headPt[0]; }, get y() { return v.headPt[1]; } });
 function nearestJay(x, y) { let best = null, bd = 1e9; for (const f of FLOCK) { if (f.role === 'leaver') continue; const d = dist(f.b.cx, f.b.cy, x, y); if (d < bd) { bd = d; best = f; } } return best ? { f: best, d: bd } : null; }
+
+// ---- the visitors among the others: what they hear, what they learn, whom they keep clear of ----
+// A party listens to everyone's alarms (its own kind's, the other small birds', the jays', the squirrel's: SIG), weighing
+// each by what it is about and who gave it; several in a short while and it gives the place up and leaves early. It
+// remembers (KNOW, per party while it is here, and for its kind as a whole, a little, between visits) where it fed well
+// and where it came to grief, and goes back to the good places; it keeps a wide berth of a jay that has chased it (REL, by
+// that jay); its food calls draw the others, and a party of another kind keeps company with it: a mixed flock, with more
+// eyes, so each looks up a little less. A hand that has fed its kind is let come nearer, and they come back sooner and
+// land closer to it. An owl found sitting by day is mobbed: chips and flicking wings from close by, the others come to
+// join in, and then they scatter, and keep away from that tree.
+let VGROUP_N = 0;
+const vA = k => (/^[aeiou]/.test(k) ? 'an ' : 'a ') + k; // (for the chronicle)
+const vPop = k => 'pop:' + k; // (the kind as a whole: what parties of it learn and pass on)
+const vHandLike = k => REL.get(vPop(k), 'hand').like;
+const vKnowSum = (L, x, y, r) => { if (!L) return 0; let s = 0; for (const e of L) if ((e.what === 'food' || e.what === 'danger') && Math.abs(e.x - x) < r && Math.abs(e.y - y) < r) s += e.v * Math.exp(-(W.t - e.t) / 1500); return s; };
+const vJayFear = (v, f) => { const k = jayKey(f); return Math.max(v.group ? REL.get(v.group, k).fear : 0, REL.get(vPop(v.kind), k).fear * 0.6); }; // (jays by the same names the squirrel uses: 'jay:main', ...)
+const vAbout = c => !c ? null : /^jay|avoids/.test(c) ? 'jay' : c === 'hand' ? 'hand' : c === 'squirrel' ? 'squirrel' : /owl/.test(c) ? 'owl' : /^sound/.test(c) ? 'sound' : /^heard /.test(c) ? c.slice(6) || null : null;
+const V_HEAR = ['alarm', 'scold', 'flee', 'hunt', 'food'], V_DANGER = { owl: 1, hawk: 1, 'cat-like': 1, cat: 1, hand: 0.55, jay: 0.45, squirrel: 0.4, sound: 0.3 };
+function vFed(v, note, k = 0.25) { const r = REL.add(vPop(v.kind), 'hand', { like: k, fam: 0.15 }, note); if (v.group) REL.add(v.group, 'hand', { like: k }, note);
+  socCount('vis.fedByHand'); chronicle(v.kind + ' #' + v.id + ' ' + note + ' → its kind\'s liking for the hand ' + r.like.toFixed(2)); vSave(v.kind); }
+// the party's own knowledge passes to its kind when it leaves (and is kept, lightly, for next time); a new party starts from it
+function vMerge(g) { const L = KNOW.m[relKey(g)]; if (L) for (const e of L) if (Math.abs(e.v) > 0.1) KNOW.note(vPop(g.kind), e.what, e.x, e.y, e.v * 0.8, 'flock'); vSave(g.kind); }
+function vForget(g) { if (!g.out) vMerge(g); const k = relKey(g); delete KNOW.m[k]; for (const r in REL.m) if (r.startsWith(k + '>')) delete REL.m[r]; } // (a party gone for good: what it knew lives on in its kind)
+function vInherit(g) { const L = KNOW.m[vPop(g.kind)]; if (L) for (const e of L) if (Math.abs(e.v) > 0.15) KNOW.note(g, e.what, e.x, e.y, e.v * 0.9, 'kind'); }
+function vSave(kind) { try { if (typeof MEM === 'undefined' || !MEM) return; const L = (KNOW.m[vPop(kind)] || []).filter(e => Math.abs(e.v) > 0.15).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 10);
+  (MEM.vpop || (MEM.vpop = {}))[kind] = { hand: +clamp(vHandLike(kind), -1, 1).toFixed(2), k: L.map(e => [e.what, Math.round(e.x), Math.round(e.y), +e.v.toFixed(2)]) }; } catch (e) { } }
+function vLoad() { try { const P = typeof MEM !== 'undefined' && MEM && MEM.vpop; if (!P || typeof P !== 'object') return; for (const kind in P) { if (!VSPEC[kind] || !P[kind] || typeof P[kind] !== 'object') continue; const o = P[kind];
+  if (Number.isFinite(o.hand)) REL.get(vPop(kind), 'hand').like = clamp(o.hand * 0.7, -1, 1); /* (time apart blurs it) */
+  if (Array.isArray(o.k)) for (const e of o.k.slice(0, 10)) if (Array.isArray(e) && (e[0] === 'food' || e[0] === 'danger') && [1, 2, 3].every(i => Number.isFinite(e[i]))) KNOW.note(vPop(kind), e[0], e[1], e[2], clamp(e[3], -1, 1) * 0.7 / 0.6, 'past'); } } catch (e) { } }
+Object.assign(Visitor.prototype, {
+  mixed() { let n = 0; for (const v of VISITORS) if (v.kind !== this.kind && v.mode === 'perch' && Math.abs(v.x - this.x) < 170 && Math.abs(v.y - this.y) < 120) n++; return n; },
+  // a fright of its own: an alarm call into the world (relayed calls die out after a couple of hops), and the party
+  // remembers the place, and which jay it was
+  scared(x, y, s, hop) { const about = vAbout(this.cause), g = this.group, own = g || vPop(this.kind);
+    if (hop < 2) SIG.emit('alarm', this.x, this.y - 8, this, { about, s: clamp(s * 1.6, 0.3, 1), life: 5, data: { hop } });
+    if (!hop) { KNOW.note(own, 'danger', this.x, this.y, -clamp(s * 2, 0.3, 1)); if (g) vAlarmLoad(g, s * (about === 'jay' && !this.chasedBy ? 0.6 : 1.1), about); }
+    if (this.threatJay && about === 'jay') { const f = this.threatJay, r = REL.add(own, jayKey(f), { fear: this.chasedBy ? 0.25 : 0.08, fam: 0.1 }, this.chasedBy ? 'chased us' : 'came at us'); REL.add(vPop(this.kind), jayKey(f), { fear: this.chasedBy ? 0.08 : 0.03 });
+      socCount('vis.jayScare'); if (this.chasedBy && r.fear > 0.45 && !r.told) { r.told = 1; chronicle(vA(this.kind) + ' party has learnt to fear ' + jayKey(f) + ' (fear ' + r.fear.toFixed(2) + ') after being chased at x=' + Math.round(this.x)); } this.threatJay = null; }
+    if (about === 'hand' && !hop) REL.add(vPop(this.kind), 'hand', { fear: 0.08, like: -0.05 }, 'frightened'); },
+  socialSense(dt) {
+    this.lsT = (this.lsT ?? rnd(0.3)) - dt; if (this.lsT > 0) return false; this.lsT = rnd(0.25, 0.35);
+    if (['flee', 'leave'].includes(this.taskName)) { this.sigT = W.t; return false; }
+    // a jay it has learnt to fear, settling close by: it slips away, quietly
+    if (this.mode === 'perch' && !['mob', 'mobOwl', 'hand', 'avoid'].includes(this.taskName) && this.t > (this.avoidT || 0)) for (const f of FLOCK) { const fr = vJayFear(this, f); if (fr < 0.4 || f.role === 'leaver' || !f.b.grounded) continue;
+      if (dist(f.b.cx, f.b.cy, this.x, this.y) < 70 + 130 * fr) { this.avoidT = this.t + 20; socCount('vis.avoidJay'); if (chance(0.2)) chronicle(this.kind + ' #' + this.id + ' quietly moves off as ' + jayKey(f) + ' settles near (fear ' + fr.toFixed(2) + ')');
+        const away = sign(this.x - f.b.cx) || 1; this.start('avoid', this.runGoTo(this.x + away * rnd(150, 260), 120)); return true; } }
+    // the owl, found sitting by day
+    const O = typeof OWL !== 'undefined' ? OWL : null;
+    if (O && O.here && O.mode === 'perch' && W.night < 0.7 && !this.owlFound && this.taskName !== 'mobOwl') { const d = dist(O.x, O.y - 20, this.x, this.y);
+      if (d < 280 && chance(0.25 * (1 - d / 320) * (O.taskName === 'sit' ? 0.6 : 1.2))) { this.owlFound = true; KNOW.note(this.group || vPop(this.kind), 'danger', O.x, O.y, -1); socCount('vis.foundOwl');
+        chronicle(this.kind + ' #' + this.id + ' finds the owl on ' + (O.perch ? O.perch.surf.id : '?') + ' at x=' + Math.round(O.x) + ' (dayT ' + W.dayT.toFixed(3) + '): mobbing call'); SIG.emit('scold', O.x, O.y - 30, this, { about: 'owl', s: 1, life: 10 });
+        if (this.fear < 0.7) { this.start('mobOwl', this.runMobOwl()); return true; } } }
+    return this.listen();
+  },
+  listen() {
+    const L = SIG.near(this.x, this.y, 460, V_HEAR, 2), g0 = this.group; let best = null, bi = 0, food = null, mob = null;
+    for (const g of L) { if (g.t <= (this.sigT || 0) || g.from === this) continue; const mate = g.from && g.from.group && g.from.group === g0;
+      if (g.kind === 'food') { if (!mate && g.from !== this) food = g; continue; }
+      if (g.about === 'owl' && (g.kind === 'scold' || g.kind === 'alarm') && O_HERE()) { mob = g; continue; }
+      if (mate && g.kind === 'alarm') continue; // (a flockmate's fright already took the party up with it)
+      if (g.data && g.data.hop >= 2) continue;
+      const ck = callerKey(g.from), base = V_DANGER[g.about] ?? 0.5, w = ck === this.kind ? 1 : VSPEC[ck] ? 0.85 : ck.startsWith('jay') ? 0.75 : ck === 'squirrel' ? 0.6 : 0.5;
+      const I = base * w * (g.s ?? 1) * (0.4 + 0.6 * clamp(1 - dist(g.x, g.y, this.x, this.y) / 460)) * (g.kind === 'scold' ? 0.5 : 1) * (g.about === 'hand' ? 1 - clamp(vHandLike(this.kind)) * 0.7 : 1);
+      if (I > bi) { bi = I; best = g; this.heardCk = ck; } }
+    this.sigT = W.t;
+    if (mob && this.fear < 0.6 && this.t - (this.mobOwlT || -99) > 60 && dist(OWL.x, OWL.y, this.x, this.y) < 700 && !['mobOwl', 'mob', 'flee'].includes(this.taskName) && chance(this.S.mobs ? 0.8 : 0.5)) {
+      socCount('vis.joinMobOwl'); this.start('mobOwl', this.runMobOwl()); return true; }
+    if (best && bi > 0.12) { const g = best, ck = this.heardCk; socCount('vis.heard.' + (VSPEC[ck] ? (ck === this.kind ? 'own' : 'other') : ck.split(':')[0]));
+      if (this.group) vAlarmLoad(this.group, bi, g.about, ck);
+      if (bi > 0.3 && this.taskName !== 'mobOwl' && this.taskName !== 'mob') { this.cause = 'heard ' + (g.about || 'alarm'); if (ck !== this.kind) socCount('vis.eavesdropFlee'); this.scare(g.x, g.y, bi * 0.6, (g.data && g.data.hop || 0) + 1); return true; }
+      this.fear = clamp(this.fear + bi * 0.35); return false; }
+    if (food && this.mode === 'perch' && !this.task) this.foodHeard = { g: food, t: this.t };
+    else if (food) this.foodHeard = { g: food, t: this.t };
+    return false;
+  },
+  foodCall(x, y, s) { const g = this.group; if (g && W.t - (g.callT || -99) < 25) return; if (g) g.callT = W.t;
+    SIG.emit('food', x, y, this, { about: this.kind, s, life: 10 }); KNOW.note(g || vPop(this.kind), 'food', x, y, 0.5); socCount('vis.foodCall'); },
+  // keeping company: the food calls of another party, or a party of another kind feeding nearby
+  socialMove() {
+    const g = this.group, lead = this.flockLead(); if (lead && lead !== this) return null; // (the leader decides for the party; the rest follow it)
+    const fh = this.foodHeard; this.foodHeard = null;
+    if (fh && this.t - fh.t < 8 && chance(0.55)) { const tg = fh.g, d = Math.abs(tg.x - this.x); if (d > 60 && d < 700) { const other = tg.from && tg.from.kind !== this.kind;
+      socCount('vis.followFoodCall'); if (other) chronicle(vA(this.kind) + ' party follows ' + vA(tg.from.kind) + '\'s food call to x=' + Math.round(tg.x) + ' (a mixed flock forms)');
+      this.start('join', this.runGoTo(tg.x, 140)); return true; } }
+    if (this.t - (this.assocT || -99) > 45 && chance(0.25)) { this.assocT = this.t; let best = null, bd = 750;
+      for (const v of VISITORS) { if (v.kind === this.kind || v.mode !== 'perch' || v.leaving || (v.group && v.group.lead !== v)) continue; const d = Math.abs(v.x - this.x); if (d < bd && d > 220) { bd = d; best = v; } }
+      if (best) { socCount('vis.mixedJoin'); chronicle(vA(this.kind) + ' party goes to keep company with the ' + best.kind + 's at x=' + Math.round(best.x) + ' (mixed flock)'); this.start('join', this.runGoTo(best.x, 150)); return true; } }
+    return null;
+  },
+  *runGoTo(x, r) { const p = this.pickSpot(x + rnd(-r * 0.5, r * 0.5), q => Math.abs(q[0] - x) < r); if (p) yield* this.flyTo(p); yield* this.runPerch(); },
+  // mobbing the owl: in close, chipping and flicking, the others coming in; then they scatter
+  *runMobOwl() { const O = OWL; this.mobOwlT = this.t; socCount('vis.mobOwl'); if (!O.here) return;
+    const p = this.pickSpot(O.x, q => { const d = dist(q[0], q[1], O.x, O.y - 20); return d > 50 && d < 200; }); if (!p) { this.owlFound = true; return; }
+    yield* this.flyTo(p); const e = this.t + rnd(5, 10); this.owlFound = true;
+    while (this.t < e && O.here && O.taskName !== 'leave') { this.F = sign(O.x - this.x) || this.F; yield* this.chip(rndi(3, 5)); this.wing = 0.6; this.tailK = 1; this.puff = 0.6;
+      if (dist(O.x, O.y, this.x, this.y) < 260) { O.mobbed += 0.35; O.look = { x: this.x, y: this.y }; O.lookUntil = O.t + 1; }
+      if (chance(0.35)) SIG.emit('scold', this.x, this.y - 8, this, { about: 'owl', s: 0.8, life: 8 }); yield* this.wait(rnd(0.3, 0.8)); }
+    KNOW.note(this.group || vPop(this.kind), 'danger', O.x, O.y, -1); if (this.group) vAlarmLoad(this.group, 0.5, 'owl');
+    this.fear = clamp(this.fear + 0.3); yield* this.runFlee(O.x, O.y); },
+});
+const O_HERE = () => typeof OWL !== 'undefined' && OWL.here;
+// the alarms a party has heard lately add up (fading over a minute or so); past a point it gives the place up and goes
+function vAlarmLoad(g, I, about, ck) { g.alarm = g.alarm * Math.exp(-(W.t - g.alarmT) / 50) + I; g.alarmT = W.t;
+  if (g.alarm > 2.1 && !g.gaveUp && !g.leaving) { g.gaveUp = W.t; let n = 0; for (const v of VISITORS) if (v.group === g) { v.stay = Math.min(v.stay, rnd(2, 10)); n++; }
+    socCount('vis.giveUp'); chronicle(vA(g.kind) + ' party (' + n + ') gives up and leaves early after a run of alarms (load ' + g.alarm.toFixed(2) + ', last about ' + (about || '?') + (ck ? ' from ' + ck : '') + ')'); } }
 
 // ---- songs and calls ----
 function visitorSong(kind, t, x, y, g) { if (!Snd.ok || !t) return 1.2; return visitorSongTo(kind, t, Snd.out(x, y, 0.8, 0.3), g); }
@@ -316,15 +430,17 @@ function visitorCall(v, type) {
 const Visits = {
   next: rnd(35, 90), // the first visitors don't keep you waiting long
   update(dt) {
-    const day = W.dayT > 0.255 && W.dayT < 0.7 && W.rain < 0.4;
-    this.next -= dt * vActivity() * (1 - W.rain); // more parties early and late in the day, fewer at midday and in drizzle
+    const day = W.dayT > 0.245 && W.dayT < 0.7 && W.rain < 0.4; /* (from the dawn chorus) */
+    if (!this.popLoaded) { this.popLoaded = true; vLoad(); }
+    if (!(W.t < this.hkT)) { this.hkT = W.t + 2; this.hk = Math.max(0, ...Object.keys(VSPEC).map(k => clamp(vHandLike(k)))); } const hk = this.hk; /* (a kind the hand has fed comes back sooner) */
+    this.next -= dt * vActivity() * (1 - W.rain) * (1 + hk * 0.8); // more parties early and late in the day, fewer at midday and in drizzle
     if (this.next < 0) {
       this.next = rnd(70, 190);
-      if (day && VISITORS.length < 5) this.arrive(weightedPick(Object.keys(VSPEC), k => VSPEC[k].weight * (VISITORS.some(v => v.kind === k) ? 0.3 : 1)));
+      if (day && VISITORS.length < 5) this.arrive(weightedPick(Object.keys(VSPEC), k => VSPEC[k].weight * (VISITORS.some(v => v.kind === k) ? 0.3 : 1) * (1 + clamp(vHandLike(k)))));
     }
     for (let i = VISITORS.length - 1; i >= 0; i--) { const v = VISITORS[i], g = v.group;
       if (g && g.leaving && !v.leaving && v.taskName !== 'leave' && W.t > g.leaving + (v.stagger || (v.stagger = rnd(0.3, 2.5)))) v.start('leave', v.runLeave()); // a party goes together
-      v.sense(dt); v.update(dt); if (v.gone || v.x < -400 || v.x > W.w + 400) { if (v.perch && v.perch.flower) v.perch.flower.load = 0; VISITORS.splice(i, 1); } }
+      v.sense(dt); v.update(dt); if (v.gone || v.x < -400 || v.x > W.w + 400) { if (v.perch && v.perch.flower) v.perch.flower.load = 0; VISITORS.splice(i, 1); if (g && !VISITORS.some(u => u.group === g)) vForget(g); } }
     // jays glance at a visitor that sings or flits nearby
     for (const v of VISITORS) if ((v.mode === 'fly' || v.puff > 0.5) && chance(dt * 0.6)) { const j = nearestJay(v.x, v.y); if (j && j.d < 350 && j.f.m) j.f.m.lockGaze(visitorHead(v), rnd(0.8, 1.6), 1); }
     // flowers spring back once no one sits on them
@@ -336,12 +452,20 @@ const Visits = {
   arrive(kind) {
     const S = VSPEC[kind], n = rndi(S.flock[0], S.flock[1]), P = Visitor.prototype, v0 = View;
     const L = visitorSpots(S.perches).filter(p => { const q = P.perchPos(p); return q && !isWater(q[0]) && vSafe(q[0], q[1]) && !FLOCK.some(f => dist(f.b.cx, f.b.cy, q[0], q[1]) < 250) && !sqNear(q[0], q[1], 250); }); if (!L.length) return; /* not straight in beside a jay */
-    const dest = pick(L), [dx, dy] = P.perchPos(dest); let side = chance(0.5) ? -1 : 1, x = dx + side * rnd(450, 750);
+    // where to: a place the party's kind knows to be good, near others already feeding, near a hand that has fed them; not
+    // where they came to grief before
+    const KP = KNOW.m[vPop(kind)], hl = clamp(vHandLike(kind)); let dest = null, ds = -1e9, dsk = 0;
+    for (const p of L) { const [qx, qy] = P.perchPos(p); let sc = rnd(0, 300) + vKnowSum(KP, qx, qy, 120) * 420;
+      if (VISITORS.some(v => v.kind !== kind && v.mode === 'perch' && dist(v.x, v.y, qx, qy) < 350)) sc += 160; /* (company: a mixed party) */
+      if (hl > 0.25 && Hand.present && Hand.speed < 40 && dist(Hand.x, Hand.y, qx, qy) < 400) sc += 300 * hl;
+      if (sc > ds) { ds = sc; dest = p; dsk = vKnowSum(KP, qx, qy, 120); } }
+    const [dx, dy] = P.perchPos(dest); let side = chance(0.5) ? -1 : 1, x = dx + side * rnd(450, 750);
     if (x < -100 || x > W.w + 100) { side = -side; x = dx + side * rnd(450, 750); }
     let y = Math.min(rnd(250, 420), dy - 150);
     if (onScreen(x, y, 90)) { const ex = side > 0 ? v0.cx + v0.hw + 90 : v0.cx - v0.hw - 90; if (Math.abs(ex - dx) < 1100 && ex > -150 && ex < W.w + 150) x = ex; else y = rnd(30, 90); }
     if (onScreen(x, y, 90)) y = rnd(30, 90);
-    const group = { lead: null, dest, stay: rnd(130, 300) };
+    const group = { lead: null, dest, stay: rnd(130, 300), kind, id: ++VGROUP_N, relId: 'party:' + kind + ':' + (VGROUP_N), alarm: 0, alarmT: W.t, bed: rnd(0.72, 0.775), n };
+    vInherit(group); socCount('vis.arrive.' + kind); if (dsk > 0.15) { socCount('vis.arriveKnown'); chronicle(n + ' ' + kind + (n > 1 ? 's' : '') + ' arrive and head for a place their kind has fed well before (x=' + Math.round(dx) + ', ' + dsk.toFixed(2) + ')'); }
     for (let i = 0; i < n; i++) { const v = new Visitor(kind, x + side * i * rnd(22, 36), y + rnd(-14, 14), group); v.F = -side; if (!group.lead) group.lead = v; VISITORS.push(v); }
     if (DEBUG && mind) mind.note(n + ' ' + kind + (n > 1 ? 's' : '') + ' arrived');
   },
