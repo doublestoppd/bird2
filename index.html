@@ -5897,20 +5897,27 @@ const HWRIST = [7, 0]; // where the sleeve meets the hand (it bends there)
 const HPALM = [[0, -12.5], [17, -14.5], [31, -14], [34, -6], [34, 4], [31, 13.5], [18, 14.5], [0, 12.5]];
 // its card: a warm, friendly paper tone (not a skin you could name) and a sleeve in a soft periwinkle with a paler cuff
 const HAND_INK = { skin: '#f4c9ae', sleeve: '#9eabe0', cuff: '#c9d0f4' };
+const HAND_TASKS = new Set(['visit', 'takeFood', 'steal', 'gift', 'solicit']); // a bird busy with the hand keeps it from withdrawing
 const Hand = {
   ink: HAND_INK, present: false, vis: 0, x: 1100, y: 1300, tx: 1100, ty: 1300, vx: 0, vy: 0, speed: 0, acc: 0, holding: null, pose: 'relax', cur: null,
   stillT: 0, idleT: 0, lastInput: -99, drag: false, reach: null, surf: null, th: -PI / 2, sy: 1, snapT: -1, flip: 1, petT: 0, touchCD: 0, anchor: [0, 0], wr: [0, 0],
   init() { this.cur = JSON.parse(JSON.stringify(HPOSE.relax)); this.surf = new HandSurface(); },
   appear(x, y) { if (!this.present && this.vis < 0.2) { this.x = x + rnd(-10, 10); this.y = y + 70; this.vx = 0; this.vy = 0; this.vis = 0; this.th = -PI / 2; } this.present = true; this.lastInput = W.t; },
   input() { this.lastInput = W.t; },
-  reachTo(x, y, then) { this.appear(x, y); const d = dist(this.x, this.y, x, y); this.reach = { x, y, t: 0, dur: clamp(0.25 + d / 900, 0.3, 0.85), x0: this.x, y0: this.y, then }; this.drag = false; },
+  // o: an object to reach for; the reach keeps track of it if it rolls or is knocked while the hand is on its way
+  reachTo(x, y, then, o) {
+    // a hand left out of sight (the view has moved on) comes in afresh from below, rather than sweeping across the world
+    if (this.present) { const [sx, sy] = toScreen(this.x, this.y), m = 80; if (sx < -m || sx > View.sw + m || sy < -m || sy > View.sh + m) { this.present = false; this.vis = 0; } }
+    this.appear(x, y); const d = dist(this.x, this.y, x, y); this.reach = { x, y, t: 0, dur: clamp(0.25 + d / 900, 0.3, 0.85), x0: this.x, y0: this.y, then, o }; this.drag = false; },
   startDrag() { this.drag = true; this.reach = null; this.input(); },
   release(o) { if (this.holding === o) { this.holding = null; o.held = null; } },
   grabObj(o) { if (o.held && o.held !== this && o.held.release) o.held.release(o); o.held = this; o.bush = null; o.inJar = false; o.cached = 0; this.holding = o; o.release = (ob) => { if (this.holding === ob) this.holding = null; ob.held = null; }; o.droppedBy = 'hand'; Snd.click(o.x, o.y, 1800, 2, 0.02, 0.1); mind && mind.onHandTook(o); },
   catchObj(o) { if (this.holding) return; this.grabObj(o); },
-  letGo(throwIt) {
+  // v: the throw's velocity (the finger's flick, from the input code); without it, the hand's own
+  letGo(throwIt, v) {
     const o = this.holding; if (!o) return; this.letGoT = W.t; this.holding = null; o.held = null; o.rest = false; o.droppedBy = 'hand'; o.dropT = W.t; o.dropY = o.y;
-    o.vx = throwIt ? clamp(this.vx, -900, 900) : this.vx * 0.3; o.vy = throwIt ? clamp(this.vy, -900, 900) : this.vy * 0.3;
+    const tv = v || [this.vx, this.vy], k = Math.min(1, 900 / (Math.hypot(tv[0], tv[1]) || 1)); /* (capped along its direction, so a hard flick keeps its aim) */
+    o.vx = throwIt ? tv[0] * k : this.vx * 0.3; o.vy = throwIt ? tv[1] * k : this.vy * 0.3;
     if (throwIt) { Snd.swish(this.x, this.y, 1); for (const m of flockMinds()) m.onThrow(o); }
   },
   snap() { this.snapT = 0; },
@@ -5939,12 +5946,16 @@ const Hand = {
     const v = View;
     this.idleT = W.t - this.lastInput;
     const birdOn = FLOCK.some(f => f.b.surf === this._surf && f.b.grounded);
-    if (this.present && !this.drag && !this.reach && this.idleT > (this.holding ? 30 : 11) && !birdOn) this.present = false;
+    // left alone, the hand withdraws after a while; not while a bird is on it or on its way to it (a still hand is what
+    // they wait for). Anything it holds is put down first, where it is, rather than carried away out of the world.
+    const wanted = birdOn || FLOCK.some(f => f.m && f.m.task && HAND_TASKS.has(f.m.task.name));
+    if (wanted) this.wantT = W.t; /* (and once the bird has gone, it lingers a few seconds before it goes too) */
+    if (this.present && !this.drag && !this.reach && this.idleT > (this.holding ? 30 : 18) && !wanted && W.t - (this.wantT || -99) > 8) { this.present = false; if (this.holding) this.letGo(false); }
     let tx = this.tx, ty = this.ty;
     if (this.reach) {
-      const r = this.reach; r.t += dt; const u = ease(clamp(r.t / r.dur)); tx = lerp(r.x0, r.x, u); ty = lerp(r.y0, r.y, u) - Math.sin(u * PI) * 20;
+      const r = this.reach; if (r.o && !r.o.held && !r.o.removed) { r.x = r.o.x; r.y = r.o.y; } r.t += dt; const u = ease(clamp(r.t / r.dur)); tx = lerp(r.x0, r.x, u); ty = lerp(r.y0, r.y, u) - Math.sin(u * PI) * 20;
       if (r.t >= r.dur) { this.reach = null; this.tx = r.x; this.ty = r.y; if (r.then) r.then(); }
-    } else if (!this.present) { ty = this.y + 30; tx = this.x; }
+    } else if (!this.present) { ty = this.vis > 0 ? this.y + 30 : this.y; tx = this.x; } /* sinks away as it fades, then rests (out of sight) */
     else if (!this.drag) { tx = this.tx; ty = this.ty; }
     this.tx = tx; this.ty = ty;
     // ground collision for the fingertip
@@ -5969,12 +5980,16 @@ const Hand = {
     const P = HPOSE[pose], kk = pose.startsWith('snap') ? 30 : 7;
     for (const f in P) for (let i = 0; i < P[f].length; i++) this.cur[f][i] = damp(this.cur[f][i], P[f][i], kk, dt);
     this.perchK = damp(this.perchK || 0, pose === 'perch' ? 1 : 0, 5, dt);
-    // orientation: arm comes from below the screen
-    const [hsx] = toScreen(this.x, this.y);
-    const ax = View.sw * 0.5 + (hsx - View.sw * 0.5) * 1.35 + (hsx > View.sw * 0.5 ? 1 : -1) * View.sw * 0.12;
+    // orientation: the arm comes from below the screen, from the side nearer the middle, so the hand (which reaches
+    // away from it) keeps its body in view even at the edge of a narrow phone screen. It turns round only once the
+    // fingertip is well past the middle (never while a bird is standing on it).
+    const [hsx] = toScreen(this.x, this.y), mid = View.sw * 0.5, hys = View.sw * 0.1;
+    if (!this.face) this.face = hsx > mid ? 1 : -1;
+    if (!birdOn) { if (hsx > mid + hys) this.face = 1; else if (hsx < mid - hys) this.face = -1; }
+    const ax = hsx - this.face * Math.max(130, View.sw * 0.22);
     const aw = toWorld(ax, View.sh + 260 * Math.max(1, View.sh / 800)); this.anchor[0] = damp(this.anchor[0] || aw[0], aw[0], 4, dt); this.anchor[1] = aw[1];
     const armA = Math.atan2(this.y - this.anchor[1], this.x - this.anchor[0]);
-    const horiz = this.anchor[0] > this.x ? PI : 0;
+    const horiz = this.face > 0 ? 0 : PI;
     let thT = armA + wrapAng(horiz + (horiz ? 0.06 : -0.06) - armA) * this.perchK * 0.92; // (the short way round: never swinging down through the floor)
     if (this.holding) thT = armA + wrapAng(horiz + (horiz ? 0.5 : -0.5) - armA) * 0.5;
     this.th = dampAng(this.th, thT, 8, dt);
@@ -5986,7 +6001,7 @@ const Hand = {
     this._surf.update(this);
     // contacts with bird & objects
     this.touchCD -= dt; this.petting = Math.max(0, (this.petting || 0) - dt);
-    if (this.present && this.vis > 0.5) this.contacts(dt);
+    if (this.present && this.vis > 0.8) this.contacts(dt); /* (not while it is still fading in from below the page) */
     if (this.present && dist(this.x, this.y, this.x, groundAt(this.x)) < 50) pushers.push({ x: this.x, y: this.y, r: 22, s: clamp(this.vx / 100, -1.5, 1.5) });
   },
   // forward kinematics in hand-local frame, then to world; contact point = index tip (or pinch)
@@ -6026,6 +6041,7 @@ const Hand = {
       let hit = null;
       for (const [n, x, y, r] of parts) { const d = dist(tip[0], tip[1], x, y); if (d < r + 4) { hit = { n, x, y, d }; break; } }
       if (!hit || b.surf === this._surf) continue;
+      if (this.reach) break; /* reaching on its own (to where you tapped): passing a bird is not a touch, still less a poke */
       const rel = this.speed;
       if (rel > 380 && this.touchCD <= 0) { this.touchCD = 0.6; m.onPoke(hit.n, rel); }
       else if (rel > 6) { this.petting = 0.4; m.onStroke(withBird(b, () => this.whichPart(hit, b)), this.vx, this.vy, dt); }
@@ -6121,7 +6137,7 @@ class HandSurface { // the extended index finger as a perch
   top(x) { if (x < this.x0 - 2 || x > this.x1 + 2) return null; const t = clamp((x - this.a[0]) / ((this.b[0] - this.a[0]) || 1)); return lerp(this.a[1], this.b[1], t); }
   slope() { return (this.b[1] - this.a[1]) / ((this.b[0] - this.a[0]) || 1); }
   thick() { return 4; }
-  onLand(b) { const f = memberOf(b); if (f && f.m) f.m.onPerchHand(); }
+  onLand(b) { const f = memberOf(b); if (f && f.m) f.m.onPerchHand(); Hand.y += 5 * ((b.bs || B_SCALE) / B_SCALE); } /* the finger gives a little under the bird's weight, and eases back */
 }
 Object.defineProperty(Hand, 'surf', { get() { return this._surf && this._surf.active ? this._surf : null; }, set(v) { this._surf = v; } });
 
@@ -9046,7 +9062,7 @@ function updateCam(dt) {
     // left alone for a minute, the camera goes to watch one of the animals (see idleWatch); otherwise a gentle follow when asked
     const idle = W.t - Input.lastT;
     if (Cam.watch && Cam.watch.pinned) idleWatch(dt); /* a marker was tapped: follow that animal until told otherwise */
-    else if (Cam.follow <= 0 && started && idle > IDLE_WATCH) idleWatch(dt); else Cam.watch = null;
+    else if (Cam.follow <= 0 && started && idle > IDLE_WATCH && !Input.ptrs.size) idleWatch(dt); else Cam.watch = null; /* (a finger resting on the screen, holding the hand out, is someone there) */
     if (Cam.follow > 0) {
       const [sx, sy] = toScreen(bird.cx, bird.cy); const mx = View.sw * 0.28, my = View.sh * 0.25;
       let tx = View.cx, ty = View.cy;
@@ -9065,7 +9081,18 @@ function glideTo(x, y) { Cam.glide = { x0: View.cx, y0: View.cy, x, y: clamp(y, 
 const SHOW_INTRO = !SEARCH.has('nointro') && !SEARCH.has('auto'), HAND_ON = !SEARCH.has('nohand');
 // ---------- input ----------
 const LONGPRESS = 420; // ms a finger rests before the hand comes
-const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
+const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [], lift: 0 };
+// On a touch screen the hand rides a little above the finger, so the finger never hides the fingertip or what it holds
+// (a mouse pointer covers nothing: there it sits right on the pointer). Screen pixels.
+const TOUCH_LIFT = 34;
+// the finger's own speed over the last moments (screen px/s), counting any pause before it lifted: a flick that stopped
+// before letting go is no flick
+function fingerVel(now) { const h = Input.vHist.filter(q => now - q[0] < 100); if (!h.length) return [0, 0]; let dx = 0, dy = 0; for (const q of h) { dx += q[1]; dy += q[2]; } const span = Math.max(0.05, (now - h[0][0]) / 1000 + 0.016); return [dx / span, dy / span]; }
+const nearHandAt = (sx, sy) => { if (!(HAND_ON && Hand.present && Hand.vis > 0.6)) return false; const [hsx, hsy] = toScreen(Hand.x, Hand.y), [wsx, wsy] = toScreen(Hand.wr[0], Hand.wr[1]); return dist(sx, sy, hsx, hsy) < 46 || dist(sx, sy, (hsx + wsx) / 2, (hsy + wsy) / 2) < 40; };
+// the small thing (if any) a tap at this world point means: the reach is a little wider than the thing, more so zoomed out
+function objAt(wx, wy) { let best = null, bd = 26 / Math.max(0.6, View.z) + 8; for (const o of OBJS) { if (o.held || o.removed || (o.def.flies && !o.grounded)) continue; const d = dist(o.x, o.y, wx, wy); if (d < bd) { bd = d; best = o; } } return best; }
+function reachGrab(o) { Hand.reachTo(o.x, o.y, () => { if (!o.held && !o.removed && !Hand.holding && dist(Hand.x, Hand.y, o.x, o.y) < 30) { if (o.bush) Snd.pluck(o.x, o.y); Hand.grabObj(o); } }, o); }
+const setCursor = c => { if (canvas.style.cursor !== c) canvas.style.cursor = c; };
 function onDown(e) {
   if (!started) return; e.preventDefault(); if (e.pointerType === 'mouse' && e.button !== 0) return; try { canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId); } catch (err) { }
   Snd.init(); Input.lastT = W.t; Cam.glide = null; Cam.auto = false;
@@ -9081,13 +9108,13 @@ function onDown(e) {
   const sx = e.clientX, sy = e.clientY; Input.startS = [sx, sy]; Input.lastS = [sx, sy]; Input.downT = performance.now(); Input.vHist = [];
   // indicator tap?
   { const k = Indicator.hit(sx, sy); if (k) { Input.mode = 'ind'; Input.ind = k; return; } } // a marker pressed: glide there on release, unless it turns into a drag
-  const [hsx, hsy] = toScreen(Hand.x, Hand.y); const [wsx, wsy] = toScreen(Hand.wr[0], Hand.wr[1]);
-  const nearHand = HAND_ON && Hand.present && Hand.vis > 0.6 && (dist(sx, sy, hsx, hsy) < 46 || dist(sx, sy, (hsx + wsx) / 2, (hsy + wsy) / 2) < 40);
-  if (nearHand) { Input.mode = 'handPending'; const [wx, wy] = toWorld(sx, sy); Input.handOff = [Hand.x - wx, Hand.y - wy]; }
+  Input.lift = e.pointerType === 'touch' ? TOUCH_LIFT : 0;
+  if (nearHandAt(sx, sy)) { Input.mode = 'handPending'; const [wx, wy] = toWorld(sx, sy); Input.handOff = [Hand.x - wx, Hand.y - wy]; if (e.pointerType === 'mouse') setCursor('grabbing'); }
   else Input.mode = 'pending';
   Cam.vx = Cam.vy = 0;
 }
 function onMove(e) {
+  if (started && e.pointerType === 'mouse' && !Input.ptrs.size) setCursor(nearHandAt(e.clientX, e.clientY) ? 'grab' : ''); /* hovering over the hand: it can be taken */
   if (!started) return; if (!Input.ptrs.has(e.pointerId)) return; e.preventDefault();
   Input.ptrs.set(e.pointerId, [e.clientX, e.clientY]); Input.lastT = W.t;
   const sx = e.clientX, sy = e.clientY;
@@ -9097,14 +9124,14 @@ function onMove(e) {
     View.cx -= (c[0] - P.c[0]) / View.z; View.cy -= (c[1] - P.c[1]) / View.z; P.c = c; clampCam(); return;
   }
   const moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
-  if (Input.mode === 'handPending' && moved > 4) { Input.mode = 'hand'; Hand.startDrag(); }
+  if (Input.mode === 'handPending' && moved > 4) { Input.mode = 'hand'; Hand.startDrag(); Input.vHist = []; }
   if (Input.mode === 'pending' && moved > 9 && performance.now() - Input.downT < LONGPRESS) { Input.mode = 'pan'; Input.panning = true; }
   if (Input.mode === 'ind' && moved > 9) { Input.mode = 'pan'; Input.panning = true; Input.ind = null; }
-  if (Input.mode === 'summon' && moved > 24 && Hand.reach && Hand.reach.t < Hand.reach.dur * 0.5) { Hand.reach = null; Hand.present = false; Input.mode = 'pan'; Input.panning = true; } // it was a slow pan after all
-  if (Input.mode === 'hand') { const [wx, wy] = toWorld(sx, sy); Hand.tx = wx + Input.handOff[0]; Hand.ty = wy + Input.handOff[1]; Hand.input(); }
-  if (Input.mode === 'pan') {
-    const dx = sx - Input.lastS[0], dy = sy - Input.lastS[1]; View.cx -= dx / View.z; View.cy -= dy / View.z; clampCam();
-    const t = performance.now(); Input.vHist.push([t, dx, dy]); while (Input.vHist.length && t - Input.vHist[0][0] > 90) Input.vHist.shift();
+  if (Input.mode === 'summon' && moved > 24 && Hand.reach && Hand.reach.t < Hand.reach.dur * 0.5) { Hand.reach = null; if (!Input.wasPresent) Hand.present = false; else { Hand.tx = Hand.x; Hand.ty = Hand.y; } Input.mode = 'pan'; Input.panning = true; } // it was a slow pan after all (a hand that was already out stays)
+  if (Input.mode === 'hand') { handFollow(sx, sy); Hand.input(); }
+  if (Input.mode === 'pan' || Input.mode === 'hand') {
+    const dx = sx - Input.lastS[0], dy = sy - Input.lastS[1]; if (Input.mode === 'pan') { View.cx -= dx / View.z; View.cy -= dy / View.z; clampCam(); }
+    const t = performance.now(); Input.vHist.push([t, dx, dy]); while (Input.vHist.length && t - Input.vHist[0][0] > 120) Input.vHist.shift();
   }
   Input.lastS = [sx, sy];
 }
@@ -9114,39 +9141,65 @@ function onUp(e) {
   if (Input.mode === 'pinch') { if (Input.ptrs.size === 0) { Input.mode = null; Cam.pinch = null; } else { Cam.pinch = null; Input.mode = 'pan'; Input.panning = true; Input.lastS = [...Input.ptrs.values()][0]; } return; }
   const sx = e.clientX, sy = e.clientY, dt = performance.now() - Input.downT, moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
   if (Input.mode === 'ind' && Input.ind && Input.ind.t) { const t = Input.ind.t, w = nearestWatchable(t.x, t.y); glideTo(t.x, t.y); if (w) { Cam.auto = false; Cam.watch = Object.assign(w, { until: Infinity, pinned: true }); Cam.chase = true; } Input.ind = null; } /* and then keeps following it */
-  else if (Input.mode === 'handPending') { Hand.tapSelf(); }
-  else if (Input.mode === 'hand') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; if (Hand.holding && Hand.speed > 420) Hand.letGo(true); }
+  else if (Input.mode === 'handPending' || (Input.mode === 'hand' && moved < 12 && dt < 300)) { Hand.drag = false; tapHand(sx, sy); } /* (a tap that wobbled a few pixels is still a tap) */
+  else if (Input.mode === 'hand') {
+    Hand.drag = false; const v = fingerVel(performance.now());
+    // a flick throws what it holds, in the finger's direction and at its speed (the hand follows through a little);
+    // a slow release just leaves the hand where the finger was
+    if (Hand.holding && Math.hypot(v[0], v[1]) > 600) { const wv = [v[0] / View.z, v[1] / View.z]; Hand.letGo(true, wv); Hand.tx = Hand.x + wv[0] * 0.05; Hand.ty = Hand.y + wv[1] * 0.05; }
+  }
   else if (Input.mode === 'pending' && moved < 10 && dt < 500) tapWorld(sx, sy);
-  else if (Input.mode === 'pan') { const now = performance.now(); const h = Input.vHist.filter(q => now - q[0] < 90); if (h.length > 1) { const span = (h[h.length - 1][0] - h[0][0]) / 1000 || 0.016; let dx = 0, dy = 0; for (const q of h) { dx += q[1]; dy += q[2]; } Cam.vx = dx / span / View.z; Cam.vy = dy / span / View.z; } }
-  Input.mode = null; Input.panning = false;
+  else if (Input.mode === 'pan') { const v = fingerVel(performance.now()); Cam.vx = v[0] / View.z; Cam.vy = v[1] / View.z; }
+  Input.mode = null; Input.panning = false; if (e.pointerType === 'mouse') setCursor(nearHandAt(sx, sy) ? 'grab' : '');
 }
 // forget every finger on record and whatever they were doing (never a tap, a drop or a throw)
 function inputReset() {
   if (Input.mode === 'hand' || Input.mode === 'summon' || Hand.drag) { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; }
-  Input.ptrs.clear(); Cam.pinch = null; Input.mode = null; Input.panning = false; Input.vHist = []; Input.ind = null;
+  Input.ptrs.clear(); Cam.pinch = null; Input.mode = null; Input.panning = false; Input.vHist = []; Input.ind = null; setCursor('');
 }
 // the system took the touch (a swipe from the edge, a call): tidy up, but never treat it as a tap, a drop or a throw
 function onCancel(e) {
   if (!Input.ptrs.has(e.pointerId)) return; Input.ptrs.delete(e.pointerId);
-  if (Input.ptrs.size === 0) { if (Input.mode === 'hand' || Input.mode === 'summon') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; } Cam.pinch = null; Input.mode = null; Input.panning = false; Input.vHist = []; }
+  if (Input.ptrs.size === 0) { if (Input.mode === 'hand' || Input.mode === 'summon') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; } setCursor(''); Cam.pinch = null; Input.mode = null; Input.panning = false; Input.vHist = []; }
   else if (Input.mode === 'pinch') { Cam.pinch = null; Input.mode = 'pan'; Input.panning = true; Input.lastS = [...Input.ptrs.values()][0]; }
 }
 function inputUpdate() {
   if (HAND_ON && Input.mode === 'pending' && performance.now() - Input.downT > LONGPRESS) {
-    const [wx, wy] = toWorld(Input.lastS[0], Input.lastS[1]); Input.mode = 'summon'; Input.lastT = W.t;
-    Hand.reachTo(wx, wy, () => { if (Input.mode === 'summon') { Input.mode = 'hand'; Input.handOff = [0, 0]; Hand.startDrag(); Hand.tx = Hand.x; Hand.ty = Hand.y; } });
+    const [wx, wy] = toWorld(Input.lastS[0], Input.lastS[1] - Input.lift); Input.mode = 'summon'; Input.lastT = W.t; Input.wasPresent = Hand.present && Hand.vis > 0.3;
+    // held down on a small thing: the hand comes for it and picks it up, and the drag carries it
+    const o = Hand.holding ? null : objAt(...toWorld(Input.lastS[0], Input.lastS[1])); Input.sumObj = o;
+    Hand.reachTo(o ? o.x : wx, o ? o.y : wy, () => { if (Input.mode !== 'summon') return;
+      if (o && !o.held && !o.removed && !Hand.holding && dist(Hand.x, Hand.y, o.x, o.y) < 30) { if (o.bush) Snd.pluck(o.x, o.y); Hand.grabObj(o); }
+      const [fx, fy] = toWorld(Input.lastS[0], Input.lastS[1]); Input.mode = 'hand'; Input.handOff = o ? [Hand.x - fx, Hand.y - fy] : [0, -Input.lift / View.z]; Hand.startDrag(); Input.vHist = []; handFollow(Input.lastS[0], Input.lastS[1]); }, o);
   }
-  if (Input.mode === 'summon' && Hand.reach) { const [wx, wy] = toWorld(Input.lastS[0], Input.lastS[1]); Hand.reach.x = wx; Hand.reach.y = wy; Hand.input(); }
+  if (Input.mode === 'summon' && Hand.reach && !Input.sumObj) { const [wx, wy] = toWorld(Input.lastS[0], Input.lastS[1] - Input.lift); Hand.reach.x = wx; Hand.reach.y = wy; Hand.input(); }
+  // the hand stays under the finger even when the finger rests and the view moves beneath it (pushed at the screen's
+  // edge, or a pinch's other finger lifting)
+  if (Input.mode === 'hand' && Input.ptrs.size === 1) handFollow(Input.lastS[0], Input.lastS[1], true);
+}
+// where the dragged hand goes for a finger at (sx, sy). Taken by the fingertip itself on a touch screen, it slides up to
+// ride just above the finger; taken anywhere else (the palm, the wrist), it keeps the grip it was taken by.
+function handFollow(sx, sy, ease) {
+  const want = -Input.lift / View.z; if (ease && Input.handOff[1] > want) Input.handOff[1] = Math.max(want, Input.handOff[1] - 130 / View.z * (W.fdt || 0.016)); /* (about a quarter of a second) */
+  const [wx, wy] = toWorld(sx, sy); Hand.tx = wx + Input.handOff[0]; Hand.ty = wy + Input.handOff[1];
+}
+// a tap on the hand: on a small thing just beside it (not under the fingertip), take that; otherwise the hand's own tap
+// (let go of what it holds, open the tin, pick up what is at the fingertip, or snap its fingers)
+function tapHand(sx, sy) {
+  const [wx, wy] = toWorld(sx, sy), o = Hand.holding ? null : objAt(wx, wy);
+  if (o && dist(o.x, o.y, Hand.x, Hand.y) > 22) { reachGrab(o); return; }
+  const onTin = Math.abs(wx - Tin.x) < 24 && wy > Tin.y - 34 && wy < Tin.y + 4, tipOnTin = Math.abs(Hand.x - Tin.x) < 26 && Hand.y > Tin.y - 50 && Hand.y < Tin.y + 6;
+  if (!Hand.holding && onTin && !tipOnTin) { Hand.reachTo(Tin.x, Tin.y - 26, () => Hand.tapSelf()); return; }
+  Hand.tapSelf();
 }
 function tapWorld(sx, sy) {
   if (!HAND_ON) return;
   const [wx, wy] = toWorld(sx, sy);
   // tapping on an object: reach for it and pick it up
-  let best = null, bd = 26 / Math.max(0.6, View.z) + 8;
-  for (const o of OBJS) { if (o.held || (o.def.flies && !o.grounded)) continue; const d = dist(o.x, o.y, wx, wy); if (d < bd) { bd = d; best = o; } }
+  const best = objAt(wx, wy);
   const onTin = Math.abs(wx - Tin.x) < 24 && wy > Tin.y - 34 && wy < Tin.y + 4, onJar = Math.abs(wx - Jar.x) < 26 && wy > Jar.rim - 10 && wy < Jar.base;
   if (Hand.holding) { Hand.reachTo(wx, wy, () => { if (onJar && Hand.holding) { Hand.x = Jar.x; } }); return; }
-  if (best) { Hand.reachTo(best.x, best.y, () => { if (!best.held && !best.removed && dist(Hand.x, Hand.y, best.x, best.y) < 30) { Hand.grabObj(best); if (best.bush) Snd.pluck(best.x, best.y); } }); return; }
+  if (best) { reachGrab(best); return; }
   if (onTin) { Hand.reachTo(Tin.x, Tin.y - 26, () => Hand.tapSelf()); return; }
   const tb = FLOCK.map(f => f.b).find(b => dist(wx, wy, b.cx, b.cy) < 70);
   if (tb) { // tapping a bird itself: offer the hand nearby rather than lunging at it
@@ -9251,21 +9304,41 @@ function drawTabHead(c, kind) {
 // shown as a caption under the frame's arch; "tap" reads "click" where there is a mouse
 const TAP = typeof matchMedia === 'function' && matchMedia('(hover:hover)').matches ? 'click' : 'tap';
 const Hint = {
-  el: null, t: 0, shown: null,
-  show(key, text, delay = 0) {
-    if (!MEM) return; MEM.hints = MEM.hints || {}; if (MEM.hints[key]) return; MEM.hints[key] = 1;
-    setTimeout(() => { this.el = this.el || document.getElementById('note'); this.el.textContent = text.replace(/\btap\b/g, TAP); this.el.classList.add('on'); this.t = 5.5; }, delay);
+  // One caption at a time, each up long enough to read, then a pause before the next. A hint is only marked as seen once
+  // it has been shown; one that waits too long in line is dropped (unmarked), to come up again the next time it applies.
+  el: null, t: 0, gap: 0, q: [], clock: 0, startT: -1, lastW: -1, outT: 0, dragged: false, took: false,
+  show(key, text, delay = 0, keep = 8, when = null) { /* when: checked again as it comes up (it may no longer apply) */
+    if (!MEM) return; MEM.hints = MEM.hints || {}; if (MEM.hints[key] || this.q.some(h => h.key === key)) return;
+    this.q.push({ key, text, at: this.clock + delay / 1000, until: this.clock + delay / 1000 + keep, when });
   },
-  update(dt) { if (this.t > 0) { this.t -= dt; if (this.t <= 0 && this.el) this.el.classList.remove('on'); } },
+  update(dt) {
+    this.clock += dt;
+    if (this.t > 0) { if (this.cur && this.cur.when && !this.cur.when()) this.t = Math.min(this.t, 0.4); /* done already: let it go */
+      this.t -= dt; if (this.t <= 0) { if (this.el) this.el.classList.remove('on'); this.gap = 1.2; } return; }
+    if (this.gap > 0) { this.gap -= dt; return; }
+    if (!this.q.length || !MEM) return; MEM.hints = MEM.hints || {};
+    this.q = this.q.filter(h => this.clock < h.until && !MEM.hints[h.key]);
+    const h = this.q.find(h => this.clock >= h.at); if (!h) return;
+    this.q.splice(this.q.indexOf(h), 1); if (h.when && !h.when()) return; MEM.hints[h.key] = 1; this.cur = h;
+    this.el = this.el || document.getElementById('note'); this.el.textContent = h.text.replace(/\btap\b/g, TAP); this.el.classList.add('on'); this.t = 5.5;
+  },
   watch() {
-    if (!started) return;
-    if (W.t > 25 && !Hand.present && !(MEM.hints && MEM.hints.hand)) this.show('reach', 'press and hold to reach in');
-    if (Hand.present && Hand.vis > 0.8) this.show('hand', 'it is watching your hand');
-    if (Hand.holding && !Hand.holding.def.edible) this.show('drop', 'tap your hand to let go, or flick to throw', 2500);
-    if (Hand.holding && Hand.holding.def.edible) this.show('food', 'hold it out, and wait', 1500);
-    if (mind.task && mind.task.name === 'flee' && Hand.present) this.show('flee', 'slower', 600);
+    if (!started) return; const H = Hand, seen = MEM.hints || {};
+    if (this.startT < 0) this.startT = this.clock; const dt = this.lastW < 0 ? 0 : this.clock - this.lastW; this.lastW = this.clock;
+    if (H.present && H.vis > 0.5) this.outT += dt; if (H.drag) this.dragged = true; if (H.holding) this.took = true;
+    // first: that there is a hand at all
+    const out = () => H.present, held = e => () => H.holding && !H.holding.def.edible === !e, perched = () => FLOCK.some(f => f.b.surf && f.b.surf.kind === 'hand');
+    if (this.clock - this.startT > 15 && !H.present && !seen.hand) this.show('reach', 'press and hold to reach in', 0, 30, () => !H.present);
+    if (H.present && H.vis > 0.8) this.show('hand', 'it is watching your hand', 0, 8, out);
+    // then, while it is out: moving it, and taking things with it (only to someone who has not done so yet)
+    if (H.present && this.outT > 6 && !this.dragged && !H.reach) this.show('drag', 'drag your hand to move it', 0, 8, () => H.present && !this.dragged && !perched());
+    if (H.present && this.outT > 18 && !this.took && !seen.drop && !seen.food) this.show('take', 'tap a pebble or a berry to pick it up', 0, 8, () => H.present && !H.holding && !perched());
+    if (H.holding && !H.holding.def.edible) this.show('drop', 'tap your hand to let go, or flick to throw', 2500, 8, held(false));
+    if (H.holding && H.holding.def.edible) this.show('food', 'hold it out, and wait', 1500, 8, held(true));
+    if (mind.task && mind.task.name === 'flee' && H.present && mind.hand.d < 300) this.show('flee', 'slower: a quick hand frightens it', 600, 4, out);
+    if (H.present && !H.holding && !H.drag && mind.mem.trust > 0.3 && mind.hand.d < 110 && mind.e.fear < 0.2 && !(bird.surf && bird.surf.kind === 'hand')) this.show('pet', 'stroke it gently with a fingertip', 800, 6, () => H.present && !H.holding && mind.hand.d < 140 && !(bird.surf && bird.surf.kind === 'hand'));
     if (bird.surf && bird.surf.kind === 'hand') this.show('perch', 'it trusts you a little', 1200);
-    if (mind.task && mind.task.name === 'jar' && Hand.present === false) this.show('jar', 'it is thinking', 2500);
+    if (mind.task && mind.task.name === 'jar' && H.present === false) this.show('jar', 'it is thinking', 2500, 8, () => mind.task && mind.task.name === 'jar');
   },
 };
 // ---------- quality ----------
@@ -9677,7 +9750,7 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
 
