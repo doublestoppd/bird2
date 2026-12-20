@@ -503,14 +503,14 @@ function boot() {
   // going *down* does not count). Try on each of those until the audio is running; meanwhile a small label invites a tap.
   const sndEl = document.getElementById('snd'), evs = ['pointerup', 'touchend', 'click', 'keydown'];
   const unlock = () => {
-    if (document.hidden) return; Snd.init(); const c = Snd.ctx; if (!c) return; if (c.state === 'running') { done(); return; }
+    if (document.hidden) return; if (Snd.stale && started) { Snd.stale = false; Snd.rebuild(); setTimeout(checkAlive, 900); } Snd.init(); const c = Snd.ctx; if (!c) return; if (c.state === 'running') { done(); return; }
     try { const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0); } catch (e) { } // a silent blip wakes older iOS
     if (c.state === 'running') done(); else c.resume().then(() => { if (c.state === 'running') done(); }, () => { });
   };
-  const done = () => { sndEl.classList.remove('on'); if (Snd.ctx && !Snd.ctx.onstatechange) Snd.ctx.onstatechange = () => { if (Snd.ctx.state !== 'running' && !document.hidden) setTimeout(() => { if (Snd.ctx.state !== 'running' && !document.hidden) sndEl.classList.add('on'); }, 800); else if (Snd.ctx.state === 'running') sndEl.classList.remove('on'); }; };
+  const done = () => { sndEl.classList.remove('on'); if (Snd.ctx && !Snd.ctx.onstatechange) Snd.ctx.onstatechange = () => { if (Snd.ctx.state === 'interrupted') Snd.stale = true; if (Snd.ctx.state !== 'running' && !document.hidden) setTimeout(() => { if (Snd.ctx.state !== 'running' && !document.hidden) sndEl.classList.add('on'); }, 800); else if (Snd.ctx.state === 'running' && !Snd.stale) sndEl.classList.remove('on'); }; };
   for (const ev of evs) window.addEventListener(ev, unlock, true);
   const checkSnd = () => setTimeout(() => { if (!Snd.ctx || Snd.ctx.state !== 'running') sndEl.classList.add('on'); }, 1500); // offer a tap for sound only if Start didn't manage it
-  setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running') done(); }, 600); // however it started, hide the label once sound is on
+  setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running' && !Snd.stale) done(); }, 600); // however it started, hide the label once sound is on
   // Start must be a click (or Enter / Space): browsers, iOS above all, only let sound begin inside such a gesture
   document.getElementById('start').addEventListener('click', go);
   window.addEventListener('keydown', e => { if (!started && (e.key === 'Enter' || e.key === ' ')) go(e); });
@@ -522,7 +522,17 @@ function boot() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
+  // Back from the background: try to carry on. On iOS the context can come back dead (silent, even while 'running'), so
+  // there it is always rebuilt at the next tap, and the label asks for one; elsewhere it is rebuilt only if its clock has
+  // stopped. (A rebuilt context picks the music up where it was.)
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let hiddenAt = 0;
+  const checkAlive = () => { const c = Snd.ctx; if (!c || !started || document.hidden) return; const t0 = c.currentTime;
+    setTimeout(() => { if (Snd.ctx === c && !document.hidden && (c.state !== 'running' || c.currentTime - t0 < 0.1)) { Snd.stale = true; sndEl.classList.add('on'); } }, 450); };
+  const back = () => { if (!Snd.ctx || !started) return; Snd.ctx.resume().catch(() => { });
+    if (IOS && performance.now() - hiddenAt > 400) { Snd.stale = true; sndEl.classList.add('on'); } else setTimeout(checkAlive, 400); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else back(); });
+  window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
   window.__az = { CLOUDS, layerZoom, WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
