@@ -650,9 +650,23 @@ function frame(ts) {
     } else { updateWorld(dt * 0.3); Water.update(dt); }
   } catch (err) { if (stepErrs++ % 120 === 0) console.error(err); if (stepErrs > 180) recoverFromBadState(); }
   try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
+  const w1 = performance.now();
   try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
   Q.work = lerp(Q.work || 0, performance.now() - w0, 0.05);
+  if (PERF.on) perfHud(dt, w1 - w0, performance.now() - w1);
   if (DEBUG) try { debugPanel(); } catch (err) { }
+}
+// ?perf: a small readout of how the frames are going, to find slowdowns on a real phone: frames per second, the worst
+// frame of the last two seconds, time in the simulation and in drawing, the resolution in use, how much is on stage,
+// and the last few hitches (a frame over 50 ms) with where the camera was and what was happening
+const PERF = { on: SEARCH.has('perf'), el: null, n: 0, acc: 0, worst: 0, stepA: 0, drawA: 0, t: 0, hitches: [], shownT: 0 };
+function perfHud(dt, stepMs, drawMs) {
+  const P = PERF; if (!P.el) { P.el = document.createElement('div'); P.el.style.cssText = 'position:fixed;left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));z-index:30;background:rgba(255,246,234,.92);color:#5f4366;font:11px/1.35 ui-monospace,Menlo,monospace;padding:6px 8px;border-radius:8px;box-shadow:0 0 0 1.5px #eeaeb2;pointer-events:none;white-space:pre'; document.body.appendChild(P.el); }
+  P.n++; P.acc += dt; P.worst = Math.max(P.worst, dt * 1000); P.stepA += stepMs; P.drawA += drawMs;
+  if (dt > 0.05 && started) { P.hitches.push(`${Math.round(dt * 1000)}ms x${Math.round(View.cx)} z${View.z.toFixed(2)} ${mind && mind.task ? mind.task.name : ''}`); if (P.hitches.length > 4) P.hitches.shift(); }
+  if (P.acc >= 0.5) { const fps = P.n / P.acc, onStage = FLOCK.length + VISITORS.length + (SQ && SQ.visible ? 1 : 0) + (typeof OWL !== 'undefined' && OWL && OWL.here ? 1 : 0);
+    P.el.textContent = `${fps.toFixed(0)} fps  worst ${P.worst.toFixed(0)}ms\nsim ${(P.stepA / P.n).toFixed(1)}ms  draw ${(P.drawA / P.n).toFixed(1)}ms\nres ${View.dpr.toFixed(2)} (cap ${Q.dprCap})  zoom ${View.z.toFixed(2)}\nanimals ${onStage}  objects ${OBJS.length}` + (P.hitches.length ? '\nhitches:\n' + P.hitches.join('\n') : '');
+    P.n = 0; P.acc = 0; P.stepA = 0; P.drawA = 0; if (W.t - P.t > 2) { P.worst = 0; P.t = W.t; } }
 }
 // keep a copy of the save that broke things, then start afresh (once per tab, so a bug can't cause a reload loop)
 function recoverFromBadState() {
