@@ -7061,7 +7061,7 @@ void main() {
   gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
 }`,
   glass: `
-const float TS = 15.0;                                                       // pane size, css pixels
+const float TS = 7.5;                                                        // pane size, css pixels
 vec2 hash2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
 void main() {
   vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S, g = fc / TS, gi = floor(g), gf = fract(g);
@@ -7079,14 +7079,14 @@ void main() {
   col = mix(vec3(lum(col)), col, 1.55); col = mix(col, floor(col * 5.0 + 0.5) / 5.0, 0.35);
   vec2 r = hash2(id1 + 7.0); col *= 0.88 + 0.24 * r.x;                       // no two panes quite the same
   // light through the glass: brighter toward the middle of a pane, with streaks and ripples in it
-  float inner = smoothstep(0.0, 7.0, edge);
+  float inner = smoothstep(0.0, 3.5, edge);
   float streak = texture2D(P, vec2(dot(fc, vec2(cos(r.y * 6.28), sin(r.y * 6.28))) * 0.012, r.x)).g;
   float ripple = texture2D(P, fc / 140.0 + r).r;
   col *= 0.78 + 0.32 * inner + 0.16 * (streak - 0.5) + 0.12 * (ripple - 0.5);
   col += vec3(1.0, 0.96, 0.85) * 0.07 * inner * (0.5 + N * 0.5);           // a little glow
   // the lead came between the panes: dark, with a faint sheen along it
-  float lead = 1.0 - smoothstep(0.9, 1.8, edge);
-  vec3 came = vec3(0.07, 0.07, 0.08) + 0.1 * (1.0 - smoothstep(0.0, 0.8, abs(edge - 0.6))) * texture2D(P, fc / 60.0).r;
+  float lead = 1.0 - smoothstep(0.55, 1.15, edge);
+  vec3 came = vec3(0.07, 0.07, 0.08) + 0.1 * (1.0 - smoothstep(0.0, 0.5, abs(edge - 0.35))) * texture2D(P, fc / 60.0).r;
   col = mix(clamp(col, 0.0, 1.0), came, lead);
   gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
 }`,
