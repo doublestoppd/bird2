@@ -117,20 +117,24 @@ Mind.prototype.dropHere = function* (vx = 0, vy = 0) { const b = this.b; const o
 Mind.prototype.toss = function* () { const b = this.b; yield* this.doG(G.flick()); const o = b.drop(b.F * rnd(70, 150), -rnd(120, 220)); if (o) this.lockGaze(o, 1.4, 2); yield* this.wait(0.3); return o; };
 Mind.prototype.cacheHeld = function* (k = 1100) { // k: how far it will carry it (a jay emptying its pouch buries each nut close to the last)
   const b = this.b, o = b.held; if (!o) return;
-  let site = null;
+  let site = null, wl = this.cacheWatchers(b.x), risk = 0; const S = this.socS ? this.socS() : null, exp = S ? Math.min(1, this.socPilExp() / 2) : 0;
   for (let k = 0; k < 2; k++) {
     let bx = -1, bs = -1e9;
-    for (let i = 0; i < 6; i++) { const x = meadowX(b.x, k); if (!standable(x, GROUND)) continue; const hd = Hand.present ? Math.abs(x - Hand.x) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 40); const s = Math.min(hd, 500) - Math.abs(x - b.x) * 0.3 - (old ? 200 : 0) - (Math.abs(x - b.x) < 25 ? 120 : 0) + rnd(0, 100); if (s > bs) { bs = s; bx = x; } }
+    for (let i = 0; i < 6; i++) { const x = meadowX(b.x, k); if (!standable(x, GROUND)) continue; const hd = Hand.present ? Math.abs(x - Hand.x) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 40); let s = Math.min(hd, 500) - Math.abs(x - b.x) * 0.3 - (old ? 200 : 0) - (Math.abs(x - b.x) < 25 ? 120 : 0) + rnd(0, 100);
+      for (const w of wl) s += Math.min(Math.abs(x - w.x), 500) * 0.6 * w.risk; // well away from anyone who might come back for it
+      if (s > bs) { bs = s; bx = x; } }
     if (bx < 0) return;
     yield* this.goTo(bx - b.F * 14, GROUND);
-    // look around: am I being watched?
-    this.lockGaze({ x: b.x - b.F * 200, y: b.y - 60 }, 0.6, 2); yield* this.wait(0.6); this.lockGaze('hand', 0.5, 2); yield* this.wait(0.4);
+    // look around: am I being watched? (a bird that has lost caches, or stolen them, looks longer)
+    this.lockGaze({ x: b.x - b.F * 200, y: b.y - 60 }, 0.6, 2); yield* this.wait(0.6 + (S ? S.susp * 0.8 : 0)); this.lockGaze('hand', 0.5, 2); yield* this.wait(0.4);
     const watched = Hand.present && dist(Hand.x, Hand.y, b.x, b.y) < 380;
-    site = b.x + b.F * 16;
-    if (watched && chance(0.55 + this.mem.counts.stolen * 0.15) && k === 0) {
+    site = b.x + b.F * 16; wl = this.cacheWatchers(site);
+    risk = 1 - wl.reduce((a, w) => a * (1 - w.risk), 1); const feint = clamp(risk * (0.2 + (S ? S.susp : 0) + 0.35 * exp));
+    if (k === 0 && (watched && chance(0.55 + this.mem.counts.stolen * 0.15) || risk > 0.1 && chance(feint))) {
       yield* this.doG(G.dig([site, groundAt(site)])); // a feint: pretend, then leave with it
       if (DEBUG) this.note('fake cache (watched)');
-      yield* this.glanceViewer(0.7); continue;
+      if (wl.length && !watched && this.relId) chronicle(this.relId + ', watched by ' + wl.map(w => w.id).join(' & ') + ', pretended to bury its ' + o.type + ' at x=' + Math.round(site) + ' and carried it off (risk ' + risk.toFixed(2) + ')');
+      if (watched) yield* this.glanceViewer(0.7); continue;
     }
     break;
   }
@@ -138,12 +142,30 @@ Mind.prototype.cacheHeld = function* (k = 1100) { // k: how far it will carry it
   yield* this.doG(G.dig([site, groundAt(site)]));
   const ob = b.drop(); if (!ob) return; ob.x = site; ob.y = groundAt(site) - 1; ob.vx = 0; ob.vy = 0; ob.cached = 1; ob.rest = true; ob.cacheOwner = 'bird'; World_onCache && World_onCache('bird', ob, site);
   // remember it straight away, so an interruption can't leave a buried object nobody knows about
-  this.mem.caches.push({ id: ob.id, x: site, t: Date.now(), watched: Hand.present && dist(Hand.x, Hand.y, b.x, b.y) < 380, type: ob.type });
+  const wids = wl.map(w => w.id); ob.cacheBy = this.relId; // (everyone who could have seen: the ones it later suspects if the cache goes)
+  this.mem.caches.push({ id: ob.id, x: site, t: Date.now(), watched: Hand.present && dist(Hand.x, Hand.y, b.x, b.y) < 380, type: ob.type, w: wids, rk: +risk.toFixed(2) });
+  if (this.socShow) this.socShow('cache', site, groundAt(site), { id: ob.id, r: 480 }); // anyone close enough sees where it went
   if (this.mem.caches.length > 8) { const old = this.mem.caches.shift(), q = OBJS.find(q => q.id === old.id && q.cached && q.cacheOwner === 'bird'); if (q) { q.cached = 0; q.rest = false; } } // a forgotten cache works its way back up
   yield* this.peck(site, groundAt(site), 'soil', 0.5); yield* this.peck(site + b.F * 3, groundAt(site), 'soil', 0.4);
   for (let i = 0; i < 4; i++) Parts.add({ kind: 'leaf', x: site + rnd(-6, 6), y: groundAt(site) - 2, vx: 0, vy: 0, a: rnd(TAU), av: 0, ph: rnd(TAU), life: 30, c: pick(['#9a6a32', '#b88a3a']), landed: true });
   this.e.content = clamp(this.e.content + 0.05);
 };
+// who could see it bury something here (the squirrel, another jay), and how likely each is to come back for it
+Mind.prototype.cacheWatchers = function (x) {
+  const L = [], b = this.b, y = groundAt(x), S = this.socS ? this.socS() : null;
+  if (typeof SQ !== 'undefined' && SQ && SQ.visible && dist(SQ.x, SQ.y, x, y) < 480 && (typeof sqMind !== 'undefined' && sqMind && sqMind.att === 'bird' || sign(x - SQ.x) === SQ.F)) {
+    const r = this.sqRel(); L.push({ id: 'squirrel', x: SQ.x, risk: clamp(0.45 + 0.3 * Math.max(0, -r.val) + 0.07 * Math.min(4, r.raided) - Math.max(0, r.val) * 0.3) }); }
+  if (typeof FLOCK !== 'undefined') for (const f of FLOCK) { if (!f.m || f.m === this || f.b.sleeping > 0.5 || dist(f.b.cx, f.b.cy, x, y) > 450) continue;
+    const kin = f.role === 'juv' && this.isParent() ? 0.15 : this.partner && f === this.partner() ? 0.05 + 0.1 * FAM.bond : 0, exp = S ? Math.min(1, this.socPilExp() / 2) : 0;
+    // (a bird that has stolen from others itself expects a watcher to do the same)
+    L.push({ id: f.m.relId, x: f.b.x, risk: clamp(0.3 - REL.get(this, f.m).like * 0.4 + (S && S.blame[f.m.relId] || 0) * 0.15 - kin + 0.25 * exp) }); }
+  return L;
+};
+// whether someone who saw a cache made is still about
+function socStillWatching(id, x) {
+  const y = groundAt(x); if (id === 'squirrel') return typeof SQ !== 'undefined' && !!SQ && SQ.visible && dist(SQ.x, SQ.y, x, y) < 600;
+  const m = typeof socMind === 'function' ? socMind(id) : null; return !!m && m.b.sleeping < 0.5 && dist(m.b.cx, m.b.cy, x, y) < 550;
+}
 const BEHAVIORS = [];
 const BEH = (o) => BEHAVIORS.push(o);
 const hasFood = o => o.def.edible && !o.held && !o.bush && !o.cached && !o.inJar && !o.def.alive && !o.removed;
@@ -184,9 +206,9 @@ BEH({ name: 'eat', score: m => {
 } });
 BEH({ name: 'berries', score: m => {
   if (m.d.hunger < 0.12 || W.night > 0.6) return null; const ripe = Bush.anchors.filter(a => a.berry && a.berry.ripe >= 1); if (!ripe.length) return null;
-  return { s: (m.d.hunger * 0.85 + 0.05) * (0.6 + m.likes(ripe[0].berry) * 0.4) * (1 - m.e.fear) * (Hand.present && Math.abs(Hand.x - 1255) < m.tolerance() ? 0.3 : 1) * (0.25 + 0.75 * m.near(1255, 1400)), arg: null };
+  return { s: (m.d.hunger * 0.85 + 0.05) * (0.6 + m.likes(ripe[0].berry) * 0.4) * (1 - m.e.fear) * (Hand.present && Math.abs(Hand.x - 1255) < m.tolerance() ? 0.3 : 1) * (0.25 + 0.75 * m.near(1255, 1400)) * (m.socPlaceK ? m.socPlaceK('berries', 1255) : 1), arg: null };
 }, run: function* (m) {
-  const b = m.b; let n = rndi(1, 3);
+  const b = m.b; let n = rndi(1, 3); m.ateCalled = 0;
   while (n-- > 0) {
     const ripe = Bush.anchors.filter(a => a.berry && a.berry.ripe >= 1 && !a.berry.held); if (!ripe.length) break;
     ripe.sort((p, q) => p.y - q.y); const an = chance(0.6) ? ripe[0] : pick(ripe); const berry = an.berry;
@@ -208,7 +230,7 @@ BEH({ name: 'berries', score: m => {
       if (!b.held) { const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y)); yield* m.goTo(p.x, p.surf); continue; }
       const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 100)); yield* m.goTo(p.x, p.surf);
     }
-    if (b.held && b.held.type === 'berry') yield* m.eatHeld();
+    if (b.held && b.held.type === 'berry') { if (m.socAte && !m.ateCalled) { m.ateCalled = 1; m.socAte('berries', 1255, 950, clamp(Bush.anchors.filter(a => a.berry && a.berry.ripe >= 1).length / 6)); } yield* m.eatHeld(); }
     if (m.d.hunger < 0.1) break;
   }
 } });
@@ -398,10 +420,54 @@ BEH({ name: 'retrieve', score: m => { // dig up a store: the nearest one it reme
   if (o) { o.cached = 0; if (yield* m.pickUp(o)) { yield* m.wait(0.2); if (o.def.edible) yield* m.eatHeld(); else yield* m.stashHeld(); } return; }
   // it's gone: search, then suspicion
   for (let i = 0; i < 3; i++) { const px = c.x + rnd(-14, 14); yield* m.doG(G.dig([px, groundAt(px)])); m.lockGaze({ x: c.x + rnd(-60, 60), y: groundAt(c.x) }, 0.7, 2); yield* m.wait(0.6); }
-  m.e.frustr = clamp(m.e.frustr + 0.4); m.say('query', { val: -0.3, aro: 0.5 });
+  m.e.frustr = clamp(m.e.frustr + 0.4); m.say('query', { val: -0.3, aro: 0.5 }); if (m.socCacheLost) m.socCacheLost(c);
   if (m.suspectSquirrel && m.suspectSquirrel(c.x)) { const r = m.sqRel(); r.raided++; r.val = clamp(r.val - 0.1, -1, 1); m.e.anger = clamp(m.e.anger + 0.45); m.sqGrudge = m.t; m.lockGaze('sq', 2, 3); m.say('rattle', { val: -0.6, aro: 0.7 }); if (DEBUG) m.note('blames the squirrel for its missing cache'); }
   if (Hand.present || c.watched) { yield* m.glanceViewer(1.2); m.lockGaze('hand', 1.5, 2); m.e.anger = clamp(m.e.anger + 0.25); m.trustDelta(-0.04, 'cache missing'); m.mem.counts.stolen++; m.say('rattle', { val: -0.5, aro: 0.6 }); }
   yield* m.doG(G.wipe());
+} });
+// move a cache that was watched being made, once the watchers have gone: the more it has lost, and the more it has
+// stolen from others itself (it knows what a watcher may do), the more readily it does
+BEH({ name: 'recache', lock: 6, score: m => {
+  if (!m.mem.caches.length || W.night > 0.6 || m.e.fear > 0.3 || m.d.hunger > 0.6 || !m.relId) return null;
+  const S = m.socS(), exp = Math.min(1, m.socPilExp() / 2); let best = null, bs = 0;
+  for (const c of m.mem.caches) { if (!Array.isArray(c.w) || !c.w.length || c.re || c.w.some(id => socStillWatching(id, c.x))) continue; const s = m.near(c.x, 800) * (0.5 + (Number.isFinite(c.rk) ? c.rk : 0.3)); if (s > bs) { bs = s; best = c; } }
+  return best ? { s: (0.05 + (Number.isFinite(best.rk) ? best.rk : 0.3) * (0.2 + 0.5 * S.susp + 0.35 * exp)) * (0.3 + 0.7 * bs), arg: best } : null;
+}, run: function* (m, c) {
+  const b = m.b; c.re = 1; yield* m.goTo(c.x - b.F * 14, GROUND); yield* m.face(c.x);
+  m.lockGaze({ x: b.x - b.F * 200, y: b.y - 60 }, 0.6, 2); yield* m.wait(0.6); m.lockGaze({ x: b.x + b.F * 200, y: b.y - 40 }, 0.5, 2); yield* m.wait(0.4);
+  if (c.w.some(id => socStillWatching(id, c.x))) { c.re = 0; return; } // they're back: not now
+  const o = OBJS.find(q => q.id === c.id && q.cached && Math.abs(q.x - c.x) < 20);
+  yield* m.doG(G.dig([c.x, groundAt(c.x)]));
+  const ci = m.mem.caches.indexOf(c); if (ci >= 0) m.mem.caches.splice(ci, 1);
+  if (!o) { m.e.frustr = clamp(m.e.frustr + 0.3); m.say('query', { val: -0.3, aro: 0.5 }); m.socCacheLost(c); return; } // too late
+  o.cached = 0; if (!(yield* m.pickUp(o))) return;
+  chronicle(m.relId + ' dug up the ' + o.type + ' that ' + c.w.join(' & ') + ' had watched it bury at x=' + Math.round(c.x) + ', and moved it (suspicion ' + m.socS().susp.toFixed(2) + ', own pilfering ' + m.socPilExp().toFixed(1) + ')');
+  yield* m.cacheHeld(600); const nc = m.mem.caches[m.mem.caches.length - 1]; if (nc && nc.id === o.id) nc.re = 1;
+} });
+// come back for a cache it saw another jay make, while the owner is away
+BEH({ name: 'pilferJay', lock: 5, score: m => {
+  if (!m.so || W.night > 0.6 || m.e.fear > 0.35 || (m.role === 'juv' && m.b.juv && m.b.juv.age < 0.6) || m.t - (m.so.pilT || -99) < 60) return null;
+  const S = m.socS(); if (!S.seenC.length) return null; let best = null, bs = 0;
+  for (const c of S.seenC) { if (W.t - c.t > 2400) continue; const om = socMind(c.o);
+    if (om && om.b.sleeping < 0.5 && dist(om.b.cx, om.b.cy, c.x, groundAt(c.x)) < 500) continue; // the owner is about: not now
+    const kin = !om ? 1 : om.role === 'juv' ? 0.6 : m.partner && om.fm === m.partner() ? 0.7 - 0.3 * FAM.bond : m.role === 'juv' ? 1 : 0.8; // (kin steal from kin too, a little less)
+    const s = kin * (0.3 + 0.7 * m.near(c.x, 800)) * (Math.abs(c.x - m.b.x) < 300 ? 1.6 : 1) * (1 - Math.max(0, om ? REL.get(m, om).like : 0) * 0.3); if (s > bs) { bs = s; best = c; } } // (most of all when passing close by)
+  return best ? { s: (0.25 + m.d.hunger * 0.3 + Math.min(0.1, m.socPilExp() * 0.03)) * bs, arg: best } : null;
+}, run: function* (m, c) {
+  const b = m.b, S = m.socS(); m.so.pilT = m.t; { const i = S.seenC.indexOf(c); if (i >= 0) S.seenC.splice(i, 1); }
+  yield* m.goTo(c.x - b.F * 14, GROUND); yield* m.face(c.x);
+  const om = socMind(c.o); m.lockGaze(om ? kinHead(om.b) : { x: b.x - b.F * 200, y: b.y - 60 }, 0.6, 2); yield* m.wait(0.6);
+  if (om && om.b.sleeping < 0.5 && dist(om.b.cx, om.b.cy, b.cx, b.cy) < 300) return; // the owner is watching: leave it be
+  let o = null;
+  for (let i = 0; i < 2 && !o; i++) { const px = c.x + (i ? rnd(-12, 12) : 0); yield* m.doG(G.dig([px, groundAt(px)])); m.logDig && m.logDig(px);
+    o = OBJS.find(q => q.cached && !q.held && q.cacheOwner === 'bird' && Math.abs(q.x - px) < 18 && (q.cacheBy ? q.cacheBy !== m.relId : !m.mem.caches.some(k => k.id === q.id))); }
+  if (!o) { m.e.frustr = clamp(m.e.frustr + 0.2); chronicle(m.relId + ' dug where it saw ' + c.o + ' bury something: nothing there (moved, or a fake)'); return; }
+  o.cached = 0; o.rest = false; if (!(yield* m.fetch(o))) return;
+  S.pil = Math.min(50, S.pil + 1); m.e.joy = clamp(m.e.joy + 0.2);
+  chronicle(m.relId + ' pilfered ' + c.o + "'s " + o.type + ' at x=' + Math.round(c.x) + ' (own pilfering now ' + S.pil + ')');
+  for (const f of FLOCK) if (f.m && f.m !== m) { const k = f.m.mem.caches.find(k => k.id === o.id); if (k) f.m.onCachePilfered(o, m, k); } // the owner may be watching after all
+  if (b.held !== o) return;
+  if (o.def.edible && (m.d.hunger > 0.3 || m.role === 'juv')) yield* m.eatHeld(); else if (m.role !== 'juv') yield* m.cacheHeld(600); else yield* m.dropHere();
 } });
 BEH({ name: 'crackNut', lock: 6, score: m => {
   if (m.e.fear > 0.35 || W.night > 0.6) return null; let nut = null, nk = 0;
@@ -441,6 +507,7 @@ BEH({ name: 'crackNut', lock: 6, score: m => {
       // success!
       m.mem.counts.nutsCracked++; sk.nut = Math.min(1, sk.nut + 0.2); m.e.joy = clamp(m.e.joy + 0.4); m.e.surprise = 0.6;
       if (d.crackedOn === 'stone') m.mem.anvil = { x: d.x, h: Math.max(110, Math.min(dropH, m.mem.anvil ? m.mem.anvil.h : 999)) };
+      if (m.socShow) m.socShow('cracked', d.x, d.y, { r: 700 });
       const k = d.kernel; const p = m.spotNear(k.x, k.y, 14); if (p) yield* m.goTo(p.x, p.surf);
       if (chance(0.6)) yield* m.glanceViewer(1);
       if (yield* m.fetch(k)) { if (m.d.hunger > 0.15 || chance(0.6)) yield* m.eatHeld(); else yield* m.cacheHeld(); }
@@ -620,7 +687,7 @@ BEH({ name: 'takeFood', pri: 1, lock: 2, score: m => {
     }
   }
   if (b.held !== o) return;
-  m.mem.counts.fed++; m.outcome('food', 1); m.trustDelta(0.06, 'fed from hand'); m.e.joy = clamp(m.e.joy + 0.3); m.d.social = clamp(m.d.social - 0.1);
+  m.mem.counts.fed++; m.outcome('food', 1); m.trustDelta(0.06, 'fed from hand'); if (m.socShow) m.socShow('fedByHand', b.cx, b.cy, {}); m.e.joy = clamp(m.e.joy + 0.3); m.d.social = clamp(m.d.social - 0.1);
   if (m.mem.trust < 0.45 && !(b.surf && b.surf.kind === 'hand')) { const p = m.safePerch(Hand.x, Hand.y); yield* m.goTo(p.x, p.surf); }
   else if (b.mode === 'fly' || !b.surf) { const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y)); yield* m.goTo(p.x, p.surf); }
   if (m.d.hunger < 0.2 && o.type !== 'berry' && chance(0.5)) yield* m.cacheHeld(); else yield* m.eatHeld();

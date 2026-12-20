@@ -23,7 +23,7 @@ function withBird(b, fn) {
 
 // ---- the flock ----
 const FLOCK = []; // { b, m, role: 'main' | 'mate' | 'juv' | 'leaver' }
-function flockAdd(role, b, m) { const f = { b, m, role }; FLOCK.push(f); b.role = role; if (m) { m.role = role; m.fm = f; b.mindHook = dt => m.petBody(dt); } return f; }
+function flockAdd(role, b, m) { const f = { b, m, role }; FLOCK.push(f); b.role = role; if (m) { m.role = role; m.fm = f; if (role === 'juv' && !b.uid) b.uid = 1; f.relId = b.relId = m.relId = typeof jayKey === 'function' ? jayKey(f) : 'jay:' + role; /* (the names the squirrel and visitors know the jays by: 'jay:main', 'jay:mate', 'jay:juv1') */ b.mindHook = dt => m.petBody(dt); } return f; }
 const memberOf = b => FLOCK.find(f => f.b === b);
 const flockMinds = () => FLOCK.filter(f => f.m).map(f => f.m);
 const roleOf = r => FLOCK.find(f => f.role === r);
@@ -159,9 +159,12 @@ Mind.prototype.hearKin = function (type, x, y, from) {
   if (from === this.b) return; const d = dist(x, y, this.b.cx, this.b.cy); if (d > 900) return;
   const asleep = this.task && this.task.name === 'sleep' && this.b.sleeping > 0.5;
   if (type === 'alarm' || type === 'squawk') {
-    if (asleep && d > 260) return; if (asleep) this.wake(0.6);
-    this.e.fear = clamp(this.e.fear + (type === 'alarm' ? 0.3 : 0.15) * (1 - this.P.bold * 0.5)); this.lockGaze({ x, y }, 1.2, 2);
-    if (type === 'alarm' && this.e.fear > 0.5 && d < 320 && !(this.task && this.task.pri >= 8)) this.flee(x, y, 0.55);
+    const fm = from.role && memberOf(from) && memberOf(from).m, call = fm && fm.so && fm.so.call && fm.t - fm.so.call.t < 0.6 ? fm.so.call : null;
+    if (type === 'alarm' && call && this.onAlarmHeard) { this.onAlarmHeard(fm, call, d, asleep); return; } // (an alarm that says what it is about: 15_social.js)
+    const k = fm && this.socCred ? 0.4 + 0.6 * this.socCred(fm.relId) : 1; // believed as far as the caller is
+    if (asleep && (d > 260 || k < 0.6)) return; if (asleep) this.wake(0.6);
+    this.e.fear = clamp(this.e.fear + (type === 'alarm' ? 0.3 : 0.15) * k * (1 - this.P.bold * 0.5)); this.lockGaze({ x, y }, 1.2, 2);
+    if (type === 'alarm' && this.e.fear > 0.5 && d < 320 && !(this.task && this.task.pri >= 8)) this.flee(x, y, 0.55, 'alarm');
   } else if ((type === 'contact' || type === 'greet') && !asleep && !this.b.voice.busy && chance(0.35)) {
     this.later(rnd(0.5, 1.4), () => this.say('contact', { val: 0.3, aro: 0.4 }, { n: rndi(1, 2) }));
   } else if (type === 'beg' && this.isParent() && from.role === 'juv') this.onBegged(memberOf(from));
@@ -183,7 +186,18 @@ Mind.prototype.freeSpot = function (x, surf) {
   return x;
 };
 { const goTo0 = Mind.prototype.goTo; Mind.prototype.goTo = function* (x, surf, o = {}) { if (surf && !o.exact && FLOCK.length > 1) x = this.freeSpot(x, surf); yield* goTo0.call(this, x, surf, o); }; }
-{ const upd0 = Mind.prototype.update; Mind.prototype.update = function (dt) { if (FLOCK.length > 1) this.perceiveKin(dt); upd0.call(this, dt); }; }
+{ const upd0 = Mind.prototype.update; Mind.prototype.update = function (dt) { if (FLOCK.length > 1) this.perceiveKin(dt); this.socThink(dt); upd0.call(this, dt); }; }
+// the squirrel digs up a jay's cache: the jay whose cache it was hears of it (if it saw), and any other jay that saw it
+// happen learns what the squirrel is. One that did not see finds the place empty later, and wonders who it was.
+{ const R0 = Mind.prototype.onCacheRaided; Mind.prototype.onCacheRaided = function (o, who) {
+  const owner = FLOCK.map(f => f.m).find(m => m && m.mem.caches.some(c => c.id === o.id)) || this, c = owner.mem.caches.find(c => c.id === o.id);
+  const saw = !!(owner.sq && owner.sq.seen && dist(o.x, o.y, owner.b.hx, owner.b.hy) <= 520);
+  if (!c || saw) R0.call(owner, o, who);
+  if (c && saw) { const S = owner.socS(); S.susp = clamp(S.susp + 0.15); S.lost = Math.min(99, S.lost + 1); chronicle(owner.relId + ' saw the squirrel dig up its cache at x=' + Math.round(o.x) + ' → suspicion ' + S.susp.toFixed(2)); }
+  for (const f of FLOCK) { const w = f.m; if (!w || w === owner || !w.sq || !w.sq.seen || f.b.sleeping > 0.5 || dist(o.x, o.y, w.b.hx, w.b.hy) > 520) continue;
+    const r = w.sqRel(); r.val = clamp(r.val - 0.05, -1, 1); w.socS().susp = clamp(w.socS().susp + 0.06); w.lockGaze('sq', 1.5, 2);
+    chronicle(w.relId + ' watched the squirrel rob ' + owner.relId + "'s cache → thinks less of it (" + r.val.toFixed(2) + ')'); }
+}; }
 // what a young bird doesn't do yet
 const JUV_BANS = new Set(['begMate', 'gift', 'jar', 'tin', 'cache', 'retrieve', 'raidSquirrel', 'stealFromSquirrel', 'mobSquirrel', 'teaseSquirrel', 'court', 'allopreen', 'feedMate', 'buildNest', 'layEgg', 'incubate', 'feedChicks', 'guardNest', 'feedYoung']);
 Mind.prototype.allows = function (name) {
@@ -242,6 +256,7 @@ Mind.prototype.giveTo = function* (f) {
   b.reach = null; if (b.held !== o) return false;
   if (!f.b.grounded || dist(f.b.cx, f.b.cy, b.cx, b.cy) > 90) return false;
   b.drop(); f.b.grab(o); o.fromKin = true; Snd.peck(o.x, o.y, 'soft', 0.2);
+  REL.add(f.m, this, { like: 0.05, fam: 0.02 }, 'fed me'); REL.add(this, f.m, { like: 0.02, fam: 0.01 });
   if (busyWith(f.m, ['incubate', 'layEgg'])) f.m.later(rnd(0.8, 1.4), () => { const fb = f.b; if (fb.held === o) { fb.held = null; o.held = null; removeObj(o); f.m.d.hunger = clamp(f.m.d.hunger - o.food * 1.4); } }); // swallowed where she sits
   else f.m.startTask('eat', (function* (m) { yield* m.wait(0.2); yield* m.eatHeld(); })(f.m), 3);
   return true;
@@ -261,13 +276,14 @@ Mind.prototype.onCourted = function (by) { // a display aimed at it
 };
 Mind.prototype.onMateBegged = function () { // she is begging like a fledgling: in the breeding season he answers with food
   if (this.task && this.task.pri >= 2 || this.e.fear > 0.4 || W.night > 0.5 || this.d.hunger > 0.8 || busyWith(this, ['feedMate', 'feedYoung', 'feedChicks'])) return;
-  if (this.t - (this.feedMateT || -99) < 25 || chance(0.35)) return;
+  if (this.t - (this.feedMateT || -99) < 25 || chance(0.35 - 0.25 * REL.get(this, 'jay:mate').like)) return; // (more willing the better they get on)
   const B = BEHAVIORS.find(q => q.name === 'feedMate'); if (this.startTask('feedMate', B.run(this), 1)) { this.task.lock = this.t + 15; this.task.score = 0.5; }
 };
 Mind.prototype.onBegged = function (j) { // the young one is begging
   if (!j || !this.isParent() || this.task && this.task.pri >= 3 || this.e.fear > 0.4 || W.night > 0.5) return;
   if (this.d.hunger > 0.85 || busyWith(this, ['incubate', 'feedChicks', 'layEgg', 'feedYoung', 'sleep'])) return;
   if (this.t - (this.fedYoungT || -99) < 25 && chance(0.6)) return;
+  if (j.m && this.socTol && chance(0.6 * (1 - this.socTol(j.m)))) { if (this.t - (this.weanT || -9999) > 2400) { this.weanT = this.t; chronicle(this.relId + ' ignores the begging of ' + j.m.relId + ' (age ' + (j.b.juv ? j.b.juv.age.toFixed(2) : '?') + ', tolerance ' + this.socTol(j.m).toFixed(2) + ')'); } return; } // weaning: a grown young one is fed less and less
   if (this.startTask('feedYoung', FAMB.feedYoung(this, j), 3)) { this.task.lock = this.t + 25; this.task.score = 0.6; } // a whole trip: find a morsel, bring it
 };
 
@@ -311,13 +327,14 @@ BEH({ name: 'allopreen', lock: 6, score: m => {
     yield* m.wait(rnd(0.3, 0.8));
   }
   FAM.bond = clamp(FAM.bond + 0.03); m.d.social = clamp(m.d.social - 0.3); p.m.d.social = clamp(p.m.d.social - 0.2); m.e.content = clamp(m.e.content + 0.1);
+  REL.add(p.m, m, { like: 0.04, fam: 0.02 }, 'preened me'); REL.add(m, p.m, { like: 0.02, fam: 0.02 });
   yield* m.wait(rnd(1, 3));
 } });
 BEH({ name: 'feedMate', lock: 6, score: m => {
   const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.2 || m.d.hunger > 0.7) return null;
   const sitting = busyWith(p.m, ['incubate', 'layEgg']); // a bird sitting on eggs gets fed by its partner
   if (!p.b.grounded || m.t - (m.feedMateT || -99) < (sitting ? 40 : 70)) return null;
-  return { s: (sitting ? 0.42 : 0.1 + FAM.bond * 0.1) * (1 - m.d.hunger * 0.5) * (m.role === 'mate' && !sitting ? 0.3 : 1) }; // courtship feeding is his part
+  return { s: (sitting ? 0.42 : 0.1 + FAM.bond * 0.1) * (1 - m.d.hunger * 0.5) * (m.role === 'mate' && !sitting ? 0.3 : 1) * (0.75 + 0.5 * clamp(REL.get(m, p.m).like + 0.3)) }; // courtship feeding is his part (and more so the better they get on)
 }, run: function* (m) {
   const p = m.partner(); m.feedMateT = m.t;
   const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(p.b.x); if (!o) return;
@@ -430,8 +447,8 @@ BEH({ name: 'guardNest', pri: 3, lock: 4, score: m => {
   if (!sq && !hd) return null; if (nestSitter() && nestSitter().b === m.b && !sq) return null;
   return { s: 0.7 + m.P.bold * 0.3, arg: sq ? 'sq' : 'hand' };
 }, run: function* (m, who) {
-  const b = m.b; m.say('alarm', { val: -0.6, aro: 0.9 }, { n: 3 });
-  const tx = who === 'sq' ? SQ.x : Hand.x; const p = m.pickSpot('rest', p => (TREE.perches.includes(p.surf) ? 0 : -400) - Math.abs(p.x - (NEST.x + (tx - NEST.x) * 0.5)) - Math.abs(p.surf.top(p.x) - NEST.y) * 0.5); yield* m.goTo(p.x, p.surf, { quick: true });
+  const b = m.b, tx = who === 'sq' ? SQ.x : Hand.x; m.alarmCall(who === 'sq' ? 'squirrel' : 'hand', { tx, ty: who === 'sq' ? SQ.y : Hand.y, n: 3 });
+  if (who === 'hand') REL.add(m, 'hand', { fear: 0.03 }, 'near the nest'); else REL.add(m, 'squirrel', { like: -0.03 }, 'near the nest'); const p = m.pickSpot('rest', p => (TREE.perches.includes(p.surf) ? 0 : -400) - Math.abs(p.x - (NEST.x + (tx - NEST.x) * 0.5)) - Math.abs(p.surf.top(p.x) - NEST.y) * 0.5); yield* m.goTo(p.x, p.surf, { quick: true });
   for (let i = 0; i < 4; i++) { m.lockGaze(who === 'sq' ? 'sq' : 'hand', 2, 3); yield* m.face(who === 'sq' ? SQ.x : Hand.x); yield* m.doG(G.threat(rnd(0.8, 1.3))); m.say(chance(0.5) ? 'rattle' : 'squawk', { val: -0.7, aro: 0.9 }); yield* m.wait(rnd(0.3, 0.8));
     if (who === 'sq' && dist(SQ.x, SQ.y, NEST.x, NEST.y) > 220 || who === 'hand' && (!Hand.present || dist(Hand.x, Hand.y, NEST.x, NEST.y) > 220)) break; }
   if (who === 'hand') m.trustDelta(-0.01, 'near the nest');
@@ -457,10 +474,12 @@ BEH({ name: 'followParent', score: m => {
   yield* m.wait(rnd(1, 3)); } });
 
 // sleep: a sitting bird sleeps on the nest; otherwise roost near its mate
+// a roost where it (or another, seen) has had a fright, the owl's perch above all, is given a wide berth for a while
+function famDanger(m, p) { const e = KNOW.best(m, 'danger', p.x, 260); return e ? -320 * clamp(e.v) * Math.exp(-(W.t - e.t) / 2000) : 0; }
 function famRoostBias(m, p) {
-  if (FLOCK.length < 2) return 0; let s = 0;
+  if (FLOCK.length < 2) return famDanger(m, p); let s = 0;
   for (const f of FLOCK) { if (f.b === m.b || f.role === 'leaver') continue; const ob = f.b, ox = ob.grounded ? ob.x : ob.cx; s -= Math.abs(Math.abs(p.x - ox) - 45) * 0.4 * (f === m.partner() || f.role === 'juv' ? 1 : 0.3); }
-  return s;
+  return s + famDanger(m, p);
 }
 
 // ---- drawing the nest ----
