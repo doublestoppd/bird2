@@ -657,7 +657,7 @@ function drawCrown(ctx) {
   const bx0 = Math.max(0, Math.floor(X(CROWN_BOX[0]))), by0 = Math.max(0, Math.floor(Y(CROWN_BOX[1]))), bx1 = Math.min(cv.width, Math.ceil(X(CROWN_BOX[2]))), by1 = Math.min(cv.height, Math.ceil(Y(CROWN_BOX[3])));
   if (bx1 <= bx0 || by1 <= by0) return;
   const bw = bx1 - bx0, bh = by1 - by0;
-  if (!crownC || crownC.width < bw || crownC.height < bh) { crownC = makeCanvas(Math.max(bw, crownC ? crownC.width : 0), Math.max(bh, crownC ? crownC.height : 0)); crownG = crownC.getContext('2d'); crownKey = ''; }
+  if (!crownC || crownC.width < bw || crownC.height < bh) { const up = (n, m) => Math.min(m, Math.ceil(n * 1.25 / 64) * 64), w = up(Math.max(bw, crownC ? crownC.width : 0), cv.width), h = up(Math.max(bh, crownC ? crownC.height : 0), cv.height); if (crownC) crownC.width = crownC.height = 0; crownC = makeCanvas(w, h); crownG = crownC.getContext('2d'); crownKey = ''; } /* (it grows with room to spare, never past the screen: zooming in grew it a little every frame, a new screen-sized sheet each time) */
   const key = v.cx.toFixed(2) + ',' + v.cy.toFixed(2) + ',' + v.z.toFixed(4) + ',' + D + ',' + bx0 + ',' + by0 + ',' + bw + ',' + bh;
   const every = typeof Q !== 'undefined' && Q.ft > 15 ? 3 : 2;
   if (key !== crownKey || crownPend || ++crownN >= every) {

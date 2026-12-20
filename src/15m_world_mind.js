@@ -29,6 +29,6 @@ const KNOW = { m: {},
   // a watcher sees another do well or badly at a place: it learns too, a little less surely
   watch(watcher, actor, what, x, y, v) { if (watcher === actor) return; this.note(watcher, what, x, y, v * 0.6, 'seen'); },
 };
-function worldMindUpdate(dt) { SIG.update(); REL.decay(dt); }
+function worldMindUpdate(dt) { SIG.acc = (SIG.acc || 0) + dt; if (SIG.acc < 0.25) return; SIG.update(); REL.decay(SIG.acc); SIG.acc = 0; } /* (four times a second is plenty: the fading is the same, and the lists are not remade every frame) */
 // one-line stories of notable emergent events, when the URL has ?chronicle (var on purpose: several files may add this line)
 var chronicle = typeof chronicle === 'function' ? chronicle : t => { if (SEARCH.has('chronicle')) console.log('t=' + Math.round(W.t) + 's ' + t); };

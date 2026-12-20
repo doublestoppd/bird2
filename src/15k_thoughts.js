@@ -101,6 +101,7 @@ function thUpdate(dt) {
     if (B.out && B.outAge === undefined) B.outAge = B.age; if (B.out && B.age - B.outAge > 0.4) T.list.splice(i, 1); else if (!B.out && B.age > B.life) B.out = true; }
   T.checkT -= dt; if (T.checkT > 0) return; const DT = 0.4; T.checkT = DT;
   const A = thAnimals(), G = Indicator.geo(), now = T.t, cand = [];
+  if (T.rec.size > 30) for (const [k, r] of T.rec) if (now - (r.seen || 0) > 120) T.rec.delete(k); /* (visitors long gone: forget them) */
   for (const a of A) {
     let r = T.rec.get(a.key); if (!r) T.rec.set(a.key, r = { cool: rnd(6, 25), task: a.task, fear: a.fear, far: false, pend: null, n: 0 });
     r.cool -= DT; r.seen = now;

@@ -147,11 +147,11 @@ function physics(dt) {
     const sup = objSupport(o, py);
     if (o.y + o.r >= sup.y) {
       const mat = sup.s === GROUND ? groundMat(o.x) : sup.s.mat;
-      const vin = o.vy;
+      const vin = o.vy, vHit = vin - (light ? 0 : G * dt); /* (less the pull of this one step: a thing lying still gains G·dt each step and is put back; at a slow frame, 45 ms or more, that alone passed for a fall, and every object lying anywhere knocked at once) */
       o.y = sup.y - o.r; o.noBranch = false;
-      if (vin > 30) {
+      if (vHit > 30) {
         if (o.def.nut && o.type === 'walnut') { const th = mat === 'stone' ? 420 : mat === 'wood' || mat === 'metal' ? 640 : 900; if (vin > th && chance(0.55 + (vin - th) / 500)) { o.crackedOn = mat; crackNut(o); continue; } }
-        impactSound(o, vin, mat);
+        impactSound(o, vHit, mat);
       }
       o.vy = vin > 60 ? -vin * o.def.bounce : 0;
       const sl = sup.s.slope ? sup.s.slope(o.x) : 0;

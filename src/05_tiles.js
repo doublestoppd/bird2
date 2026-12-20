@@ -103,4 +103,4 @@ function worldXform(ctx, p = 1) {
 }
 const toScreen = (x, y) => [(x - View.cx) * View.z + View.sw / 2, (y - View.cy) * View.z + View.sh / 2];
 const toWorld = (sx, sy) => [(sx - View.sw / 2) / View.z + View.cx, (sy - View.sh / 2) / View.z + View.cy];
-function onScreen(x, y, m = 80) { const [sx, sy] = toScreen(x, y); return sx > -m && sx < View.sw + m && sy > -m && sy < View.sh + m; }
+function onScreen(x, y, m = 80) { const sx = (x - View.cx) * View.z + View.sw / 2, sy = (y - View.cy) * View.z + View.sh / 2; return sx > -m && sx < View.sw + m && sy > -m && sy < View.sh + m; } /* (asked for every object several times a frame: no array made each time) */
