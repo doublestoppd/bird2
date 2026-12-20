@@ -650,14 +650,14 @@ function drawCoverJay(cv, ph) {
   if (!cv) return;
   if (!COVER.jay) { const b = new Bird(MEM.voice); b.F = -1; b.noRescue = true; b.place(1000, GROUND); b.gaze = { x: b.x - 260, y: b.y - 90 };
     withBird(b, () => { for (let i = 0; i < 150; i++) b.update(1 / 60); });
-    const S = 3, T = makeCanvas(240 * S, 150 * S), tg = T.getContext('2d'); tg.setTransform(S, 0, 0, S, (120 - b.x) * S, (120 - b.y) * S); withBird(b, () => drawBird(tg, b.pose)); // find where it is drawn
+    const S = 3, T = makeCanvas(240 * S, 150 * S), tg = T.getContext('2d'); tg.setTransform(S, 0, 0, S, (120 - b.x) * S, (120 - b.y) * S); withBird(b, () => drawBird(storyCtx(tg, PUP_O), b.pose)); // find where it is drawn
     const D = tg.getImageData(0, 0, T.width, T.height).data; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
     for (let y = 0; y < T.height; y += 2) for (let x = 0; x < T.width; x += 2) if (D[(y * T.width + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     if (x1 < 0) { x0 = 0; y0 = 0; x1 = T.width; y1 = T.height; }
     COVER.jay = { b, box: [x0 / S - 120 + b.x - 2, y0 / S - 120 + b.y - 2, x1 / S - 120 + b.x + 2, y1 / S - 120 + b.y + 1] }; }
   const { b, box } = COVER.jay, dpr = Math.min(3, window.devicePixelRatio || 1), k = ph * 1.12 / (box[3] - box[1]), cw = Math.ceil((box[2] - box[0]) * k), ch = Math.ceil((box[3] - box[1]) * k);
   cv.style.width = cw + 'px'; cv.style.height = ch + 'px'; cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
-  const g = cv.getContext('2d'); g.setTransform(dpr * k, 0, 0, dpr * k, -box[0] * k * dpr, -box[1] * k * dpr); withBird(b, () => drawBird(g, b.pose));
+  const g = cv.getContext('2d'); g.setTransform(dpr * k, 0, 0, dpr * k, -box[0] * k * dpr, -box[1] * k * dpr); withBird(b, () => drawBird(storyCtx(g, PUP_O), b.pose)); /* in the same paper colours as in the book */
 }
 // the sound label: a ribbon bookmark out from under the frame's left band, low on the left, just above the window's rounded corner
 function placeSnd() {
