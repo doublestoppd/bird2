@@ -83,7 +83,9 @@ function resize() {
 function clampCam() {
   if (!(View.z > 0)) View.z = Cam.zmin || 1;
   View.hw = View.sw / 2 / View.z; View.hh = View.sh / 2 / View.z;
-  const top = 160, bot = 1340;
+  // the bottom stops just under the ground card's cut edge (a little lower at the widest views, so the turf sits about
+  // four fifths of the way down the screen): never a band of empty page below the land
+  const top = 160, bot = Math.min(SB_CUT_Y + 8 + 34 * clamp((View.hh * 2 - 600) / 550), Math.max(1225, 1100 + View.hh * 0.6)); // (zoomed in, the soil never takes more than about a third of the screen, but the pond's floor stays in reach)
   View.cx = clamp(View.cx, View.hw, W.w - View.hw);
   View.cy = View.hh * 2 > bot - top ? (top + bot) / 2 : clamp(View.cy, top + View.hh, bot - View.hh);
   if (Number.isFinite(View.cx) && Number.isFinite(View.cy) && Number.isFinite(View.hw)) { Snd.cam.x = View.cx; Snd.cam.y = View.cy; Snd.cam.hw = View.hw; }

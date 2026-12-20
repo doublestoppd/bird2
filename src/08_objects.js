@@ -190,10 +190,49 @@ function lifeUpdate(o, dt) {
   }
 }
 // ---------- drawing ----------
+// ---------- the storybook's objects: flat two-tone paper, no gloss ----------
+// Anything that was shaded round or glinted (nuts, berries, pebbles, the marble, the bell, coins, beetles) is a flat disc
+// of card with a smaller, paler disc laid on it a little up and to the left. Under the pond it is the same shapes, tinted
+// toward the water's colour, and solid (paper isn't see-through).
+const SB_OBJ = { walnut: ['#b4875c', '#d6b17e'], pebble: null, marble: ['#5c9fe0', '#a9cdf2'], coin: ['#dcb862', '#f2d891'], bell: ['#dcb24e', '#f0d488'], beetle: ['#3f7f72', '#6fb39a'] };
+const sbTint = (c, w, k) => { const a = parseCol(c), b = parseCol(w); return pcol([lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k), 1]); };
+function sbObj(ctx, o, r, a) {
+  const t = o.type; let C = SB_OBJ[t];
+  if (t === 'pebble') C = [o.col, sbTint(o.col, '#ffffff', 0.35)];
+  else if (t === 'berry') { const rc = o.ripe >= 1 ? '#d2455a' : sbTint('#9fbe56', '#d2455a', o.ripe); C = [rc, sbTint(rc, '#ffffff', 0.32)]; }
+  const wet = ctx.globalAlpha < 0.99 && typeof submerged === 'function' && submerged(o);
+  if (wet) { // seen through the pond: solid, tinted to the water around it
+    const w = Water.sbCols()[1], base = C ? C[0] : '#c9a27a'; ctx.globalAlpha = 1;
+    ctx.fillStyle = sbTint(base, w, 0.55); ctx.beginPath(); ctx.ellipse(0, 0, r * 1.05, r * 0.9, a * 0.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = sbTint(sbTint(base, '#ffffff', 0.3), w, 0.5); ctx.beginPath(); ctx.ellipse(-r * 0.28, -r * 0.3, r * 0.5, r * 0.38, 0, 0, TAU); ctx.fill(); return true;
+  }
+  if (!C) return false;
+  if (t === 'bell') { // a bell of card, its lit side a paler strip, the loop and clapper little discs
+    ctx.rotate(Math.sin(a) * 0.5); const B = new Path2D(); B.moveTo(-r, r * 0.55); B.quadraticCurveTo(-r * 0.7, -r * 0.9, 0, -r * 0.85); B.quadraticCurveTo(r * 0.7, -r * 0.9, r, r * 0.55); B.closePath();
+    const L = new Path2D(); L.arc(0, -r * 0.98, 1.9, 0, TAU); L.arc(0, -r * 0.98, 0.9, 0, TAU, true); ctx.fillStyle = C[0]; ctx.fill(L, 'evenodd'); ctx.fill(B);
+    ctx.save(); ctx.clip(B); ctx.fillStyle = C[1]; ctx.beginPath(); ctx.ellipse(-r * 0.45, -r * 0.1, r * 0.35, r, 0.15, 0, TAU); ctx.fill(); ctx.restore();
+    ctx.fillStyle = '#a07a3a'; ctx.beginPath(); ctx.arc(0, r * 0.62, 1.4, 0, TAU); ctx.fill(); return true;
+  }
+  if (t === 'beetle') {
+    if (o.dir < 0) ctx.scale(-1, 1); const lg = Math.sin(W.t * 20) * (o.walk ? 1 : 0); ctx.fillStyle = '#3d3a4a';
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-2 + i * 1.5, 0.3); ctx.lineTo(-2.6 + i * 1.8 + lg * (i % 2 ? 1 : -1), 2.8); ctx.lineTo(-1.6 + i * 1.8 + lg * (i % 2 ? 1 : -1), 2.8); ctx.lineTo(-1 + i * 1.5, 0.3); ctx.fill(); }
+    ctx.fillStyle = C[0]; ctx.beginPath(); ctx.ellipse(0, -0.8, 3.6, 2.4, 0, 0, TAU); ctx.fill(); ctx.fillStyle = C[1]; ctx.beginPath(); ctx.ellipse(-0.9, -1.6, 1.9, 1, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#3d3a4a'; ctx.beginPath(); ctx.arc(3.4, -0.6, 1.2, 0, TAU); ctx.fill(); return true;
+  }
+  // a disc (or a flat oval, for a coin seen edge-on) and its paler disc
+  const rx = t === 'walnut' ? r * 1.05 : t === 'pebble' ? r * 1.12 : r, ry = t === 'coin' ? r * 0.38 : t === 'walnut' ? r * 0.92 : t === 'pebble' ? r * 0.86 : r;
+  ctx.rotate(t === 'coin' ? a * 0.15 : t === 'pebble' ? a * 0.3 : 0);
+  ctx.fillStyle = C[0]; ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = C[1]; ctx.beginPath(); ctx.ellipse(-rx * 0.22, -ry * 0.24, rx * 0.55, ry * 0.5, 0, 0, TAU); ctx.fill();
+  if (t === 'walnut') { ctx.rotate(a); ctx.fillStyle = C[0]; ctx.beginPath(); ctx.moveTo(-r, 0); ctx.quadraticCurveTo(0, -1.2, r, 0); ctx.quadraticCurveTo(0, 0.4, -r, 0); ctx.fill(); } // the seam: a thin lens of the darker tone
+  if (t === 'berry') { ctx.fillStyle = '#6d5a4a'; ctx.fillRect(-0.6, -r - 0.5, 1.2, 1.4); if (o.bush) { ctx.beginPath(); ctx.moveTo(-0.4, -r); ctx.lineTo(0.6, -r - 5); ctx.lineTo(1.4, -r - 5); ctx.lineTo(0.5, -r); ctx.fill(); } }
+  return true;
+}
 function drawObj(ctx, o) {
   const x = o.x, y = o.y, r = o.r; let a = o.a;
   ctx.save(); ctx.translate(x, y);
   const t = o.type;
+  if (STORY.on && sbObj(ctx, o, r, a)) { ctx.restore(); return; }
   if (t === 'walnut') {
     ctx.rotate(a); const g = ctx.createRadialGradient(-2.5, -3, 1, 0, 0, r * 1.2); g.addColorStop(0, '#c9a370'); g.addColorStop(0.6, '#8f6a40'); g.addColorStop(1, '#4e3820'); ctx.fillStyle = g;
     ctx.beginPath(); ctx.ellipse(0, 0, r * 1.05, r * 0.92, 0, 0, TAU); ctx.fill();
@@ -257,14 +296,31 @@ function drawFeatherShape(ctx, L, col) {
   ctx.strokeStyle = 'rgba(15,20,40,0.55)'; ctx.lineWidth = 0.6; for (let i = 0; i < 4; i++) { const xx = -L * 0.25 + i * L * 0.18; ctx.beginPath(); ctx.moveTo(xx, -2); ctx.lineTo(xx + 1.2, 1.4); ctx.stroke(); }
   ctx.strokeStyle = 'rgba(230,235,245,0.8)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(-L / 2 - 2, 0.3); ctx.lineTo(L / 2, -0.5); ctx.stroke();
 }
-// the storybook's jar: a flat pale-aqua card cylinder with a clear window cut in it, water as a flat band, no strokes
+// the storybook's jar: a sheet of mint cellophane in the shape of a jar (round shoulders, a neck, a screw band round the
+// rim), the water inside a flat band, and white strips of cut vellum where the light catches it
+function jarShape(j, L, R) {
+  const P = new Path2D(), nL = j.x - j.iw / 2 - 1, nR = j.x + j.iw / 2 + 1, sh = j.rim + 22, b = j.base;
+  P.moveTo(nL, j.rim); P.lineTo(nL, j.rim + 8); P.quadraticCurveTo(L, j.rim + 9, L, sh); P.lineTo(L, b - 5); P.quadraticCurveTo(L, b, L + 5, b); P.lineTo(R - 5, b); P.quadraticCurveTo(R, b, R, b - 5);
+  P.lineTo(R, sh); P.quadraticCurveTo(R, j.rim + 9, nR, j.rim + 8); P.lineTo(nR, j.rim); P.closePath(); return P;
+}
 function drawJarPaper(ctx, front) {
   const j = Jar; if (!onScreen(j.x, j.base - 60, 120)) return;
   const tilt = Math.sin(clamp(j.tipping) * PI) * 0.5; ctx.save(); ctx.translate(j.x + 24, j.base); ctx.rotate(tilt); ctx.translate(-j.x - 24, -j.base);
-  const L = j.x - j.iw / 2 - 4, R = j.x + j.iw / 2 + 4, lvl = j.level;
-  if (!front) { ctx.fillStyle = 'rgba(214,240,236,0.55)'; ctx.fillRect(L, j.rim, R - L, j.base - j.rim); ctx.fillStyle = '#8fd6cf'; ctx.fillRect(j.x - j.iw / 2, lvl, j.iw, j.bottom - lvl); ctx.fillStyle = '#bfe9e2'; ctx.fillRect(j.x - j.iw / 2, lvl, j.iw, 2.5); }
-  else { ctx.fillStyle = '#cdeee8'; ctx.fillRect(L, j.rim - 3, 4, j.base - j.rim + 3); ctx.fillRect(R - 4, j.rim - 3, 4, j.base - j.rim + 3); ctx.fillRect(L, j.bottom, R - L, j.base - j.bottom);
-    ctx.fillStyle = '#e8f7f3'; ctx.fillRect(L - 1, j.rim - 4, R - L + 2, 4); ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(L + 6, j.rim + 10, 3, j.bottom - j.rim - 18); }
+  const L = j.x - j.iw / 2 - 7, R = j.x + j.iw / 2 + 7, lvl = j.level, P = jarShape(j, L, R);
+  if (!front) { // the back of the jar and the water in it
+    pfill(ctx, P, 'rgba(178,228,210,0.58)', 0.7);
+    ctx.save(); ctx.clip(P); ctx.fillStyle = '#8fd6cf'; ctx.fillRect(L, lvl, R - L, j.base - lvl); ctx.fillStyle = '#bfe9e2'; ctx.fillRect(L, lvl, R - L, 2.5); ctx.restore();
+  } else { // the front sheet, the vellum glints, the screw band and the thick base
+    ctx.save(); ctx.clip(P);
+    ctx.fillStyle = 'rgba(196,236,220,0.3)'; ctx.fillRect(L, j.rim - 2, R - L, j.base - j.rim + 2);
+    ctx.fillStyle = '#c3e8de'; ctx.fillRect(L, j.bottom, R - L, j.base - j.bottom);
+    ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.beginPath(); ctx.moveTo(L + 4, j.rim + 24); ctx.lineTo(L + 8.5, j.rim + 21); ctx.lineTo(L + 8.5, j.bottom - 10); ctx.lineTo(L + 4, j.bottom - 8); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(L + 11, j.rim + 22); ctx.lineTo(L + 12.6, j.rim + 21.5); ctx.lineTo(L + 12.6, j.rim + 44); ctx.lineTo(L + 11, j.rim + 45); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(R - 6, j.rim + 26); ctx.lineTo(R - 4.4, j.rim + 25); ctx.lineTo(R - 4.4, j.rim + 38); ctx.lineTo(R - 6, j.rim + 39); ctx.fill();
+    ctx.restore();
+    const B = new Path2D(); B.rect(j.x - j.iw / 2 - 2.5, j.rim - 3, j.iw + 5, 6.5); pfill(ctx, B, '#f2c7a3', 0.6);
+    ctx.fillStyle = '#f9dcc0'; ctx.fillRect(j.x - j.iw / 2 - 2.5, j.rim - 3, j.iw + 5, 2); ctx.fillStyle = '#e3ad94'; ctx.fillRect(j.x - j.iw / 2 - 2.5, j.rim + 1.5, j.iw + 5, 2);
+  }
   ctx.restore();
 }
 function drawJarBack(ctx) {
@@ -291,7 +347,29 @@ function drawJarFront(ctx) {
   ctx.strokeStyle = 'rgba(230,245,250,0.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(j.x, lvl, j.iw / 2, 1.6, 0, 0, TAU); ctx.stroke();
   ctx.restore();
 }
+// the storybook's treat tin: a pastel pink tin with a cream label band and a little cut-paper worm on it; a deeper pink lid
+function drawTinPaper(ctx) {
+  const t = Tin; if (!onScreen(t.x, t.y, 80)) return;
+  const x = t.x, y = t.y + 3, w = SCN.tin.w, h = SCN.tin.h, X = x - w / 2;
+  const P = new Path2D(); P.moveTo(X, y - h); P.lineTo(X + w, y - h); P.lineTo(X + w, y - 2); P.quadraticCurveTo(X + w, y, X + w - 2, y); P.lineTo(X + 2, y); P.quadraticCurveTo(X, y, X, y - 2); P.closePath();
+  pfill(ctx, P, '#e9b3b8', 0.8);
+  ctx.save(); ctx.clip(P);
+  ctx.fillStyle = '#d99aa3'; ctx.fillRect(X + w * 0.72, y - h, w * 0.3, h); // its shaded side
+  ctx.fillStyle = '#fbefdc'; ctx.fillRect(X - 1, y - h * 0.66, w + 2, h * 0.36); // the label band
+  ctx.fillStyle = '#f0dcc4'; ctx.fillRect(X + w * 0.72, y - h * 0.66, w * 0.3, h * 0.36);
+  ctx.restore();
+  // the motif: a little worm of cut paper in three humps
+  const wy = y - h * 0.48, M = new Path2D(); for (let i = 0; i < 3; i++) { const mx = x - 6 + i * 4.4; M.moveTo(mx + 2.6, wy); M.ellipse(mx, wy - (i % 2) * 1.2, 2.6, 1.9, 0, 0, TAU); }
+  ctx.fillStyle = '#e8a07c'; ctx.fill(M); ctx.fillStyle = '#6b4a66'; ctx.beginPath(); ctx.arc(x + 3.6, wy - 0.4, 0.6, 0, TAU); ctx.fill();
+  if (t.lid > 0.3) { ctx.fillStyle = '#9a6a7c'; ctx.fillRect(X + 2, y - h, w - 4, 3); ctx.fillStyle = '#f2d590'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(x - 10 + i * 6.5, y - h + 1.2, 2.4, 1, 0, 0, TAU); ctx.fill(); } }
+  // the lid, hinged on the left
+  ctx.save(); ctx.translate(X - 1, y - h); ctx.rotate(-t.lid * 1.9 - t.pry * 0.3);
+  const Ld = new Path2D(); Ld.moveTo(0, 1); Ld.lineTo(0, -3); Ld.quadraticCurveTo(0, -4.5, 1.5, -4.5); Ld.lineTo(w + 0.5, -4.5); Ld.quadraticCurveTo(w + 2, -4.5, w + 2, -3); Ld.lineTo(w + 2, 1); Ld.closePath();
+  pfill(ctx, Ld, '#d98e9a', 0.6); ctx.fillStyle = '#f0bfc4'; ctx.fillRect(1.5, -4.5, w - 1, 1.6);
+  ctx.restore();
+}
 function drawTin(ctx) {
+  if (STORY.on) return drawTinPaper(ctx);
   const t = Tin; if (!onScreen(t.x, t.y, 80)) return;
   const x = t.x, y = t.y + 3, w = SCN.tin.w, h = SCN.tin.h;
   const g = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0); g.addColorStop(0, '#4a5a5e'); g.addColorStop(0.35, '#9fb2b0'); g.addColorStop(0.55, '#c8d4d0'); g.addColorStop(1, '#55625f');

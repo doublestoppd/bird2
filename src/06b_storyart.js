@@ -96,25 +96,27 @@ const WALNUT_FRONT = [[300, 728, 48, 36, 2], [1078, 736, 50, 36, 0]];
 { const I0 = initFoliageSprites; initFoliageSprites = function () { if (!STORY.on) return I0();
   WALNUT_FRONT.forEach(([x, y, rx, ry, t], i) => { rx *= 1.15; ry *= 0.8; const f = { x, y, rx, ry, t, w: rx * 2 + 30, h: ry * 2 + 30, ph: i * 1.9 % TAU, b: 0 }; cutSpray(f, 2); FSPR.push(f); }); }; }
 
-// ---- the ground: turf over soil cut away in strata, each stratum a sheet overlapping the one below ----
-const SB_STRATA = [[150, '#b47f86'], [96, '#cd927f'], [54, '#e0a684'], [22, '#ecbf95']]; // [depth below the turf, colour], deepest first
+
+// ---- the ground: a card of turf over a shallow cut-away of soil, cut off square underneath ----
+// The turf is a mint sheet; below it three shallow strata of pale peach card, each a sheet laid over the one beneath and
+// casting its shadow on it. The whole ground card ends in a straight cut (SB_CUT_Y) with a crisp shadow on the book's
+// page below. The pond's bowl is a shallow dip in the same card. Every band runs right down to the one beneath (no gaps),
+// and the polylines are sampled on a fixed world grid, so neighbouring tiles meet without a seam.
+const SB_STRATA = [[12, '#f6d6ad'], [34, '#efc19c'], [60, '#e3ad94']]; // [depth below the turf line, colour], shallowest first
+const SB_CUT_Y = 1250, SB_PAGE = '#fcf1e2'; // where the ground card is cut off, and the page that shows below it
 function sbGround(g, r) {
-  const x0 = Math.max(-40, r.x0 - 34), x1 = Math.min(W.w + 40, r.x1 + 34), gy = x => groundAt(clamp(x, 0, W.w));
-  const line = d => x => gy(x) + d + Math.sin(x * 0.019 + d) * (2 + d * 0.04) + Math.sin(x * 0.061 + d * 0.3) * 1.6;
+  const x0 = Math.floor(Math.max(-40, r.x0 - 34) / 4) * 4, x1 = Math.min(W.w + 40, r.x1 + 34), gy = x => groundAt(clamp(x, 0, W.w)), E = SB_CUT_Y;
+  const line = d => x => Math.min(E, gy(x) + d + Math.sin(x * 0.013 + d) * (1.5 + d * 0.03) + Math.sin(x * 0.047 + d * 0.3) * 1.2);
   const band = (top, bot, col, sh) => { const P = new Path2D(); P.moveTo(x0, top(x0)); for (let x = x0 + 4; x <= x1; x += 4) P.lineTo(x, top(x)); P.lineTo(x1, top(x1));
-    if (bot) { for (let x = x1; x >= x0; x -= 4) P.lineTo(x, bot(x)); P.lineTo(x0, bot(x0)); } else { P.lineTo(x1, 1760); P.lineTo(x0, 1760); } P.closePath(); pfill(g, P, col, sh); };
-  // deepest first, so each stratum's lower edge casts its shadow on the one beneath
-  SB_STRATA.forEach(([d, col], i) => band(line(d), i ? line(SB_STRATA[i - 1][0]) : null, col, 0.9));
-  // a few pebbles set in the soil
-  BURIED.forEach(([x, d, rr], bi) => { if (bi % 2 || x < x0 || x > x1) return; const y = gy(x) + 40 + d * 1.1, P = new Path2D(); P.ellipse(x, y, rr * 1.7, rr * 1.15, 0.2, 0, TAU); pfill(g, P, d > 90 ? '#d7a99a' : '#f2d2b4', 0.4); });
+    for (let x = x1; x >= x0; x -= 4) P.lineTo(x, bot(x)); P.lineTo(x0, bot(x0)); P.closePath(); pfill(g, P, col, sh); };
+  // the page below the cut
+  g.fillStyle = SB_PAGE; g.fillRect(x0, E - 6, x1 - x0, 1600 - E);
+  // the strata, deepest first: each runs down under the next one's top (no gap), the deepest to the cut, whose shadow lands on the page
+  for (let i = SB_STRATA.length - 1; i >= 0; i--) { const [d, col] = SB_STRATA[i], lo = i === SB_STRATA.length - 1 ? () => E : line(SB_STRATA[i + 1][0]);
+    band(x => line(d)(x) - 3, lo, col, i === SB_STRATA.length - 1 ? 1.3 : 0.8); }
   // the turf: a mint sheet with a paler lip along its top
-  band(x => gy(x), line(14), PAL.grass, 1);
-  const lip = new Path2D(); lip.moveTo(x0, gy(x0)); for (let x = x0 + 4; x <= x1; x += 4) lip.lineTo(x, gy(x)); for (let x = x1; x >= x0; x -= 4) lip.lineTo(x, gy(x) + 3.2); lip.closePath(); g.fillStyle = PAL.grassLit; g.fill(lip);
-  sbTurf(g, x0, x1, GROUND_TURF, x => gy(x), x => isWater(x) || isWater(x + 3));
-  // a scatter of little paper flowers on the turf
-  DETAILS.forEach(([x, d, kind], di) => { if (di % 3 || x < x0 - 12 || x > x1 + 12 || isWater(x) || isWater(x + 8)) return; if (kind !== 'clov' && kind !== 'seed') return;
-    const y = gy(x) + 5 + d * 0.3, P = new Path2D(); for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; P.moveTo(x + Math.cos(a) * 2.2 + 1.3, y + Math.sin(a) * 1.6); P.arc(x + Math.cos(a) * 2.2, y + Math.sin(a) * 1.6, 1.3, 0, TAU); }
-    pfill(g, P, di % 2 ? '#fbeef0' : '#f7c9d2', 0.25); g.fillStyle = '#f3c86a'; g.beginPath(); g.arc(x, y, 1, 0, TAU); g.fill(); });
+  band(x => gy(x), line(14), PAL.grass, 0.9);
+  const lip = new Path2D(); lip.moveTo(x0, gy(x0)); for (let x = x0 + 4; x <= x1; x += 4) lip.lineTo(x, gy(x)); lip.lineTo(x1, gy(x1)); for (let x = x1; x >= x0; x -= 4) lip.lineTo(x, gy(x) + 3.2); lip.closePath(); g.fillStyle = PAL.grassLit; g.fill(lip);
 }
 { const D0 = drawGroundTile; drawGroundTile = (g, r) => STORY.on ? sbGround(g, r) : D0(g, r); }
 

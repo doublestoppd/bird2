@@ -68,7 +68,7 @@ class TileLayer {
       e.last = v.frame;
       const X0 = Math.round((ox + tx * T * z) * d), Y0 = Math.round((oy + ty * T * z) * d);
       const c = e.c, mp = c.mp, n = c.px;
-      if (e.r === res && exactScale) ctx.drawImage(c, mp, mp, n, n, X0, Y0, n, n); // a plain copy
+      if (e.r === res && exactScale) { const cw = Math.min(n, Math.round((ox + (tx + 1) * T * z) * d) - X0), ch = Math.min(n, Math.round((oy + (ty + 1) * T * z) * d) - Y0); ctx.drawImage(c, mp, mp, cw, ch, X0, Y0, cw, ch); } // a plain copy, up to where the next tile starts (an overlap would draw a shadow's edge twice: a dark hairline at every seam)
       else { const X1 = Math.round((ox + (tx + 1) * T * z) * d), s = (X1 - X0) / (T * e.r); ctx.drawImage(c, mp, mp, n, n, X0, Y0, n * s, n * s); }
     }
   }

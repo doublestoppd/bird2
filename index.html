@@ -986,7 +986,7 @@ class TileLayer {
       e.last = v.frame;
       const X0 = Math.round((ox + tx * T * z) * d), Y0 = Math.round((oy + ty * T * z) * d);
       const c = e.c, mp = c.mp, n = c.px;
-      if (e.r === res && exactScale) ctx.drawImage(c, mp, mp, n, n, X0, Y0, n, n); // a plain copy
+      if (e.r === res && exactScale) { const cw = Math.min(n, Math.round((ox + (tx + 1) * T * z) * d) - X0), ch = Math.min(n, Math.round((oy + (ty + 1) * T * z) * d) - Y0); ctx.drawImage(c, mp, mp, cw, ch, X0, Y0, cw, ch); } // a plain copy, up to where the next tile starts (an overlap would draw a shadow's edge twice: a dark hairline at every seam)
       else { const X1 = Math.round((ox + (tx + 1) * T * z) * d), s = (X1 - X0) / (T * e.r); ctx.drawImage(c, mp, mp, n, n, X0, Y0, n * s, n * s); }
     }
   }
@@ -2171,25 +2171,27 @@ const WALNUT_FRONT = [[300, 728, 48, 36, 2], [1078, 736, 50, 36, 0]];
 { const I0 = initFoliageSprites; initFoliageSprites = function () { if (!STORY.on) return I0();
   WALNUT_FRONT.forEach(([x, y, rx, ry, t], i) => { rx *= 1.15; ry *= 0.8; const f = { x, y, rx, ry, t, w: rx * 2 + 30, h: ry * 2 + 30, ph: i * 1.9 % TAU, b: 0 }; cutSpray(f, 2); FSPR.push(f); }); }; }
 
-// ---- the ground: turf over soil cut away in strata, each stratum a sheet overlapping the one below ----
-const SB_STRATA = [[150, '#b47f86'], [96, '#cd927f'], [54, '#e0a684'], [22, '#ecbf95']]; // [depth below the turf, colour], deepest first
+
+// ---- the ground: a card of turf over a shallow cut-away of soil, cut off square underneath ----
+// The turf is a mint sheet; below it three shallow strata of pale peach card, each a sheet laid over the one beneath and
+// casting its shadow on it. The whole ground card ends in a straight cut (SB_CUT_Y) with a crisp shadow on the book's
+// page below. The pond's bowl is a shallow dip in the same card. Every band runs right down to the one beneath (no gaps),
+// and the polylines are sampled on a fixed world grid, so neighbouring tiles meet without a seam.
+const SB_STRATA = [[12, '#f6d6ad'], [34, '#efc19c'], [60, '#e3ad94']]; // [depth below the turf line, colour], shallowest first
+const SB_CUT_Y = 1250, SB_PAGE = '#fcf1e2'; // where the ground card is cut off, and the page that shows below it
 function sbGround(g, r) {
-  const x0 = Math.max(-40, r.x0 - 34), x1 = Math.min(W.w + 40, r.x1 + 34), gy = x => groundAt(clamp(x, 0, W.w));
-  const line = d => x => gy(x) + d + Math.sin(x * 0.019 + d) * (2 + d * 0.04) + Math.sin(x * 0.061 + d * 0.3) * 1.6;
+  const x0 = Math.floor(Math.max(-40, r.x0 - 34) / 4) * 4, x1 = Math.min(W.w + 40, r.x1 + 34), gy = x => groundAt(clamp(x, 0, W.w)), E = SB_CUT_Y;
+  const line = d => x => Math.min(E, gy(x) + d + Math.sin(x * 0.013 + d) * (1.5 + d * 0.03) + Math.sin(x * 0.047 + d * 0.3) * 1.2);
   const band = (top, bot, col, sh) => { const P = new Path2D(); P.moveTo(x0, top(x0)); for (let x = x0 + 4; x <= x1; x += 4) P.lineTo(x, top(x)); P.lineTo(x1, top(x1));
-    if (bot) { for (let x = x1; x >= x0; x -= 4) P.lineTo(x, bot(x)); P.lineTo(x0, bot(x0)); } else { P.lineTo(x1, 1760); P.lineTo(x0, 1760); } P.closePath(); pfill(g, P, col, sh); };
-  // deepest first, so each stratum's lower edge casts its shadow on the one beneath
-  SB_STRATA.forEach(([d, col], i) => band(line(d), i ? line(SB_STRATA[i - 1][0]) : null, col, 0.9));
-  // a few pebbles set in the soil
-  BURIED.forEach(([x, d, rr], bi) => { if (bi % 2 || x < x0 || x > x1) return; const y = gy(x) + 40 + d * 1.1, P = new Path2D(); P.ellipse(x, y, rr * 1.7, rr * 1.15, 0.2, 0, TAU); pfill(g, P, d > 90 ? '#d7a99a' : '#f2d2b4', 0.4); });
+    for (let x = x1; x >= x0; x -= 4) P.lineTo(x, bot(x)); P.lineTo(x0, bot(x0)); P.closePath(); pfill(g, P, col, sh); };
+  // the page below the cut
+  g.fillStyle = SB_PAGE; g.fillRect(x0, E - 6, x1 - x0, 1600 - E);
+  // the strata, deepest first: each runs down under the next one's top (no gap), the deepest to the cut, whose shadow lands on the page
+  for (let i = SB_STRATA.length - 1; i >= 0; i--) { const [d, col] = SB_STRATA[i], lo = i === SB_STRATA.length - 1 ? () => E : line(SB_STRATA[i + 1][0]);
+    band(x => line(d)(x) - 3, lo, col, i === SB_STRATA.length - 1 ? 1.3 : 0.8); }
   // the turf: a mint sheet with a paler lip along its top
-  band(x => gy(x), line(14), PAL.grass, 1);
-  const lip = new Path2D(); lip.moveTo(x0, gy(x0)); for (let x = x0 + 4; x <= x1; x += 4) lip.lineTo(x, gy(x)); for (let x = x1; x >= x0; x -= 4) lip.lineTo(x, gy(x) + 3.2); lip.closePath(); g.fillStyle = PAL.grassLit; g.fill(lip);
-  sbTurf(g, x0, x1, GROUND_TURF, x => gy(x), x => isWater(x) || isWater(x + 3));
-  // a scatter of little paper flowers on the turf
-  DETAILS.forEach(([x, d, kind], di) => { if (di % 3 || x < x0 - 12 || x > x1 + 12 || isWater(x) || isWater(x + 8)) return; if (kind !== 'clov' && kind !== 'seed') return;
-    const y = gy(x) + 5 + d * 0.3, P = new Path2D(); for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; P.moveTo(x + Math.cos(a) * 2.2 + 1.3, y + Math.sin(a) * 1.6); P.arc(x + Math.cos(a) * 2.2, y + Math.sin(a) * 1.6, 1.3, 0, TAU); }
-    pfill(g, P, di % 2 ? '#fbeef0' : '#f7c9d2', 0.25); g.fillStyle = '#f3c86a'; g.beginPath(); g.arc(x, y, 1, 0, TAU); g.fill(); });
+  band(x => gy(x), line(14), PAL.grass, 0.9);
+  const lip = new Path2D(); lip.moveTo(x0, gy(x0)); for (let x = x0 + 4; x <= x1; x += 4) lip.lineTo(x, gy(x)); lip.lineTo(x1, gy(x1)); for (let x = x1; x >= x0; x -= 4) lip.lineTo(x, gy(x) + 3.2); lip.closePath(); g.fillStyle = PAL.grassLit; g.fill(lip);
 }
 { const D0 = drawGroundTile; drawGroundTile = (g, r) => STORY.on ? sbGround(g, r) : D0(g, r); }
 
@@ -2586,53 +2588,74 @@ function drawSky(ctx) {
 }
 
 // ---------- grass, reeds, flowers ----------
+// The grass is paper fringe: strips of cut card running along the ground, each a row of little rounded teeth. One stands
+// behind the animals and props (mint), a lower one in front of them (a deeper green, a few teeth gold-tipped), and a short
+// one along the foot of every stone and log. The fringe never moves, so it costs a couple of fills a frame. Here and there
+// a tuft of three to five tapered blades rises from it, sways in the wind and parts as things brush through it.
 const GRASS = { back: [], front: [], base: [] }, REEDS = [], FLOWERS = [];
 const pushers = []; // {x,y,r,s}
-// blades come from authored swatches laid end to end; alternate swatches are mirrored and each takes
-// its height and lean from a fixed sequence, so the meadow never shows an obvious repeat
-const BACK_SW = [[0, 14, -0.1, 0], [2.6, 19, 0.08, 1], [5.4, 11, -0.2, 2], [8.1, 22, 0.12, 0], [11.3, 15, -0.05, 3], [14, 18, 0.2, 1], [16.9, 12, -0.15, 0], [19.8, 24, 0.05, 2],
-  [22.4, 16, -0.22, 1], [25.6, 20, 0.14, 3], [28.3, 13, -0.08, 0], [31.1, 17, 0.18, 2], [34.2, 21, -0.12, 1], [37, 12, 0.1, 0], [40.1, 18, -0.18, 3], [43.3, 15, 0.22, 1], [45.9, 20, -0.02, 2]];
-const FRONT_SW = [[1.5, 9, -0.15, 1, 5], [6.8, 13, 0.1, 0, 7], [12.2, 8, 0.25, 2, 4.5], [17.5, 15, -0.05, 3, 8], [23.1, 10, -0.25, 1, 6], [28.4, 12, 0.15, 0, 5], [33.6, 7, -0.1, 2, 7.5],
-  [39, 14, 0.2, 1, 4.8], [44.2, 9, -0.2, 3, 6.5]];
-const SW_VAR = [[1, 0], [0.88, 0.06], [1.12, -0.05], [0.95, 0.1], [1.05, -0.1], [0.9, 0], [1.18, 0.04], [0.97, -0.07], [1.08, 0.08]];
-const BASE_SW = [[0, 5, -0.3, 0, 5.2], [1.3, 9, 0.1, 1, 4.6], [2.4, 4, 0.35, 2, 6.1], [3.8, 7, -0.15, 3, 5.5], [5.1, 10, 0.2, 0, 4.8], [6.3, 5, -0.4, 1, 6.4], [7.6, 8, 0.05, 2, 5],
-  [8.9, 4, 0.3, 3, 5.8], [10.2, 7, -0.2, 0, 4.5], [11.2, 6, 0.15, 1, 6]];
+const GRASS_C = { back: '#93cd92', front: '#78bf8c', base: '#93cd92', gold: ['#e3c67e', '#f0d590'], tuft: ['#6fb48c', '#58a189'], tuftF: ['#78bf8c', '#5fa98a'] };
 function initGrass() {
-  const tallAt = x => (x < 420 || x > 3350 || (x > 2650 && x < 2760)) ? 1.5 : 1;
-  const skip = x => isWater(x + 4) || isWater(x - 4) || (x > 1632 && x < 1700) || (x > 2352 && x < 2402); // bank stones half in the water
-  for (let si = 0; si * 48 < W.w; si++) {
-    const [hs, lb] = SW_VAR[si % SW_VAR.length], m = si % 2, x0 = si * 48;
-    for (const [dx, h, lean, c] of BACK_SW) { const x = x0 + (m ? 48 - dx : dx) + 1; if (x > W.w || skip(x)) continue; GRASS.back.push({ x, h: h * hs * tallAt(x), lean: (m ? -lean : lean) + lb, c, ph: x * 0.37 % TAU, b: 0 }); }
-    for (const [dx, h, lean, c, dy] of FRONT_SW) {
-      const x = x0 + (m ? 48 - dx : dx); if (x > W.w || skip(x) || PROP_FEET.some(([a, b]) => x > a - 2 && x < b + 2)) continue; // the near row would hang in front of the stone
-      GRASS.front.push({ x, h: h * hs * tallAt(x), lean: (m ? -lean : lean) + lb, c, ph: x * 0.53 % TAU, dy, b: 0 });
-    }
-  }
-  GRASS.back.sort((p, q) => p.x - q.x); GRASS.front.sort((p, q) => p.x - q.x);
-  // short tufts growing where stone and wood meet the soil, rooted below every prop's bottom edge
-  for (const [a, b] of PROP_FEET) for (let si = 0, x0 = a - 4; x0 < b + 4; si++, x0 += 12) {
-    for (const [dx, h, lean, c, dy] of BASE_SW) { const x = x0 + (si % 2 ? 12 - dx : dx); if (x >= b + 4 || isWater(x)) continue; const edge = Math.min(x - a, b - x) < 10; GRASS.base.push({ x, h: h * (edge ? 1.35 : 0.85) * SW_VAR[si % 9][0], lean: lean + SW_VAR[si % 9][1], c, ph: x * 0.71 % TAU, dy, b: 0 }); }
-  }
-  GRASS.base.sort((p, q) => p.x - q.x);
+  const R = mulberry32(31), tallAt = x => (x < 420 || x > 3350 || (x > 2650 && x < 2760)) ? 1.3 : 1;
+  const wet = x => isWater(x + 5) || isWater(x - 5) || (x > 1632 && x < 1700) || (x > 2352 && x < 2402); // (bank stones half in the water)
+  const feet = x => PROP_FEET.some(([a, b]) => x > a - 2 && x < b + 2); // the near strip would hang in front of a stone: the short one runs there
+  // a strip of teeth laid end to end: [x, width, height above the ground, lean of the tip, root depth below the ground, gold tip]
+  const strip = (L, a, b, w0, w1, h0, h1, dy, skip, gold) => { for (let x = a; x < b;) { const w = w0 + R() * (w1 - w0), h = (h0 + R() * (h1 - h0)) * tallAt(x), lean = (R() - 0.5) * w * 0.6, gd = gold && R() < 0.08 ? 1 + (R() < 0.5 ? 1 : 0) : 0;
+    if (!skip(x) && !skip(x + w)) L.push({ x, w, h, lean, dy, gold: gd }); x += w; } };
+  // a tuft: [x, blades, height, lean]
+  const tufts = (L, gap0, gap1, h0, h1, skip, front) => { for (let x = 40 + R() * gap0; x < W.w - 20; x += gap0 + R() * (gap1 - gap0)) { if (skip(x - 6) || skip(x + 6)) continue;
+    L.push({ x, n: 3 + Math.floor(R() * 3), h: (h0 + R() * (h1 - h0)) * tallAt(x), lean: (R() - 0.5) * 0.3, ph: R() * TAU, b: 0, front, seed: R() }); } };
+  strip(GRASS.back, 0, W.w, 8, 14, 7, 15, 1.5, wet, false);
+  strip(GRASS.front, 0, W.w, 9, 13, 1.5, 5, 7, x => wet(x) || feet(x), true);
+  for (const [a, b] of PROP_FEET) strip(GRASS.base, a - 6, b + 6, 6, 10, 3, 7, 4, x => isWater(x), false);
+  tufts(GRASS.back, 70, 170, 15, 25, wet, false);
+  tufts(GRASS.front, 260, 520, 8, 12, x => wet(x) || feet(x), true);
+  for (const k of ['back', 'front', 'base']) GRASS[k].sort((p, q) => p.x - q.x);
+  // little paper flowers on the turf, on short stems: [x, height, colour]
+  GFLOW.length = 0; DETAILS.forEach(([x, d, kind], di) => { if (di % 3 || isWater(x) || isWater(x + 8) || (kind !== 'clov' && kind !== 'seed')) return; GFLOW.push([x, 6 + (d % 5), di % 2]); });
+  GFLOW.sort((p, q) => p[0] - q[0]);
 }
-const GRASS_COLS = ['#5d7a30', '#7f9640', '#a3a94f', '#45632a'];
+const GFLOW = [];
+// a rounded tooth of fringe from (xa, ya) up to its tip (xm, ym) and down to (xb, yb); k > 0: only the part above k of its height
+function tooth(P, xa, ya, xm, ym, xb, yb, k = 0) {
+  P.moveTo(lerp(xa, xm, k), lerp(ya, ym, k)); P.lineTo(lerp(xa, xm, 0.8), lerp(ya, ym, 0.8)); P.quadraticCurveTo(xm, ym, lerp(xb, xm, 0.8), lerp(yb, ym, 0.8)); P.lineTo(lerp(xb, xm, k), lerp(yb, ym, k)); P.closePath();
+}
+// a tapered blade from a base (bx, by) of half-width hw, bending to its tip (tx, ty) through (cx, cy)
+function blade(P, bx, by, hw, cx, cy, tx, ty) { P.moveTo(bx - hw, by); P.quadraticCurveTo(cx - hw * 0.4, cy, tx, ty); P.quadraticCurveTo(cx + hw * 0.4, cy, bx + hw, by); P.closePath(); }
 function drawGrass(ctx, list, front) {
-  const x0 = View.cx - View.hw - 30, x1 = View.cx + View.hw + 30, t = W.t;
-  const paths = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
-  // binary search start
-  let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].x < x0) lo = m + 1; else hi = m; }
+  const x0 = View.cx - View.hw - 30, x1 = View.cx + View.hw + 30, t = W.t, dt = W.fdt || 0.016, kind = list === GRASS.base ? 'base' : front ? 'front' : 'back';
+  const F = new Path2D(), G = [new Path2D(), new Path2D()], T = [new Path2D(), new Path2D()]; let gold = 0, tf = 0;
+  let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].x < x0 - 20) lo = m + 1; else hi = m; } // binary search start
   for (let i = lo; i < list.length; i++) {
-    const b = list[i]; if (b.x > x1) break; if (STORY.on && i % 3) continue; // the storybook keeps only a few, simple blades
-    const root = b.dy !== undefined ? b.dy : 3.5, by = groundAt(b.x) + root, bh = b.h + root; // blades are rooted below the surface line
-    let push = 0;
-    for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
-    b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, W.fdt || 0.016);
-    const w = windAt(b.x, t);
-    const a = b.lean + w * (0.35 + 0.25 * Math.sin(t * 2.1 + b.ph + b.x * 0.02)) + b.b;
-    const tx = b.x + Math.sin(a) * bh, ty = by - Math.cos(a) * bh;
-    const p = paths[b.c]; p.moveTo(b.x - 1, by + 1); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5, by - bh * 0.55, tx, ty); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5 + 0.6, by - bh * 0.5, b.x + 1.1, by + 1);
+    const b = list[i]; if (b.x > x1) break;
+    if (b.n) { // a tuft that sways and parts
+      const by = groundAt(b.x) + 2; let push = 0;
+      for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
+      b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, dt);
+      const sway = windAt(b.x, t) * (0.3 + 0.2 * Math.sin(t * 2.1 + b.ph)) + b.b * 0.8;
+      for (let j = 0; j < b.n; j++) { const u = b.n > 1 ? j / (b.n - 1) - 0.5 : 0, h = b.h * (1 - Math.abs(u) * 0.55 + 0.12 * Math.sin(j * 2.3 + b.seed * 9)), a = b.lean + u * 0.9 + sway * (0.8 + 0.3 * Math.abs(u));
+        const bx = b.x + u * b.n * 1.6, tx = bx + Math.sin(a) * h, ty = by - Math.cos(a) * h, cx = bx + Math.sin(a * 0.45) * h * 0.55, cy = by - Math.cos(a * 0.45) * h * 0.55;
+        blade(T[j % 2], bx, by, front ? 1.6 : 2, cx, cy, tx, ty); }
+      tf++; continue;
+    }
+    const xa = b.x - 0.5, xb = b.x + b.w + 0.5, xm = b.x + b.w / 2 + b.lean, ya = groundAt(xa) + b.dy, yb = groundAt(xb) + b.dy, ym = groundAt(xm) - b.h;
+    tooth(F, xa, ya, xm, ym, xb, yb);
+    if (b.gold) { tooth(G[b.gold - 1], xa, ya, xm, ym, xb, yb, 0.55); gold++; }
   }
-  for (let k = 0; k < 4; k++) { const c = STORY.on ? SB_GRASS[k] : GRASS_COLS[k]; ctx.fillStyle = front ? shade(c, -0.2) : c; ctx.fill(paths[k]); }
+  pfill(ctx, F, GRASS_C[kind], front ? 0.55 : 0.45);
+  if (gold) for (let k = 0; k < 2; k++) { ctx.fillStyle = GRASS_C.gold[k]; ctx.fill(G[k]); }
+  if (tf) { const C = front ? GRASS_C.tuftF : GRASS_C.tuft; pfill(ctx, T[1], C[1], 0.4); pfill(ctx, T[0], C[0], 0.4); }
+  if (kind === 'back') drawTurfFlowers(ctx, x0, x1);
+}
+// the little flowers on the turf stand in front of the back fringe: a short stem and five round petals
+function drawTurfFlowers(ctx, x0, x1) {
+  const S = new Path2D(), P = [new Path2D(), new Path2D()], C = new Path2D(); let n = 0;
+  for (const [x, h, c] of GFLOW) { if (x < x0 || x > x1) continue; const gy = groundAt(x), y = gy - h; n++;
+    S.moveTo(x - 0.7, gy + 2); S.lineTo(x - 0.3, y); S.lineTo(x + 0.3, y); S.lineTo(x + 0.7, gy + 2); S.closePath();
+    for (let k = 0; k < 5; k++) { const a = k / 5 * TAU - PI / 2, px = x + Math.cos(a) * 2, py = y + Math.sin(a) * 1.7; P[c].moveTo(px + 1.4, py); P[c].arc(px, py, 1.4, 0, TAU); }
+    C.moveTo(x + 1, y); C.arc(x, y, 1, 0, TAU); }
+  if (!n) return;
+  ctx.fillStyle = '#5fa58a'; ctx.fill(S); pfill(ctx, P[0], '#f7c9d2', 0.25); pfill(ctx, P[1], '#fbeef0', 0.25); ctx.fillStyle = '#f3c86a'; ctx.fill(C);
 }
 // reeds along both banks: [x, height, lean, has a cattail, stem width]
 const REED_LIST = [[1686, 96, -0.08, 1, 2.2], [1690, 72, 0.05, 0, 1.8], [1695, 118, -0.02, 1, 2.4], [1699, 84, 0.09, 0, 1.7], [1703, 64, -0.12, 0, 2], [1707, 104, 0.04, 1, 2.3],
@@ -2645,19 +2668,25 @@ function reedGeom(r) {
   const by = Math.min(groundAt(r.x), W.waterY + 6) + 2; const a = r.lean + windAt(r.x) * 0.22 * (0.7 + 0.3 * Math.sin(W.t * 1.7 + r.ph)) + r.b * 0.5;
   return [by, a, r.x + Math.sin(a) * r.h, by - Math.cos(a) * r.h];
 }
+// reeds: tapered paper blades, the cattails little rust ovals on them with the stalk's tip running on above
 function drawReeds(ctx, mirror) {
+  const A = mirror ? null : [new Path2D(), new Path2D()], L = mirror ? null : new Path2D(), Ct = mirror ? null : new Path2D(); let any = 0;
   for (const r of REEDS) {
     if (!onScreen(r.x, W.waterY, 200)) continue;
     let push = 0; for (const p of pushers) { const dx = r.x - p.x; if (Math.abs(dx) < p.r * 1.2 && p.y > W.waterY - r.h) push += sign(dx) * p.s * 0.6 * (1 - Math.abs(dx) / (p.r * 1.2)); } r.b = damp(r.b || 0, push, 6, W.fdt || 0.016);
-    const [by, a, tx, ty] = reedGeom(r);
-    const Y = y => mirror ? 2 * W.waterY - y : y;
-    const sb = STORY.on; ctx.strokeStyle = mirror ? (sb ? 'rgba(70,130,110,0.3)' : 'rgba(60,80,40,0.35)') : sb ? '#5fa58a' : '#5e7333'; ctx.lineWidth = r.w;
-    ctx.beginPath(); ctx.moveTo(r.x, Y(by)); ctx.quadraticCurveTo(r.x + Math.sin(a * 0.5) * r.h * 0.5, Y(by - r.h * 0.5), tx, Y(ty)); ctx.stroke();
-    if (!mirror) { ctx.strokeStyle = sb ? '#9fd2a8' : '#87994a'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(r.x + 0.5, by - 4); ctx.quadraticCurveTo(r.x + Math.sin(a * 0.5) * r.h * 0.5 + 0.5, by - r.h * 0.5, tx, ty); ctx.stroke(); }
-    if (r.cat) { const cx = lerp(r.x, tx, 0.82), cy = lerp(by, ty, 0.82); ctx.save(); ctx.translate(cx, Y(cy)); ctx.rotate(mirror ? -a : a); ctx.fillStyle = mirror ? 'rgba(80,50,30,0.35)' : sb ? '#c07a6c' : '#5a3a22'; ctx.beginPath(); ctx.ellipse(0, 0, 3, 10, 0, 0, TAU); ctx.fill(); ctx.restore(); }
-    // a leaf blade
-    if (!mirror) { ctx.fillStyle = sb ? '#4e9a86' : '#4d6a2c'; ctx.beginPath(); ctx.moveTo(r.x - 1, by); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3 - 3, by - r.h * 0.35, r.x + Math.sin(a + 0.5) * r.h * 0.6, by - r.h * 0.55); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3, by - r.h * 0.3, r.x + 2, by); ctx.fill(); }
+    const [by, a, tx, ty] = reedGeom(r), cx = r.x + Math.sin(a * 0.5) * r.h * 0.5, cy = by - r.h * 0.5;
+    if (mirror) { // (the realistic look's reflection in the pond)
+      const Y = y => 2 * W.waterY - y; ctx.strokeStyle = 'rgba(60,80,40,0.35)'; ctx.lineWidth = r.w; ctx.beginPath(); ctx.moveTo(r.x, Y(by)); ctx.quadraticCurveTo(cx, Y(cy), tx, Y(ty)); ctx.stroke();
+      if (r.cat) { const kx = lerp(r.x, tx, 0.82), ky = lerp(by, ty, 0.82); ctx.save(); ctx.translate(kx, Y(ky)); ctx.rotate(-a); ctx.fillStyle = 'rgba(80,50,30,0.35)'; ctx.beginPath(); ctx.ellipse(0, 0, 3, 10, 0, 0, TAU); ctx.fill(); ctx.restore(); }
+      continue;
+    }
+    any++; blade(A[(r.ph * 7 | 0) % 2], r.x, by, r.w * 0.9, cx, cy, tx, ty);
+    // a leaf blade, curling away from the stem
+    blade(L, r.x + 0.5, by, 1.8, r.x + Math.sin(a + 0.4) * r.h * 0.3 - 2, by - r.h * 0.33, r.x + Math.sin(a + 0.5) * r.h * 0.6, by - r.h * 0.55);
+    if (r.cat) { const kx = lerp(r.x, tx, 0.8), ky = lerp(by, ty, 0.8), ca = a * 0.7 + Math.sin(a * 0.5) * 0.3; Ct.moveTo(kx + Math.cos(ca) * 3.2, ky + Math.sin(ca) * 3.2); Ct.ellipse(kx, ky, 3.2, 10, ca, 0, TAU); }
   }
+  if (!any) return;
+  const sb = STORY.on; pfill(ctx, L, sb ? '#78bf8c' : '#4d6a2c', 0.4); pfill(ctx, A[0], sb ? '#5fa58a' : '#5e7333', 0.4); pfill(ctx, A[1], sb ? '#4e9a86' : '#53692e', 0.4); pfill(ctx, Ct, sb ? '#c07a6c' : '#5a3a22', 0.5);
 }
 // wildflowers: [x, stem height, kind 0 daisy / 1 buttercup / 2 violet, lean]
 const FLOWER_LIST = [[1056, 18, 0, 0.05], [1068, 26, 1, -0.1], [1081, 15, 2, 0.08], [1097, 30, 0, -0.04], [1110, 22, 1, 0.12], [1128, 17, 0, -0.08], [1146, 28, 2, 0.02], [1163, 20, 0, 0.1],
@@ -2676,9 +2705,9 @@ function drawFlowers(ctx) {
     let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, W.fdt || 0.016);
     const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0); // load: a small bird clinging to it
     const tx = f.x + Math.sin(a) * f.h, ty = by - Math.cos(a) * f.h;
-    const sb = STORY.on; ctx.strokeStyle = sb ? '#5fa58a' : '#5b7a30'; ctx.lineWidth = sb ? 1.3 : 1; ctx.beginPath(); ctx.moveTo(f.x, by); ctx.quadraticCurveTo(f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.stroke();
+    const sb = STORY.on, St = new Path2D(); blade(St, f.x, by, 0.9, f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.fillStyle = sb ? '#5fa58a' : '#5b7a30'; ctx.fill(St); // a tapered paper stem
     if (f.kind === 'daisy') { ctx.fillStyle = sb ? '#fff3ea' : '#f4f1e6'; for (let k = 0; k < 8; k++) { const aa = k / 8 * TAU + f.ph; ctx.beginPath(); ctx.ellipse(tx + Math.cos(aa) * 3, ty + Math.sin(aa) * 1.6, 2.4, 1, aa, 0, TAU); ctx.fill(); } ctx.fillStyle = sb ? '#f2b84b' : '#e8c23a'; ctx.beginPath(); ctx.arc(tx, ty, 1.6, 0, TAU); ctx.fill(); }
-    else if (f.kind === 'butter') { ctx.fillStyle = sb ? '#f6a7b8' : '#f2cf2e'; ctx.beginPath(); ctx.ellipse(tx, ty, 3.4, 2.2, a, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,220,0.7)'; ctx.beginPath(); ctx.arc(tx - 1, ty - 0.8, 0.9, 0, TAU); ctx.fill(); }
+    else if (f.kind === 'butter') { ctx.fillStyle = sb ? '#f6a7b8' : '#f2cf2e'; ctx.beginPath(); ctx.ellipse(tx, ty, 3.4, 2.2, a, 0, TAU); ctx.fill(); ctx.fillStyle = sb ? '#fbd3dc' : 'rgba(255,255,220,0.7)'; ctx.beginPath(); ctx.ellipse(tx - 0.8, ty - 0.6, 1.8, 1.1, a, 0, TAU); ctx.fill(); }
     else { ctx.fillStyle = sb ? '#c4a3e6' : '#8a6cc4'; for (let k = 0; k < 5; k++) { const aa = k / 5 * TAU; ctx.beginPath(); ctx.arc(tx + Math.cos(aa) * 1.8, ty + Math.sin(aa) * 1.4, 1.6, 0, TAU); ctx.fill(); } ctx.fillStyle = '#f0e070'; ctx.beginPath(); ctx.arc(tx, ty, 0.8, 0, TAU); ctx.fill(); }
   }
 }
@@ -2744,13 +2773,66 @@ const Water = {
     for (let x = W.wx0; x <= W.wx1; x += this.dx) ctx.lineTo(x, this.surfY(x));
     ctx.lineTo(W.wx1, W.waterY); for (let x = W.wx1; x >= W.wx0; x -= 6) ctx.lineTo(x, groundAt(x) + 0.5); ctx.closePath();
   },
+  // ---- the storybook's pond: three flat sheets of water card, a strip of the far bank along the top ----
+  // The top sheet takes the sky's colour near the horizon (so the pond never goes cyan under a peach sky); the deepest
+  // keeps a quiet teal. Each sheet's lower edge is gently wavy and casts a crisp shadow on the one below.
+  sbCols() { const T = W.dayT; if (this._cT !== T || !this._cols) { this._cT = T; const top = mixRgb(sbSkyCols(T)[2], hexToRgb('#a3e2d8'), 0.5), bot = hexToRgb('#3a92a8');
+    this._cols = [rgbStr(top), rgbStr(mixRgb(top, bot, 0.5)), rgbStr(bot), rgbStr(mixRgb(top, [255, 255, 255], 0.45))]; } return this._cols; },
+  sbBody(ctx) {
+    const [top, mid, bot] = this.sbCols(), t = W.t, x0 = W.wx0 - 4, x1 = W.wx1 + 4, Y = W.waterY;
+    const sheet = (d, ph) => { const P = new Path2D(); P.moveTo(x0, Y - 14); P.lineTo(x1, Y - 14); for (let x = x1; x >= x0; x -= 8) P.lineTo(x, Y + d + Math.sin(x * 0.021 + t * 0.45 + ph) * 2 + Math.sin(x * 0.063 - t * 0.7 + ph) * 1.1); P.closePath(); return P; };
+    ctx.save(); this.path(ctx); ctx.clip();
+    ctx.fillStyle = bot; ctx.fillRect(x0, Y - 14, x1 - x0, 130);
+    pfill(ctx, sheet(44, 2), mid, 0.5); pfill(ctx, sheet(17, 0), top, 0.5);
+    ctx.restore();
+  },
+  sbSurface(ctx) {
+    const t = W.t, [, , , pale] = this.sbCols();
+    ctx.save(); this.path(ctx); ctx.clip();
+    // the far bank: a wavy strip of turf just under the waterline, so the water's top edge never cuts straight across the meadow
+    const L = new Path2D(); L.moveTo(W.wx0, this.surfY(W.wx0) - 1); for (let x = W.wx0; x <= W.wx1; x += this.dx) L.lineTo(x, this.surfY(x) - 1);
+    for (let x = W.wx1; x >= W.wx0; x -= 6) L.lineTo(x, W.waterY + 5.5 + Math.sin(x * 0.09) * 1.1 + Math.sin(x * 0.031 + 1) * 0.8); L.closePath(); pfill(ctx, L, '#8fcf9a', 0.55);
+    // glints: little flat slivers of pale card drifting on the top sheet
+    const G = new Path2D();
+    for (let i = 0; i < 10; i++) { const x = W.wx0 + ((hash1(i + 9) * (W.wx1 - W.wx0) + t * (3 + hash1(i + 3) * 4)) % (W.wx1 - W.wx0)), y = W.waterY + 10 + hash1(i + 5) * 6, w = 5 + hash1(i + 7) * 9 + Math.sin(t * 0.8 + i) * 2;
+      G.moveTo(x + w, y); G.ellipse(x, y, w, 0.9, 0, 0, TAU); }
+    ctx.fillStyle = pale; ctx.fill(G);
+    ctx.restore();
+    // ripples: thin rings of pale card that spread and fade
+    for (const r of this.ripples) { const k = r.t / 1.6, rad = 4 + r.t * 34 * r.s, R = new Path2D(); R.ellipse(r.x, W.waterY + 1, rad + 0.8, rad * 0.16 + 0.8, 0, 0, TAU); R.ellipse(r.x, W.waterY + 1, Math.max(0.1, rad - 0.8), Math.max(0.1, rad * 0.16 - 0.5), 0, 0, TAU);
+      ctx.globalAlpha = 0.8 * (1 - k) * Math.min(1, r.s * 1.5); ctx.fillStyle = pale; ctx.fill(R, 'evenodd'); ctx.globalAlpha = 1; }
+    // lily pads: a flat green disc with its notch, a paler disc laid on it
+    for (const p of this.pads) {
+      const y = this.surfY(p.x), P = new Path2D(); P.ellipse(p.x, y, p.r, p.r * 0.24, 0, 0.25, TAU); P.lineTo(p.x, y); P.closePath(); pfill(ctx, P, '#5fae8a', 0.4);
+      ctx.fillStyle = '#8fcf9a'; ctx.beginPath(); ctx.ellipse(p.x - p.r * 0.2, y - 0.6, p.r * 0.55, p.r * 0.11, 0, 0, TAU); ctx.fill();
+      if (p.flower) { const F = new Path2D(); for (let k = 0; k < 6; k++) { const px = p.x + 2 + (k - 2.5) * 1.6, ra = (k - 2.5) * 0.35; F.moveTo(px + Math.cos(ra) * 1.6, y - 3 + Math.sin(ra) * 1.6); F.ellipse(px, y - 3, 1.6, 4, ra, 0, TAU); } pfill(ctx, F, '#f8c6d2', 0.3); ctx.fillStyle = '#e9c84a'; ctx.beginPath(); ctx.arc(p.x + 2, y - 3, 1.5, 0, TAU); ctx.fill(); }
+    }
+  },
+  // the spring, as paper: a pale ribbon of water down the boulder with little white dashes running along it
+  sbFall(ctx) {
+    if (!onScreen(2390, 1090, 120)) return;
+    const P = [[2392.5, 1065], [2389.5, 1071], [2386.5, 1079], [2384.6, 1087], [2383.6, 1094], [2383, 1099], [2378, 1101.5], [2370, 1103.5], [2365, 1106], [2362.5, 1112], [2361, W.waterY + 1]];
+    const t = W.t, n = P.length, R = new Path2D(), D = new Path2D();
+    const nrm = i => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
+    for (let i = 0; i < n; i++) { const [nx, ny] = nrm(i), w = 1.3 + i * 0.05; i ? R.lineTo(P[i][0] + nx * w, P[i][1] + ny * w) : R.moveTo(P[i][0] + nx * w, P[i][1] + ny * w); }
+    for (let i = n - 1; i >= 0; i--) { const [nx, ny] = nrm(i), w = 1.3 + i * 0.05; R.lineTo(P[i][0] - nx * w, P[i][1] - ny * w); } R.closePath();
+    pfill(ctx, R, '#bfe9e2', 0.4);
+    // dashes running down: placed along the path by arc length
+    const seg = []; let tot = 0; for (let i = 1; i < n; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(l); tot += l; }
+    for (let k = 0; k < 4; k++) { let s = (t * 26 + k * tot / 4) % tot, i = 0; while (i < seg.length - 1 && s > seg[i]) { s -= seg[i]; i++; } const u = s / seg[i], x = lerp(P[i][0], P[i + 1][0], u), y = lerp(P[i][1], P[i + 1][1], u), a = Math.atan2(P[i + 1][1] - P[i][1], P[i + 1][0] - P[i][0]);
+      D.moveTo(x + Math.cos(a) * 2.2, y + Math.sin(a) * 2.2); D.ellipse(x, y, 2.2, 0.6, a, 0, TAU); }
+    ctx.fillStyle = '#f6fcfa'; ctx.fill(D);
+    // where it meets the pond: a few beads of spray, flat
+    const B = new Path2D(); for (let i = 0; i < 4; i++) { const h = hash1(i + Math.floor(t * 6) * 7); if (h < 0.35) continue; const x = 2361 + (hash1(i * 3 + Math.floor(t * 6)) - 0.5) * 10, y = W.waterY - 1 - h * 2.5; B.moveTo(x + 1, y); B.arc(x, y, 0.6 + h * 0.6, 0, TAU); }
+    ctx.fillStyle = '#f6fcfa'; ctx.fill(B);
+  },
   drawBody(ctx) {
+    if (STORY.on) return this.sbBody(ctx);
     const s = W.sky || skyAt(W.dayT);
     this.path(ctx);
     const gr = ctx.createLinearGradient(0, W.waterY - 4, 0, W.waterY + 90);
     const refl = mixRgb(s.bot, s.top, 0.35);
-    if (STORY.on) { gr.addColorStop(0, '#a3e2d8'); gr.addColorStop(0.15, '#6fcdc8'); gr.addColorStop(0.5, '#4cb2b8'); gr.addColorStop(1, '#3a92a8'); } // turquoise card
-    else { gr.addColorStop(0, rgbStr(mixRgb(refl, [40, 90, 90], 0.35), 0.92)); gr.addColorStop(0.12, rgbStr(mixRgb(refl, [30, 70, 75], 0.65), 0.85)); gr.addColorStop(0.5, 'rgba(22,52,52,0.85)'); gr.addColorStop(1, 'rgba(14,32,30,0.9)'); }
+    { gr.addColorStop(0, rgbStr(mixRgb(refl, [40, 90, 90], 0.35), 0.92)); gr.addColorStop(0.12, rgbStr(mixRgb(refl, [30, 70, 75], 0.65), 0.85)); gr.addColorStop(0.5, 'rgba(22,52,52,0.85)'); gr.addColorStop(1, 'rgba(14,32,30,0.9)'); }
     ctx.fillStyle = gr; ctx.fill();
   },
   // the scene above the water, mirrored into the pond. The pond is drawn as a side-on cutaway, so the mirrored view is
@@ -2775,6 +2857,7 @@ const Water = {
     ctx.globalAlpha = 1; ctx.restore(); worldXform(ctx, 1);
   },
   drawSurface(ctx) {
+    if (STORY.on) return this.sbSurface(ctx);
     // surface line highlights
     ctx.save(); this.path(ctx); ctx.clip();
     ctx.strokeStyle = 'rgba(235,245,255,0.5)'; ctx.lineWidth = 1.2; ctx.beginPath();
@@ -2794,12 +2877,13 @@ const Water = {
     }
     // lily pads
     for (const p of this.pads) {
-      const y = this.surfY(p.x); ctx.fillStyle = STORY.on ? '#5fae8a' : '#3f6a2e'; ctx.beginPath(); ctx.ellipse(p.x, y, p.r, p.r * 0.22, 0, 0.25, TAU); ctx.lineTo(p.x, y); ctx.fill();
+      const y = this.surfY(p.x); ctx.fillStyle = '#3f6a2e'; ctx.beginPath(); ctx.ellipse(p.x, y, p.r, p.r * 0.22, 0, 0.25, TAU); ctx.lineTo(p.x, y); ctx.fill();
       ctx.fillStyle = 'rgba(160,200,100,0.35)'; ctx.beginPath(); ctx.ellipse(p.x - 2, y - 0.6, p.r * 0.6, p.r * 0.1, 0, 0, TAU); ctx.fill();
-      if (p.flower) { ctx.fillStyle = STORY.on ? '#f8c6d2' : '#f2e6ee'; for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.ellipse(p.x + 2 + (k - 2.5) * 1.6, y - 3, 1.6, 4, (k - 2.5) * 0.35, 0, TAU); ctx.fill(); } ctx.fillStyle = '#e9c84a'; ctx.beginPath(); ctx.arc(p.x + 2, y - 3, 1.5, 0, TAU); ctx.fill(); }
+      if (p.flower) { ctx.fillStyle = '#f2e6ee'; for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.ellipse(p.x + 2 + (k - 2.5) * 1.6, y - 3, 1.6, 4, (k - 2.5) * 0.35, 0, TAU); ctx.fill(); } ctx.fillStyle = '#e9c84a'; ctx.beginPath(); ctx.arc(p.x + 2, y - 3, 1.5, 0, TAU); ctx.fill(); }
     }
   },
   drawFall(ctx) {
+    if (STORY.on) return this.sbFall(ctx);
     // spring water wells from the cleft, runs down the boulder's face, pools on the step stone and spills into the pond
     if (!onScreen(2390, 1090, 120)) return;
     const P = [[2392.5, 1065], [2389.5, 1071], [2386.5, 1079], [2384.6, 1087], [2383.6, 1094], [2383, 1099], [2378, 1101.5], [2370, 1103.5], [2365, 1106]];
@@ -3454,10 +3538,49 @@ function lifeUpdate(o, dt) {
   }
 }
 // ---------- drawing ----------
+// ---------- the storybook's objects: flat two-tone paper, no gloss ----------
+// Anything that was shaded round or glinted (nuts, berries, pebbles, the marble, the bell, coins, beetles) is a flat disc
+// of card with a smaller, paler disc laid on it a little up and to the left. Under the pond it is the same shapes, tinted
+// toward the water's colour, and solid (paper isn't see-through).
+const SB_OBJ = { walnut: ['#b4875c', '#d6b17e'], pebble: null, marble: ['#5c9fe0', '#a9cdf2'], coin: ['#dcb862', '#f2d891'], bell: ['#dcb24e', '#f0d488'], beetle: ['#3f7f72', '#6fb39a'] };
+const sbTint = (c, w, k) => { const a = parseCol(c), b = parseCol(w); return pcol([lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k), 1]); };
+function sbObj(ctx, o, r, a) {
+  const t = o.type; let C = SB_OBJ[t];
+  if (t === 'pebble') C = [o.col, sbTint(o.col, '#ffffff', 0.35)];
+  else if (t === 'berry') { const rc = o.ripe >= 1 ? '#d2455a' : sbTint('#9fbe56', '#d2455a', o.ripe); C = [rc, sbTint(rc, '#ffffff', 0.32)]; }
+  const wet = ctx.globalAlpha < 0.99 && typeof submerged === 'function' && submerged(o);
+  if (wet) { // seen through the pond: solid, tinted to the water around it
+    const w = Water.sbCols()[1], base = C ? C[0] : '#c9a27a'; ctx.globalAlpha = 1;
+    ctx.fillStyle = sbTint(base, w, 0.55); ctx.beginPath(); ctx.ellipse(0, 0, r * 1.05, r * 0.9, a * 0.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = sbTint(sbTint(base, '#ffffff', 0.3), w, 0.5); ctx.beginPath(); ctx.ellipse(-r * 0.28, -r * 0.3, r * 0.5, r * 0.38, 0, 0, TAU); ctx.fill(); return true;
+  }
+  if (!C) return false;
+  if (t === 'bell') { // a bell of card, its lit side a paler strip, the loop and clapper little discs
+    ctx.rotate(Math.sin(a) * 0.5); const B = new Path2D(); B.moveTo(-r, r * 0.55); B.quadraticCurveTo(-r * 0.7, -r * 0.9, 0, -r * 0.85); B.quadraticCurveTo(r * 0.7, -r * 0.9, r, r * 0.55); B.closePath();
+    const L = new Path2D(); L.arc(0, -r * 0.98, 1.9, 0, TAU); L.arc(0, -r * 0.98, 0.9, 0, TAU, true); ctx.fillStyle = C[0]; ctx.fill(L, 'evenodd'); ctx.fill(B);
+    ctx.save(); ctx.clip(B); ctx.fillStyle = C[1]; ctx.beginPath(); ctx.ellipse(-r * 0.45, -r * 0.1, r * 0.35, r, 0.15, 0, TAU); ctx.fill(); ctx.restore();
+    ctx.fillStyle = '#a07a3a'; ctx.beginPath(); ctx.arc(0, r * 0.62, 1.4, 0, TAU); ctx.fill(); return true;
+  }
+  if (t === 'beetle') {
+    if (o.dir < 0) ctx.scale(-1, 1); const lg = Math.sin(W.t * 20) * (o.walk ? 1 : 0); ctx.fillStyle = '#3d3a4a';
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-2 + i * 1.5, 0.3); ctx.lineTo(-2.6 + i * 1.8 + lg * (i % 2 ? 1 : -1), 2.8); ctx.lineTo(-1.6 + i * 1.8 + lg * (i % 2 ? 1 : -1), 2.8); ctx.lineTo(-1 + i * 1.5, 0.3); ctx.fill(); }
+    ctx.fillStyle = C[0]; ctx.beginPath(); ctx.ellipse(0, -0.8, 3.6, 2.4, 0, 0, TAU); ctx.fill(); ctx.fillStyle = C[1]; ctx.beginPath(); ctx.ellipse(-0.9, -1.6, 1.9, 1, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#3d3a4a'; ctx.beginPath(); ctx.arc(3.4, -0.6, 1.2, 0, TAU); ctx.fill(); return true;
+  }
+  // a disc (or a flat oval, for a coin seen edge-on) and its paler disc
+  const rx = t === 'walnut' ? r * 1.05 : t === 'pebble' ? r * 1.12 : r, ry = t === 'coin' ? r * 0.38 : t === 'walnut' ? r * 0.92 : t === 'pebble' ? r * 0.86 : r;
+  ctx.rotate(t === 'coin' ? a * 0.15 : t === 'pebble' ? a * 0.3 : 0);
+  ctx.fillStyle = C[0]; ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = C[1]; ctx.beginPath(); ctx.ellipse(-rx * 0.22, -ry * 0.24, rx * 0.55, ry * 0.5, 0, 0, TAU); ctx.fill();
+  if (t === 'walnut') { ctx.rotate(a); ctx.fillStyle = C[0]; ctx.beginPath(); ctx.moveTo(-r, 0); ctx.quadraticCurveTo(0, -1.2, r, 0); ctx.quadraticCurveTo(0, 0.4, -r, 0); ctx.fill(); } // the seam: a thin lens of the darker tone
+  if (t === 'berry') { ctx.fillStyle = '#6d5a4a'; ctx.fillRect(-0.6, -r - 0.5, 1.2, 1.4); if (o.bush) { ctx.beginPath(); ctx.moveTo(-0.4, -r); ctx.lineTo(0.6, -r - 5); ctx.lineTo(1.4, -r - 5); ctx.lineTo(0.5, -r); ctx.fill(); } }
+  return true;
+}
 function drawObj(ctx, o) {
   const x = o.x, y = o.y, r = o.r; let a = o.a;
   ctx.save(); ctx.translate(x, y);
   const t = o.type;
+  if (STORY.on && sbObj(ctx, o, r, a)) { ctx.restore(); return; }
   if (t === 'walnut') {
     ctx.rotate(a); const g = ctx.createRadialGradient(-2.5, -3, 1, 0, 0, r * 1.2); g.addColorStop(0, '#c9a370'); g.addColorStop(0.6, '#8f6a40'); g.addColorStop(1, '#4e3820'); ctx.fillStyle = g;
     ctx.beginPath(); ctx.ellipse(0, 0, r * 1.05, r * 0.92, 0, 0, TAU); ctx.fill();
@@ -3521,14 +3644,31 @@ function drawFeatherShape(ctx, L, col) {
   ctx.strokeStyle = 'rgba(15,20,40,0.55)'; ctx.lineWidth = 0.6; for (let i = 0; i < 4; i++) { const xx = -L * 0.25 + i * L * 0.18; ctx.beginPath(); ctx.moveTo(xx, -2); ctx.lineTo(xx + 1.2, 1.4); ctx.stroke(); }
   ctx.strokeStyle = 'rgba(230,235,245,0.8)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(-L / 2 - 2, 0.3); ctx.lineTo(L / 2, -0.5); ctx.stroke();
 }
-// the storybook's jar: a flat pale-aqua card cylinder with a clear window cut in it, water as a flat band, no strokes
+// the storybook's jar: a sheet of mint cellophane in the shape of a jar (round shoulders, a neck, a screw band round the
+// rim), the water inside a flat band, and white strips of cut vellum where the light catches it
+function jarShape(j, L, R) {
+  const P = new Path2D(), nL = j.x - j.iw / 2 - 1, nR = j.x + j.iw / 2 + 1, sh = j.rim + 22, b = j.base;
+  P.moveTo(nL, j.rim); P.lineTo(nL, j.rim + 8); P.quadraticCurveTo(L, j.rim + 9, L, sh); P.lineTo(L, b - 5); P.quadraticCurveTo(L, b, L + 5, b); P.lineTo(R - 5, b); P.quadraticCurveTo(R, b, R, b - 5);
+  P.lineTo(R, sh); P.quadraticCurveTo(R, j.rim + 9, nR, j.rim + 8); P.lineTo(nR, j.rim); P.closePath(); return P;
+}
 function drawJarPaper(ctx, front) {
   const j = Jar; if (!onScreen(j.x, j.base - 60, 120)) return;
   const tilt = Math.sin(clamp(j.tipping) * PI) * 0.5; ctx.save(); ctx.translate(j.x + 24, j.base); ctx.rotate(tilt); ctx.translate(-j.x - 24, -j.base);
-  const L = j.x - j.iw / 2 - 4, R = j.x + j.iw / 2 + 4, lvl = j.level;
-  if (!front) { ctx.fillStyle = 'rgba(214,240,236,0.55)'; ctx.fillRect(L, j.rim, R - L, j.base - j.rim); ctx.fillStyle = '#8fd6cf'; ctx.fillRect(j.x - j.iw / 2, lvl, j.iw, j.bottom - lvl); ctx.fillStyle = '#bfe9e2'; ctx.fillRect(j.x - j.iw / 2, lvl, j.iw, 2.5); }
-  else { ctx.fillStyle = '#cdeee8'; ctx.fillRect(L, j.rim - 3, 4, j.base - j.rim + 3); ctx.fillRect(R - 4, j.rim - 3, 4, j.base - j.rim + 3); ctx.fillRect(L, j.bottom, R - L, j.base - j.bottom);
-    ctx.fillStyle = '#e8f7f3'; ctx.fillRect(L - 1, j.rim - 4, R - L + 2, 4); ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(L + 6, j.rim + 10, 3, j.bottom - j.rim - 18); }
+  const L = j.x - j.iw / 2 - 7, R = j.x + j.iw / 2 + 7, lvl = j.level, P = jarShape(j, L, R);
+  if (!front) { // the back of the jar and the water in it
+    pfill(ctx, P, 'rgba(178,228,210,0.58)', 0.7);
+    ctx.save(); ctx.clip(P); ctx.fillStyle = '#8fd6cf'; ctx.fillRect(L, lvl, R - L, j.base - lvl); ctx.fillStyle = '#bfe9e2'; ctx.fillRect(L, lvl, R - L, 2.5); ctx.restore();
+  } else { // the front sheet, the vellum glints, the screw band and the thick base
+    ctx.save(); ctx.clip(P);
+    ctx.fillStyle = 'rgba(196,236,220,0.3)'; ctx.fillRect(L, j.rim - 2, R - L, j.base - j.rim + 2);
+    ctx.fillStyle = '#c3e8de'; ctx.fillRect(L, j.bottom, R - L, j.base - j.bottom);
+    ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.beginPath(); ctx.moveTo(L + 4, j.rim + 24); ctx.lineTo(L + 8.5, j.rim + 21); ctx.lineTo(L + 8.5, j.bottom - 10); ctx.lineTo(L + 4, j.bottom - 8); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(L + 11, j.rim + 22); ctx.lineTo(L + 12.6, j.rim + 21.5); ctx.lineTo(L + 12.6, j.rim + 44); ctx.lineTo(L + 11, j.rim + 45); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(R - 6, j.rim + 26); ctx.lineTo(R - 4.4, j.rim + 25); ctx.lineTo(R - 4.4, j.rim + 38); ctx.lineTo(R - 6, j.rim + 39); ctx.fill();
+    ctx.restore();
+    const B = new Path2D(); B.rect(j.x - j.iw / 2 - 2.5, j.rim - 3, j.iw + 5, 6.5); pfill(ctx, B, '#f2c7a3', 0.6);
+    ctx.fillStyle = '#f9dcc0'; ctx.fillRect(j.x - j.iw / 2 - 2.5, j.rim - 3, j.iw + 5, 2); ctx.fillStyle = '#e3ad94'; ctx.fillRect(j.x - j.iw / 2 - 2.5, j.rim + 1.5, j.iw + 5, 2);
+  }
   ctx.restore();
 }
 function drawJarBack(ctx) {
@@ -3555,7 +3695,29 @@ function drawJarFront(ctx) {
   ctx.strokeStyle = 'rgba(230,245,250,0.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(j.x, lvl, j.iw / 2, 1.6, 0, 0, TAU); ctx.stroke();
   ctx.restore();
 }
+// the storybook's treat tin: a pastel pink tin with a cream label band and a little cut-paper worm on it; a deeper pink lid
+function drawTinPaper(ctx) {
+  const t = Tin; if (!onScreen(t.x, t.y, 80)) return;
+  const x = t.x, y = t.y + 3, w = SCN.tin.w, h = SCN.tin.h, X = x - w / 2;
+  const P = new Path2D(); P.moveTo(X, y - h); P.lineTo(X + w, y - h); P.lineTo(X + w, y - 2); P.quadraticCurveTo(X + w, y, X + w - 2, y); P.lineTo(X + 2, y); P.quadraticCurveTo(X, y, X, y - 2); P.closePath();
+  pfill(ctx, P, '#e9b3b8', 0.8);
+  ctx.save(); ctx.clip(P);
+  ctx.fillStyle = '#d99aa3'; ctx.fillRect(X + w * 0.72, y - h, w * 0.3, h); // its shaded side
+  ctx.fillStyle = '#fbefdc'; ctx.fillRect(X - 1, y - h * 0.66, w + 2, h * 0.36); // the label band
+  ctx.fillStyle = '#f0dcc4'; ctx.fillRect(X + w * 0.72, y - h * 0.66, w * 0.3, h * 0.36);
+  ctx.restore();
+  // the motif: a little worm of cut paper in three humps
+  const wy = y - h * 0.48, M = new Path2D(); for (let i = 0; i < 3; i++) { const mx = x - 6 + i * 4.4; M.moveTo(mx + 2.6, wy); M.ellipse(mx, wy - (i % 2) * 1.2, 2.6, 1.9, 0, 0, TAU); }
+  ctx.fillStyle = '#e8a07c'; ctx.fill(M); ctx.fillStyle = '#6b4a66'; ctx.beginPath(); ctx.arc(x + 3.6, wy - 0.4, 0.6, 0, TAU); ctx.fill();
+  if (t.lid > 0.3) { ctx.fillStyle = '#9a6a7c'; ctx.fillRect(X + 2, y - h, w - 4, 3); ctx.fillStyle = '#f2d590'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(x - 10 + i * 6.5, y - h + 1.2, 2.4, 1, 0, 0, TAU); ctx.fill(); } }
+  // the lid, hinged on the left
+  ctx.save(); ctx.translate(X - 1, y - h); ctx.rotate(-t.lid * 1.9 - t.pry * 0.3);
+  const Ld = new Path2D(); Ld.moveTo(0, 1); Ld.lineTo(0, -3); Ld.quadraticCurveTo(0, -4.5, 1.5, -4.5); Ld.lineTo(w + 0.5, -4.5); Ld.quadraticCurveTo(w + 2, -4.5, w + 2, -3); Ld.lineTo(w + 2, 1); Ld.closePath();
+  pfill(ctx, Ld, '#d98e9a', 0.6); ctx.fillStyle = '#f0bfc4'; ctx.fillRect(1.5, -4.5, w - 1, 1.6);
+  ctx.restore();
+}
 function drawTin(ctx) {
+  if (STORY.on) return drawTinPaper(ctx);
   const t = Tin; if (!onScreen(t.x, t.y, 80)) return;
   const x = t.x, y = t.y + 3, w = SCN.tin.w, h = SCN.tin.h;
   const g = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0); g.addColorStop(0, '#4a5a5e'); g.addColorStop(0.35, '#9fb2b0'); g.addColorStop(0.55, '#c8d4d0'); g.addColorStop(1, '#55625f');
@@ -7333,23 +7495,32 @@ function famRoostBias(m, p) {
 }
 
 // ---- drawing the nest ----
+// The nest is cut from three crescents of card: the far rim (darkest) behind the hollow, the bowl, and a pale front rim
+// with a ragged, zig-zag top; a few tapered twigs poke out of it at odd angles. While it is only a few sticks, it is a
+// little raft of twig slivers on the branch. The front rim's lowest notch stays above the line a sitting bird is cut at.
 const NEST_STICKS = (() => { const r = mulberry32(42), L = []; for (let i = 0; i < 16; i++) L.push({ y: r(), a: (r() - 0.5) * 0.5, l: 0.55 + r() * 0.5, o: r() - 0.5, c: ['#b98572', '#c99a84', '#946471', '#dcaa90', '#a9787a'][i % 5], w: 1.4 + r() * 1.2 }); return L; })();
+// twigs poking out of the full nest: [where across (-1..1), how far down the bowl (0..1), angle, how far it pokes out]
+const NEST_TWIGS = [[-0.92, 0.25, -2.95, 15], [0.9, 0.45, -0.1, 18], [-0.45, 0.88, 2.5, 11], [0.4, 0.92, 0.6, 10], [0.72, 0.1, -0.65, 11]];
+// the zig-zag of the front rim: [across (-1..1), how high the tip stands]
+const NEST_TEETH = (() => { const r = mulberry32(7), L = []; for (let i = 0; i <= 9; i++) L.push([i / 9 * 2 - 1 + (i % 9 ? (r() - 0.5) * 0.12 : 0), 1.2 + r() * 3.4]); return L; })();
 const chickX = (i, n) => NEST.x + (i - (n - 1) / 2) * 13;
 const sitsIn = b => FAM.nest && FAM.nest.sticks >= FAM.nest.need * 0.6 && b.grounded && b.surf === NEST.surf && Math.abs(b.x - NEST.x) < 7;
 // a full nest is a deep, broad cup, big enough for a sitting jay to settle down into, hidden to the shoulders
 const NEST_H = f => 8 + 20 * f, NEST_W = f => 18 + 22 * f, NEST_SINK = 15;
 function nestFrac() { const N = FAM.nest; return N ? clamp(N.sticks / N.need) : 0; }
+const nestTop = (x, y, h, w, u) => y - h + 1 + 2 * (1 - u * u); // the bowl's top edge, sagging a little in the middle
+function sliver(P, x, y, a, len, w) { const c = Math.cos(a), s = Math.sin(a), nx = -s * w, ny = c * w; P.moveTo(x + nx, y + ny); P.quadraticCurveTo(x + c * len * 0.5 + nx * 0.6, y + s * len * 0.5 + ny * 0.6, x + c * len, y + s * len); P.quadraticCurveTo(x + c * len * 0.5 - nx * 0.6, y + s * len * 0.5 - ny * 0.6, x - nx, y - ny); P.closePath(); }
 function drawNestBack(ctx) {
   const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
   const x = NEST.x, y = NEST.y, f = nestFrac(), h = NEST_H(f), w = NEST_W(f);
-  ctx.save();
-  // the hollow inside the cup
-  if (f > 0.6) { ctx.fillStyle = '#7a5160'; ctx.beginPath(); ctx.ellipse(x, y - h + 1, w - 5, 6, 0, 0, TAU); ctx.fill(); }
+  if (f > 0.25) { // the far rim and the hollow inside the cup
+    const B = new Path2D(); B.ellipse(x, y - h + 1.5, w - 1, 4 + 2.5 * f, 0, 0, TAU); pfill(ctx, B, '#946471', 0.5);
+    if (f > 0.6) { ctx.fillStyle = '#7a5160'; ctx.beginPath(); ctx.ellipse(x, y - h + 2.5, w - 6, 3.6, 0, 0, TAU); ctx.fill(); }
+  }
   // eggs and chicks sit inside, behind the front of the cup
   const sit = nestSitter();
-  if (N.eggs > 0 && !sit) for (let i = 0; i < N.eggs; i++) { const ex = chickX(i, N.eggs); ctx.fillStyle = '#b9d8d0'; ctx.beginPath(); ctx.ellipse(ex, y - h + 1, 4.2, 5.4, 0.2 * (i - 1), 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(60,70,60,0.5)'; ctx.fillRect(ex - 1.6, y - h - 1, 1.1, 1.1); ctx.fillRect(ex + 1, y - h + 1.8, 1, 1); ctx.fillRect(ex - 0.4, y - h + 3, 0.9, 0.9); }
-  for (let i = 0; i < N.chicks.length; i++) drawChick(ctx, N.chicks[i], chickX(i, N.chicks.length), y - h + 2, !!sit);
-  ctx.restore();
+  if (N.eggs > 0 && !sit) { const E = new Path2D(); for (let i = 0; i < N.eggs; i++) { const ex = chickX(i, N.eggs), ea = 0.2 * (i - 1); E.moveTo(ex + Math.cos(ea) * 4.2, y - h + 1 + Math.sin(ea) * 4.2); E.ellipse(ex, y - h + 1, 4.2, 5.4, ea, 0, TAU); } pfill(ctx, E, '#b9d8d0', 0.35); }
+  ctx.save(); for (let i = 0; i < N.chicks.length; i++) drawChick(ctx, N.chicks[i], chickX(i, N.chicks.length), y - h + 2, !!sit); ctx.restore();
 }
 function drawChick(ctx, c, x, y, covered) {
   const g = c.g, r = 3.8 + g * 4.2, up = (covered ? 0 : c.beg * (7 + g * 7)) + Math.sin(W.t * 9 + c.ph) * c.beg * 1.2, hy = y - r * 0.5 - up;
@@ -7371,16 +7542,25 @@ function drawChick(ctx, c, x, y, covered) {
 function drawNestFront(ctx) {
   const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
   const x = NEST.x, y = NEST.y, f = nestFrac(), h = NEST_H(f), w = NEST_W(f), n = Math.min(NEST_STICKS.length, Math.ceil(N.sticks * NEST_STICKS.length / N.need));
-  ctx.save();
-  // the bowl: woven twigs, denser and taller as it grows
-  if (f > 0.25) { ctx.fillStyle = '#b98572'; ctx.shadowColor = 'rgba(104,64,88,0.22)'; ctx.shadowOffsetX = 1.5; ctx.shadowOffsetY = 3; // a paper cup with a crisp shadow
-    ctx.beginPath(); ctx.moveTo(x - w, y - h + 1); ctx.quadraticCurveTo(x - w + 1, y + 1, x, y + 2); ctx.quadraticCurveTo(x + w - 1, y + 1, x + w, y - h + 1); ctx.quadraticCurveTo(x, y - h + 5, x - w, y - h + 1); ctx.fill(); ctx.shadowColor = 'rgba(0,0,0,0)'; }
-  ctx.lineCap = 'round';
-  for (let i = 0; i < n; i++) { const s = NEST_STICKS[i], yy = lerp(y, y - h + 1, s.y * (f > 0.4 ? 1 : 0.45)), half = w * s.l;
-    ctx.strokeStyle = s.c; ctx.lineWidth = s.w; ctx.beginPath(); ctx.moveTo(x - half + s.o * 4, yy - s.a * half); ctx.quadraticCurveTo(x + s.o * 3, yy + 1.5, x + half + s.o * 4, yy + s.a * half); ctx.stroke(); }
-  // a few loose ends
-  ctx.strokeStyle = '#946471'; ctx.lineWidth = 1.2; for (let i = 0; i < Math.min(5, n); i++) { const s = NEST_STICKS[i + 5] || s; const ax = x + (i - 2) * w * 0.4; ctx.beginPath(); ctx.moveTo(ax, y - h * 0.6); ctx.lineTo(ax + s.o * 10, y - h * 0.6 - 3 - s.l * 3); ctx.stroke(); }
-  ctx.restore();
+  if (f <= 0.25) { // a raft of twigs laid on the branch
+    const P = [new Path2D(), new Path2D()]; for (let i = 0; i < n; i++) { const s = NEST_STICKS[i], half = w * s.l; sliver(P[i % 2], x - half + s.o * 4, y - 1 - s.y * 3, s.a * 0.6, half * 2, s.w * 0.6); }
+    pfill(ctx, P[0], '#dcaa90', 0.4); pfill(ctx, P[1], '#946471', 0.4); return;
+  }
+  const top = u => nestTop(x, y, h, w, u);
+  // twigs poking out from behind the bowl at odd angles
+  const T = new Path2D(), nt = Math.min(NEST_TWIGS.length, Math.ceil((f - 0.2) * 6.5));
+  for (let i = 0; i < nt; i++) { const [u, v, a, len] = NEST_TWIGS[i], bx = x + u * w, by = lerp(top(u), y, v), l = len * (0.5 + 0.5 * f) + 7; sliver(T, bx - Math.cos(a) * 7, by - Math.sin(a) * 7, a, l, 1.9); }
+  pfill(ctx, T, '#946471', 0.4);
+  // the bowl
+  const B = new Path2D(); B.moveTo(x - w, top(-1)); B.quadraticCurveTo(x - w + 1, y + 1, x, y + 2); B.quadraticCurveTo(x + w - 1, y + 1, x + w, top(1)); B.quadraticCurveTo(x, top(0) + 2, x - w, top(-1)); B.closePath();
+  pfill(ctx, B, '#b98572', 0.9);
+  // the front rim: a pale band with a ragged top, its notches all above the line a sitting bird is cut at
+  const R = new Path2D(), th = 3.5 + 3.5 * f, cut = y - h + 3.4; let first = true;
+  for (let i = 0; i < NEST_TEETH.length; i++) { const [u, hh] = NEST_TEETH[i], ux = clamp(u, -1, 1), px = x + ux * (w + 0.5), notch = Math.min(top(ux) + 0.2, cut), tip = top(ux) - hh * (0.7 + 0.3 * f);
+    if (first) { R.moveTo(px, notch); first = false; } else { const pu = NEST_TEETH[i - 1][0], mx = x + (clamp(pu, -1, 1) + ux) / 2 * (w + 0.5); R.lineTo(mx, Math.min(top((pu + ux) / 2) + 0.2, cut)); }
+    R.lineTo(px, tip); }
+  for (let k = 10; k >= 0; k--) { const u = k / 5 - 1; R.lineTo(x + u * (w + 0.5), top(u) + th * Math.sqrt(1 - u * u * 0.85)); }
+  R.closePath(); pfill(ctx, R, '#dcaa90', 0.6);
 }
 
 // ---- saving and loading the family ----
@@ -8194,7 +8374,9 @@ function resize() {
 function clampCam() {
   if (!(View.z > 0)) View.z = Cam.zmin || 1;
   View.hw = View.sw / 2 / View.z; View.hh = View.sh / 2 / View.z;
-  const top = 160, bot = 1340;
+  // the bottom stops just under the ground card's cut edge (a little lower at the widest views, so the turf sits about
+  // four fifths of the way down the screen): never a band of empty page below the land
+  const top = 160, bot = Math.min(SB_CUT_Y + 8 + 34 * clamp((View.hh * 2 - 600) / 550), Math.max(1225, 1100 + View.hh * 0.6)); // (zoomed in, the soil never takes more than about a third of the screen, but the pond's floor stays in reach)
   View.cx = clamp(View.cx, View.hw, W.w - View.hw);
   View.cy = View.hh * 2 > bot - top ? (top + bot) / 2 : clamp(View.cy, top + View.hh, bot - View.hh);
   if (Number.isFinite(View.cx) && Number.isFinite(View.cy) && Number.isFinite(View.hw)) { Snd.cam.x = View.cx; Snd.cam.y = View.cy; Snd.cam.hw = View.hw; }
