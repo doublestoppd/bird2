@@ -101,18 +101,20 @@ function watchables() { const L = [];
   for (const v of VISITORS) if (isFinite(v.x) && v.x > 40 && v.x < W.w - 40) L.push({ k: 'v', o: v });
   return L; }
 const watchAt = w => w.k === 'b' ? [w.o.cx, w.o.cy - 20] : w.k === 'sq' ? [w.o.x, w.o.y - 24] : [w.o.x, w.o.y - 14];
+function nearestWatchable(x, y) { let best = null, bd = 1e9; for (const w of watchables()) { const [wx, wy] = watchAt(w), d = dist(wx, wy, x, y); if (d < bd) { bd = d; best = w; } } return best; }
 function idleWatch(dt) {
   const L = watchables(); if (!L.length) return; let w = Cam.watch;
-  if (!w || W.t > w.until || !L.some(x => x.o === w.o)) {
+  if (w && w.pinned && !L.some(x => x.o === w.o)) { Cam.watch = null; return; } /* the animal a marker chose has gone (into its den, away over the edge) */
+  if (!w || (!w.pinned && (W.t > w.until || !L.some(x => x.o === w.o)))) {
     const pool = L.filter(x => !w || x.o !== w.o); w = Cam.watch = Object.assign({}, pick(pool.length ? pool : L), { until: W.t + rnd(50, 80) });
     const [x, y] = watchAt(w); Cam.chase = true; if (Math.abs(x - View.cx) > View.hw * 1.2 || Math.abs(y - View.cy) > View.hh * 1.2) { glideTo(x, y); return; } }
   const [tx, ty] = watchAt(w); if (!isFinite(tx) || !isFinite(ty)) { Cam.watch = null; return; }
-  View.z = damp(View.z, autoZoom(), 0.6, dt); Cam.zT = View.z; clampCam();
+  if (!w.pinned) { View.z = damp(View.z, autoZoom(), 0.6, dt); Cam.zT = View.z; } clampCam(); /* (a marker's follow keeps the zoom you chose) */
   const ex = Math.abs(tx - View.cx) / View.hw, ey = Math.abs(ty - View.cy) / View.hh; /* the same dead zone as the opening follow */
   if (ex > 0.3 || ey > 0.35) Cam.chase = true; else if (ex < 0.12 && ey < 0.15) Cam.chase = false;
   if (Cam.chase) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
 }
-window.addEventListener('keydown', () => { if (typeof Input !== 'undefined') Input.lastT = W.t; }); /* a key counts as being there too */
+window.addEventListener('keydown', () => { if (typeof Input !== 'undefined') Input.lastT = W.t; if (started) Cam.watch = null; }); /* a key counts as being there too */
 function updateCam(dt) {
   if (Cam.glide) { const g = Cam.glide; g.t += dt; const u = ease(clamp(g.t / g.dur)); View.cx = lerp(g.x0, g.x, u); View.cy = lerp(g.y0, g.y, u); if (g.t >= g.dur) Cam.glide = null; }
   else if (Cam.auto && W.t - Input.lastT > IDLE_WATCH) Cam.auto = false; /* (from the opening follow, too: after a minute, other animals get a turn) */
@@ -131,7 +133,8 @@ function updateCam(dt) {
     View.cx -= Cam.vx * dt; View.cy -= Cam.vy * dt; Cam.vx *= Math.exp(-dt * 4); Cam.vy *= Math.exp(-dt * 4);
     // left alone for a minute, the camera goes to watch one of the animals (see idleWatch); otherwise a gentle follow when asked
     const idle = W.t - Input.lastT;
-    if (Cam.follow <= 0 && started && idle > IDLE_WATCH) idleWatch(dt); else Cam.watch = null;
+    if (Cam.watch && Cam.watch.pinned) idleWatch(dt); /* a marker was tapped: follow that animal until told otherwise */
+    else if (Cam.follow <= 0 && started && idle > IDLE_WATCH) idleWatch(dt); else Cam.watch = null;
     if (Cam.follow > 0) {
       const [sx, sy] = toScreen(bird.cx, bird.cy); const mx = View.sw * 0.28, my = View.sh * 0.25;
       let tx = View.cx, ty = View.cy;
@@ -156,10 +159,12 @@ function onDown(e) {
   Snd.init(); Input.lastT = W.t; Cam.glide = null; Cam.auto = false;
   Input.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   if (Input.ptrs.size === 2) { // pinch
+    Cam.watch = null;
     if (Input.mode === 'hand') { Hand.drag = false; }
     Input.mode = 'pinch'; Input.vHist = []; const [a, b] = [...Input.ptrs.values()]; Cam.pinch = { d: Math.max(20, dist(a[0], a[1], b[0], b[1])), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], z: View.z }; return;
   }
   if (Input.ptrs.size > 2) return;
+  Cam.watch = null; /* any touch hands the camera back (a marker tap takes it up again on release) */
   const sx = e.clientX, sy = e.clientY; Input.startS = [sx, sy]; Input.lastS = [sx, sy]; Input.downT = performance.now(); Input.vHist = [];
   // indicator tap?
   { const k = Indicator.hit(sx, sy); if (k) { Input.mode = 'ind'; Input.ind = k; return; } } // a marker pressed: glide there on release, unless it turns into a drag
@@ -195,7 +200,7 @@ function onUp(e) {
   Input.ptrs.delete(e.pointerId);
   if (Input.mode === 'pinch') { if (Input.ptrs.size === 0) { Input.mode = null; Cam.pinch = null; } else { Cam.pinch = null; Input.mode = 'pan'; Input.panning = true; Input.lastS = [...Input.ptrs.values()][0]; } return; }
   const sx = e.clientX, sy = e.clientY, dt = performance.now() - Input.downT, moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
-  if (Input.mode === 'ind' && Input.ind && Input.ind.t) { glideTo(Input.ind.t.x, Input.ind.t.y); Input.ind = null; }
+  if (Input.mode === 'ind' && Input.ind && Input.ind.t) { const t = Input.ind.t, w = nearestWatchable(t.x, t.y); glideTo(t.x, t.y); if (w) { Cam.auto = false; Cam.watch = Object.assign(w, { until: Infinity, pinned: true }); Cam.chase = true; } Input.ind = null; } /* and then keeps following it */
   else if (Input.mode === 'handPending') { Hand.tapSelf(); }
   else if (Input.mode === 'hand') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; if (Hand.holding && Hand.speed > 420) Hand.letGo(true); }
   else if (Input.mode === 'pending' && moved < 10 && dt < 500) tapWorld(sx, sy);
@@ -232,7 +237,7 @@ function tapWorld(sx, sy) {
   }
   Hand.reachTo(wx, wy, null);
 }
-function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.t; Cam.auto = false; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
+function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.t; Cam.auto = false; Cam.watch = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
 // off-screen indicator for the bird
 // edge markers: a small paper tab at the screen's edge for each animal out of sight (the bird, its mate and young, the
 // squirrel), pointing the way; tap one to glide there
@@ -621,6 +626,6 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
