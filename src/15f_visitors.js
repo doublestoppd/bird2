@@ -88,10 +88,10 @@ class Visitor {
   *wait(s) { const e = this.t + s; while (this.t < e) yield; }
   *flyTo(p, slow) {
     if (this.mode === 'perch') this.takeoff();
-    for (let n = 0; n < 1200; n++) { const q = this.perchPos(p); if (!q) return false; if (this.stepFly(q[0], q[1], W.fdt || 1 / 60, slow)) { this.land(p); return true; } yield; }
+    const t0 = this.t; for (let n = 0; this.t - t0 < 45; n++) { const q = this.perchPos(p); if (!q) return false; if (this.stepFly(q[0], q[1], W.fdt || 1 / 60, slow)) { this.land(p); return true; } yield; }
     return false;
   }
-  *flyPoint(x, y) { if (this.mode === 'perch') this.takeoff(); for (let n = 0; n < 1500; n++) { if (this.stepFly(x, y, W.fdt || 1 / 60)) return true; yield; } return false; }
+  *flyPoint(x, y) { if (this.mode === 'perch') this.takeoff(); const t0 = this.t; for (let n = 0; this.t - t0 < 50; n++) { /* limited by time, not frames: on a 120 Hz screen a frame count ran out half way */ if (this.stepFly(x, y, W.fdt || 1 / 60)) return true; yield; } return false; }
   *hopTo(x) { // short hops along a surface
     const p = this.perch; if (!p || !p.surf || p.hand) return;
     for (let n = 0; n < 12 && Math.abs(x - p.x) > 2; n++) {

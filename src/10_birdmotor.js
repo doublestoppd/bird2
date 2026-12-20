@@ -332,7 +332,7 @@ class Fly {
   replan(b) {
     const x0 = b.cx, y0 = b.cy, tx = this.tx, ty = this.targetY() - 22 * BS, dx = tx - x0, dy = ty - y0, d = Math.hypot(dx, dy), dir = sign(dx || b.F);
     const lift = Math.min(60, 10 + d * 0.15) + Math.max(0, -dy * 0.2);
-    this.len = d + lift * 0.5; this.dur = clamp(this.len / this.sp, 0.35, 6); this.dir = dir;
+    this.len = d + lift * 0.5; this.dur = clamp(this.len / this.sp, 0.35, 24); this.dir = dir; // (a long flight across the meadow takes as long as it takes: no racing)
     const k = this.dur / 3, vx = clamp(b.vx || 0, -500, 500), vy = clamp(b.vy || 0, -500, 500);
     let hx = vx * k, hy = vy * k; const hl = Math.hypot(hx, hy), cap = Math.max(20, d * 0.45); if (hl > cap) { hx *= cap / hl; hy *= cap / hl; }
     if (hy > 0 && ty < y0) hy *= 0.3; // was diving, now heading up: pull out of the dive
@@ -351,7 +351,7 @@ class Fly {
     const x0 = b.cx, y0 = b.cy, tx = this.tx, ty = this.targetY() - 22 * BS; const dx = tx - x0, dy = ty - y0; const dir = sign(dx || b.F); const d = Math.hypot(dx, dy);
     const lift = Math.min(90, 20 + d * 0.22) + Math.max(0, -dy * 0.25);
     this.P = [[x0, y0], [x0 + dx * 0.25, y0 - lift - Math.max(0, dy) * 0.1], [tx - dir * Math.min(60, d * 0.3), Math.min(ty - 30, ty - lift * 0.3)], [tx, ty]];
-    this.len = d + lift * 0.8; this.dur = clamp(this.len / this.sp, 0.45, 6); this.dir = dir;
+    this.len = d + lift * 0.8; this.dur = clamp(this.len / this.sp, 0.45, 24); this.dir = dir;
   }
   launch(b) { if (b.surf && b.surf.kind === 'branch') jostleCrown(b.x, b.y, 1.2); this.ph = 'fly'; this.t = 0; const wasAir = b.mode === 'fly'; b.mode = 'fly'; b.surf = null; this.plan(b); Snd.flap(b.cx, b.cy, wasAir ? 0.6 : 1.0); this.u = 0; }
   update(b, dt, T) {

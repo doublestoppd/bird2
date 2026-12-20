@@ -33,12 +33,14 @@ MAIN.b[2] = W.w; MAIN.boxes[1][2] = W.w; MAIN.boxes[2] = [3560, 560, 4110, 1500]
 
 // ---- the oak ----
 const OAK_C = { dk: '#2b3c1d', mid: '#405a28', lit: '#5e7b32', sun: '#88993f', hi: '#aaad55' };
-const SB_OAK_C = { dk: '#e39a72', mid: '#eeae7c', lit: '#f6c78e', sun: '#fbdcaa', hi: '#fde9c6' }; // the storybook's oak is in autumn peach
+const SB_OAK_C = { dk: '#d2825d', mid: '#e9a271', lit: '#f6c98f', sun: '#fbdcaa', hi: '#fde9c6' }; // the storybook's oak is in autumn peach
 const OAK_C0 = Object.assign({}, OAK_C);
 { const S0 = storyArt; storyArt = on => { S0(on); Object.assign(OAK_C, on ? SB_OAK_C : OAK_C0); }; }
 function drawOak(g) {
   leafMass(g, OAK.crown, OAK_C, { n: 10, leaf: 9 });
   OAK.limbs.forEach((l, i) => barkFill(g, l.pts, l.w, i + 5, i ? 1 : 0.3));
+  // a few clumps in front of the limbs, so the crown wraps round them rather than sitting behind
+  const gy = OAK.gy; leafMass(g, [[3772, gy - 198, 28, 2], [3906, gy - 210, 30, 2], [3840, gy - 286, 32, 3], [3690, gy - 156, 22, 1], [3996, gy - 164, 22, 2]], OAK_C, { n: 9, leaf: 8 });
   for (const [pts, ws] of [[[[3818, OAK.gy + 4], [3790, OAK.gy + 12], [3764, OAK.gy + 16]], [24, 12, 4]], [[[3840, OAK.gy + 4], [3872, OAK.gy + 12], [3900, OAK.gy + 18]], [24, 12, 4]]]) barkFill(g, pts, ws, 2, 0.5);
 }
 // ---- the anthill and the dusty patch ----
@@ -101,3 +103,20 @@ function drawFence(g) {
 }; }
 PROPS.b[2] = W.w; PROPS.boxes.push([4580, 1020, 4670, 1110], [4860, 940, 4945, 1110], [5610, 1010, 5920, 1110]);
 PROP_FEET.push([4600, 4644], [4895, 4909], ...SCN.fence.posts.map(x => [x - 6, x + 6]));
+
+// ---- the dry-stone wall, in the storybook: fewer, bigger stones (rows of the authored widths taken two by two), ivy as leaves ----
+function sbWall(g) {
+  const W0 = SCN.wall, topAt = x => SURFMAP.wall.top(clamp(x, W0.x0 + 6, W0.x1 - 4));
+  for (let ri = 0; ri < WALL_ROWS.length; ri += 2) {
+    const row = WALL_ROWS[ri], ws = []; for (let i = 0; i < row.length; i += 2) ws.push(row[i] + (row[i + 1] || 0) + 2);
+    let x = W0.x0 + ((ri / 2) % 2) * 22;
+    ws.forEach((w, i) => { if (x >= W0.x1) return; const xm = Math.min(W0.x1, x + w), yt = topAt((x + xm) / 2) + ri * 19, gy = groundAt((x + xm) / 2);
+      if (yt > gy - 4) { x = xm + 3; return; } const h = Math.min(37, gy + 2 - yt);
+      stone(g, [[x + 2, yt + 3], [x + w * 0.3, yt + 0.5], [xm - w * 0.3, yt + 1], [xm - 1, yt + 3], [xm, yt + h - 2], [xm - 3, yt + h], [x + 3, yt + h], [x, yt + h - 3]], { t: 0.7, moss: ri === 0 && i % 2 === 0 ? [[x + w * 0.45, yt + 2.5, 6, 2]] : null });
+      x = xm + 3; });
+  }
+  for (const [x0, pts] of IVY) { const y0 = topAt(x0), L = new Path2D(), D = new Path2D();
+    pts.forEach(([dx, dy], i) => { if (!i) return; leafShape(i % 2 ? L : D, x0 + dx, y0 + dy, 8, 4, i % 2 ? 0.5 + i * 0.3 : PI - 0.5 - i * 0.2); });
+    pfill(g, D, '#4e9a86', 0.3); pfill(g, L, '#86c6a4', 0.3); }
+}
+{ const W0 = drawWall; drawWall = g => STORY.on ? sbWall(g) : W0(g); }

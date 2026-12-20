@@ -32,7 +32,8 @@ function eastUpdate(dt) {
   // someone comes out each morning to fill the feeder and top up the bath
   if (EAST.prevT !== undefined && EAST.prevT < 0.27 && W.dayT >= 0.27) { F.seeds = F.max; B.level = Math.max(B.level, 0.95); } EAST.prevT = W.dayT;
   EAST.regrowT -= dt; if (EAST.regrowT < 0) { EAST.regrowT = 70; for (const s of EAST.sun) if (s.seeds < s.max) s.seeds++; }
-  for (const s of EAST.sun) { s.b = damp(s.b, 0, 3, dt); if (s.load && !VISITORS.some(v => v.perch && v.perch.flower === s) && !s.held) { s.load = damp(s.load, 0, 3, dt); if (Math.abs(s.load) < 0.01) s.load = 0; } }
+  if (B.ripT > 0) B.ripT = Math.max(0, B.ripT - dt);
+  for (const s of EAST.sun) { s.b = damp(s.b, 0, 3, dt); if (s.load && !VISITORS.some(v => v.perch && v.perch.flower === s) && !(W.t < (s.heldUntil || 0))) { s.load = damp(s.load, 0, 3, dt); if (Math.abs(s.load) < 0.01) s.load = 0; } }
   // acorns drop from the oak now and then
   EAST.acornT -= dt; if (EAST.acornT < 0) { EAST.acornT = rnd(50, 140);
     if (W.night < 0.6 && OBJS.filter(o => o.type === 'acorn' && !o.cached).length < 5) { const L = pick(OAK.crown); spawn('acorn', L[0] + rnd(-L[2], L[2]) * 0.6, L[1] + L[2] * 0.4); } }
@@ -48,7 +49,7 @@ function drawEast(ctx) {
   const B = EAST.bath; if (B.level > 0.03 && onScreen(SCN.bath.x, SCN.bath.rim, 60)) { const { x } = SCN.bath, y = bathWaterY(), w = 22 + B.level * 6;
     ctx.fillStyle = '#7ccfcb'; ctx.beginPath(); ctx.ellipse(x, y + 1.5, w, 3.2 + B.level, 0, 0, TAU); ctx.fill();
     ctx.fillStyle = '#c4ece4'; ctx.beginPath(); ctx.ellipse(x - 4, y + 0.4, w * 0.6, 1.1, 0, 0, TAU); ctx.fill();
-    if (B.ripT > 0) { B.ripT -= W.fdt || 0.016; ctx.strokeStyle = `rgba(240,252,250,${Math.min(1, B.ripT)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(x + Math.sin(W.t * 3) * 6, y + 1, (1.2 - B.ripT) * 16 + 3, 1.6, 0, 0, TAU); ctx.stroke(); } }
+    if (B.ripT > 0) { ctx.strokeStyle = `rgba(240,252,250,${Math.min(1, B.ripT)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(x + Math.sin(W.t * 3) * 6, y + 1, (1.2 - B.ripT) * 16 + 3, 1.6, 0, 0, TAU); ctx.stroke(); } }
   // seed on the feeder's tray
   const F = EAST.feeder; if (F.seeds > 0 && onScreen(SCN.feeder.x, SCN.feeder.tray, 60)) { const { x, tray } = SCN.feeder, n = Math.ceil(F.seeds * 1.4);
     for (let i = 0; i < n; i++) { const u = (i * 0.618) % 1, sx = x - 22 + u * 44, h = Math.max(0, 1 - Math.abs(u - 0.5) * 2) * Math.min(5, F.seeds / 5), sy = tray - 0.8 - ((i * 0.381) % 1) * h;
@@ -78,15 +79,15 @@ function drawEast(ctx) {
   if (kind === 'low') { for (const s of EAST.sun) L.push({ flower: s }); on(S.fence, 5680); on(S.fence, 5840); for (let i = 0; i < 2; i++) on(GROUND, rnd(4230, 5600)); }
   if (kind === 'brush') { on(S.fence, 5660); on(S.fence, 5760); for (const x of [4300, 4480, 5400, 5580]) on(GROUND, x); }
   return L; }; }
-const nearFactor = (m, x) => 1 / (1 + Math.abs(x - m.b.x) / 4000);
+const nearFactor = (m, x) => 1 / (1 + Math.abs(x - m.b.x) / 1800);
 const dryDay = () => W.rain < 0.05 && W.night < 0.3;
 
 // ---- the jays ----
 // hover beside a point (a sunflower head, a spot in the oak) and work at it with the bill: fn(t) runs each frame, returns true to stop
-Mind.prototype.hoverAt = function* (x, y, dur, fn) {
-  const b = this.b, dir = x < b.x ? -1 : 1, fly = new Fly(b, x - dir * 24, null, { ty: y + 22, hoverT: dur, air: !b.grounded });
+Mind.prototype.hoverAt = function* (x, y, dur, fn) { // x may be a function giving the point [x, y] now, for something that moves
+  const at = typeof x === 'function' ? x : () => [x, y], p0 = at(), b = this.b, dir = p0[0] < b.x ? -1 : 1, fly = new Fly(b, p0[0] - dir * 24, null, { ty: p0[1] + 22, hoverT: dur, air: !b.grounded });
   yield* this.freeAction(); b.action = fly; while (!fly.done && fly.ph !== 'hover') yield;
-  const t0 = this.t; while (!fly.done && this.t - t0 < dur) { b.F = sign(x - b.cx) || b.F; b.reach = [x, y]; if (fn && fn(this.t - t0)) break; yield; }
+  const t0 = this.t; while (!fly.done && this.t - t0 < dur) { const p = at(); b.F = sign(p[0] - b.cx) || b.F; b.reach = p; if (fn && fn(this.t - t0)) break; yield; }
   b.reach = null; if (fly.ph === 'hover') fly.o.hoverT = 0; while (!fly.done) yield;
 };
 const eastG = {
@@ -144,7 +145,7 @@ BEH({ name: 'bathbathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || 
 BEH({ name: 'feeder', lock: 4, score: m => (W.night > 0.6 || EAST.feeder.seeds < 2 || m.d.hunger < 0.12 || feederBusy()) ? null : { s: (m.d.hunger * 0.85 + 0.08) * (1 - m.e.fear) * nearFactor(m, SCN.feeder.x) }, run: function* (m) {
   const b = m.b, x = SCN.feeder.x, side = chance(0.5) ? -1 : 1; yield* m.goTo(x + side * 18, SURFMAP.feeder); yield* m.face(x);
   for (let i = 0; i < rndi(3, 7) && EAST.feeder.seeds > 0 && !feederBusy(); i++) {
-    yield* m.peck(x + rnd(-10, 10), SCN.feeder.tray - 2, 'wood', 0.35); EAST.feeder.seeds--;
+    yield* m.peck(x + rnd(-10, 10), SCN.feeder.tray - 2, 'wood', 0.35); if (EAST.feeder.seeds <= 0) break; EAST.feeder.seeds--;
     if (chance(0.25)) Parts.add({ kind: 'crumb', x: x + rnd(-20, 20), y: SCN.feeder.tray, vx: rnd(-40, 40), vy: rnd(-40, 0), life: 1.5, c: '#e9c98f' }); // spilled, for the ground birds
     yield* m.doG(G.mandibulate(0.3)); yield* m.doG(G.swallow()); m.d.hunger = clamp(m.d.hunger - 0.05);
     if (chance(0.3)) { m.lockGaze({ x: b.x + rnd(-300, 300), y: b.y - rnd(0, 120) }, 0.6, 2); yield* m.wait(0.6); }
@@ -174,6 +175,7 @@ BEH({ name: 'acorns', lock: 5, score: m => {
     if (!b.held) return; const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 120)); yield* m.goTo(p.x, p.surf); }
   if (!b.held || b.held.type !== 'acorn') return;
   if (m.d.hunger > 0.45) { for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(G.mandibulate(0.35)); Snd.crunch(b.hx, b.hy, 0.4); } yield* m.eatHeld(); }
+  else if (m.role === 'juv') yield* m.eatHeld(); // (the young don't bury yet)
   else yield* m.cacheHeld();
 } });
 BEH({ name: 'sunflower', lock: 4, score: m => {
@@ -182,12 +184,12 @@ BEH({ name: 'sunflower', lock: 4, score: m => {
 }, run: function* (m, s) {
   const b = m.b; let n = rndi(2, 4);
   while (n-- > 0 && s.seeds > 0) { const [hx, hy] = sunHead(s); let took = 0;
-    yield* m.hoverAt(hx, hy, 1.6, t => { s.load = (s.load || 0) + (W.fdt || 0.016) * 0.8 * sign(hx - b.cx); s.held = true; if (t > took * 0.45 + 0.35 && took < 3 && s.seeds > 0) { took++; s.seeds--; Snd.peck(hx, hy, 'soft', 0.3); Parts.add({ kind: 'crumb', x: hx, y: hy + 6, vx: rnd(-30, 30), vy: rnd(-20, 20), life: 1, c: '#c99068' }); } return false; });
-    s.held = false; m.d.hunger = clamp(m.d.hunger - 0.04 * took);
+    yield* m.hoverAt(() => sunHead(s), 0, 1.6, t => { s.load = clamp((s.load || 0) + (W.fdt || 0.016) * 0.6 * sign(b.cx - hx), -0.8, 0.8); s.heldUntil = W.t + 0.25; if (t > took * 0.45 + 0.35 && took < 3 && s.seeds > 0) { took++; s.seeds--; Snd.peck(hx, hy, 'soft', 0.3); Parts.add({ kind: 'crumb', x: hx, y: hy + 6, vx: rnd(-30, 30), vy: rnd(-20, 20), life: 1, c: '#c99068' }); } return false; });
+    m.d.hunger = clamp(m.d.hunger - 0.04 * took);
     const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 80)); yield* m.goTo(p.x, p.surf); yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow());
   }
 } });
-BEH({ name: 'patrol', lock: 5, score: m => (W.night > 0.5 || m.e.fear > 0.4) ? null : { s: (0.09 + m.d.explore * 0.25 + m.e.curious * 0.06) * (m.history.slice(-4).includes('patrol') ? 0.3 : 1) }, run: function* (m) {
+BEH({ name: 'patrol', lock: 5, score: m => (W.night > 0.5 || m.e.fear > 0.4) ? null : { s: (0.09 + m.d.explore * 0.25 + m.e.curious * 0.06) * (m.history.slice(-4).includes('patrol') ? 0.3 : 1) * nearFactor(m, 4800) }, run: function* (m) {
   // walk the fence rail from end to end, or keep watch from a high point (the oak's crown, the feeder roof), calling now and then
   const b = m.b;
   if (chance(0.55)) { const F = SURFMAP.fence, dir = chance(0.5) ? 1 : -1; yield* m.goTo(dir > 0 ? F.x0 + 8 : F.x1 - 8, F);
@@ -206,7 +208,7 @@ BEH({ name: 'playtoss', lock: 5, score: m => {
   // pick it up, toss it, pounce on it, toss it again
   const b = m.b; m.e.joy = clamp(m.e.joy + 0.1);
   for (let i = 0; i < rndi(2, 4); i++) { if (o.removed || o.cached) return; if (!(yield* m.fetch(o))) return; if (chance(0.3)) yield* m.doG(G.headshake ? G.headshake() : G.bob());
-    yield* m.toss(); yield* m.wait(rnd(0.3, 0.8)); if (chance(0.3)) m.say('chuk', { val: 0.5, aro: 0.6 }); }
+    yield* m.toss(); yield* m.wait(rnd(0.3, 0.8)); if (chance(0.3)) m.say('tuk', { val: 0.5, aro: 0.6 }); }
   if (b.held) yield* m.dropHere();
 } });
 
@@ -244,10 +246,10 @@ SQBEH({ name: 'sunflower', lock: 5, score: m => {
   // stand at the foot of the stalk and rear up against it: the head nods over and seed rains down, and it eats what falls
   const q = m.q; if (!(yield* m.goTo({ k: 's', s: GROUND, x: sqClampX(s.x - 26) }))) return; yield* m.face(s.x);
   const g = q.gesture('reach', 0.8, (q, u, T) => { T.tall = 1; T.paws = 0.8; }); while (!g.done) yield;
-  s.held = true; for (let k = 0; k < 30; k++) { s.load = damp(s.load || 0, -1.4, 4, W.fdt || 0.016); yield; }
+  s.heldUntil = W.t + 9; for (let k = 0; k < 30; k++) { s.load = damp(s.load || 0, -1.4, 4, W.fdt || 0.016); yield; } // (held for a while at most: if it is interrupted, the stalk springs back)
   for (let i = 0; i < rndi(2, 4) && s.seeds > 0 && m.e.fear < 0.5; i++) { const [hx, hy] = sunHead(s); for (let k = 0; k < 4; k++) Parts.add({ kind: 'crumb', x: hx + rnd(-8, 8), y: hy + 6, vx: rnd(-20, 20), vy: rnd(0, 30), life: 1.6, c: '#c99068' });
     yield* m.doG(SG.chew(rnd(1, 1.6))); s.seeds = Math.max(0, s.seeds - 2); m.d.hunger = clamp(m.d.hunger - 0.06); }
-  s.held = false; Sqs.rustle(s.x, groundAt(s.x) - 40, 0.6);
+  s.heldUntil = 0; Sqs.rustle(s.x, groundAt(s.x) - 40, 0.6);
 } });
 SQBEH({ name: 'fencerun', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 || m.e.fear > 0.3 || m.d.hunger > 0.7) ? null : { s: m.d.play * m.P.play * 0.5 * (m.q.x > 2094 ? 1 : 0.35) }, run: function* (m) {
   // zoomies along the fence rail, end to end, with leaps on and off
@@ -260,7 +262,7 @@ SQBEH({ name: 'fencerun', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 ||
 // ---- the visitors ----
 Visitor.prototype.runFeeder = function* () {
   const F = SURFMAP.feeder; if (feederBusy()) return; const x = SCN.feeder.x + rnd(-20, 20); if (!(yield* this.flyTo({ surf: F, x }))) return;
-  for (let i = 0; i < rndi(3, 8) && EAST.feeder.seeds > 0 && !feederBusy(); i++) { yield* this.pecks(rndi(1, 3), SCN.feeder.x); if (chance(0.5)) EAST.feeder.seeds--; if (chance(0.3)) yield* this.look(rnd(0.4, 1)); }
+  for (let i = 0; i < rndi(3, 8) && EAST.feeder.seeds > 0 && !feederBusy(); i++) { yield* this.pecks(rndi(1, 3), SCN.feeder.x); if (chance(0.5) && EAST.feeder.seeds > 0) EAST.feeder.seeds--; if (chance(0.3)) yield* this.look(rnd(0.4, 1)); }
 };
 Visitor.prototype.runBath = function* () {
   const B = SURFMAP.bath, side = chance(0.5) ? -1 : 1; if (!(yield* this.flyTo({ surf: B, x: SCN.bath.x + side * 24 }))) return; this.F = -side;
@@ -281,7 +283,7 @@ Visitor.prototype.runDust = function* () {
   this.wing = 0; yield* this.look(rnd(0.5, 1));
 };
 { const D0 = Visitor.prototype.decide; Visitor.prototype.decide = function () {
-  if (this.mode !== 'fly' && !(this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) && chance(0.4)) {
+  if (this.mode !== 'fly' && this.x > 3200 && !(this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) && chance(0.4)) { // (east errands from the east only)
     const sp = this.kind, r = Math.random();
     if (sp !== 'sootwing' && EAST.feeder.seeds > 2 && !feederBusy() && r < 0.35) return this.start('feeder', this.runFeeder());
     if (r < 0.55 && EAST.bath.level > 0.15) return this.start('bath', this.runBath());

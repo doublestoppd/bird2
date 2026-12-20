@@ -2,7 +2,7 @@
 const Snd = {
   ctx: null, _ok: false, get ok() { return this._ok && this.ctx.state === 'running'; }, cam: { x: 0, y: 0, hw: 400 }, vocalEnvs: [], muted: false,
   init() {
-    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => { }); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     const ctx = this.ctx = new AC({ latencyHint: 'interactive' });
     this.master = ctx.createGain(); this.master.gain.value = 0;
@@ -48,9 +48,12 @@ const Snd = {
     if (this.musicSrc || typeof MUSIC_B64 === 'undefined' || /[?&]nomusic\b/.test(location.search)) return;
     const ctx = this.ctx; this.musicSrc = 'loading';
     if (this.musicBuf) { this.playMusic(this.musicBuf); return; } // decoded once; a rebuilt context reuses it
+    if (this.musicDec) return; // a decode is already under way: it plays on whichever context is current when it finishes
     let ab; try { const bin = atob(MUSIC_B64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); ab = u.buffer; } catch (e) { return; }
-    const ok = buf => { if (this.ctx !== ctx) return; this.musicBuf = buf; this.playMusic(buf); };
-    const p = ctx.decodeAudioData(ab, ok, () => { this.musicSrc = null; }); if (p && p.catch) p.catch(() => { this.musicSrc = null; });
+    this.musicDec = true; let settled = false;
+    const ok = buf => { if (settled) return; settled = true; this.musicDec = false; this.musicBuf = buf; if (this.ctx && this.musicSrc === 'loading') this.playMusic(buf); };
+    const fail = () => { if (settled) return; settled = true; this.musicDec = false; if (this.musicSrc === 'loading') { this.musicSrc = null; if (this.ctx !== ctx) this.startMusic(); } }; // (a context closed mid-decode: try again on the new one)
+    const p = ctx.decodeAudioData(ab, ok, fail); if (p && p.then) p.then(ok, fail);
   },
   playMusic(buf) { // from where it had got to, if the context was rebuilt mid-play
     const ctx = this.ctx, src = ctx.createBufferSource(), pos = (this.musicPos || 0) % buf.duration; src.buffer = buf; src.loop = true;
@@ -65,7 +68,7 @@ const Snd = {
     const T = old.currentTime;
     if (this.musicSrc && this.musicSrc.buffer) this.musicPos = (T - this.musicT0) % this.musicSrc.buffer.duration;
     for (const v of this.voices || []) { v.envs.length = 0; v.busyUntil = 0; v.subsongUntil = 0; for (const k in v.lastCall) v.lastCall[k] -= T; for (const k in v.heard) v.heard[k].last -= T; }
-    try { old.onstatechange = null; old.close(); } catch (e) { }
+    try { old.onstatechange = null; const c = old.close(); if (c && c.catch) c.catch(() => { }); } catch (e) { }
     this.ctx = null; this._ok = false; this.musicSrc = null; this.musicG = null; this.vocalEnvs = [];
     this.init();
   },

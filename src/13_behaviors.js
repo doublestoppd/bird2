@@ -230,7 +230,7 @@ BEH({ name: 'bathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.
   if (W.sunUp && chance(0.6)) yield* m.doG(G.sunbathe(rnd(5, 9)));
 } });
 BEH({ name: 'preen', score: m => ({ s: (m.d.dirt * 0.3 + m.b.wet * 0.6) * (1 - m.e.fear) }), run: function* (m) {
-  const b = m.b; if (b.surf === GROUND && chance(0.6)) { const p = m.pickSpot('rest'); yield* m.goTo(p.x, p.surf); }
+  const b = m.b; if (b.surf === GROUND && chance(0.6)) { const p = m.pickSpot('rest', p => -Math.abs(p.x - b.x) * 0.5 + rnd(0, 200)); yield* m.goTo(p.x, p.surf); }
   yield* m.preenBout(rndi(2, 5));
 } });
 BEH({ name: 'sunbathe', lock: 5, score: m => (!W.sunUp || W.sunEl < 0.25 || W.rain > 0.1 || W.night > 0.2 || m.e.fear > 0.3) ? null : { s: 0.1 + m.e.content * 0.15 + m.b.wet * 0.3 - (m.history.includes('sunbathe') ? 0.12 : 0) }, run: function* (m) {
