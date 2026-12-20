@@ -3249,6 +3249,7 @@ const Ambient = {
   init() {
     const D = (hue) => ({ x: rnd(W.wx0, W.wx1), y: W.waterY - rnd(20, 90), tx: 0, ty: 0, vx: 0, vy: 0, st: 'hover', t: rnd(1, 3), hue, ph: rnd(TAU), a: 0, perch: null });
     this.drag.push(D('#2f7fd0'), D('#35a7a0'), D('#c0442f'));
+    for (const r of REEDS) if (r.b === undefined) r.b = 0; /* a reed's bend was only set once it had been drawn, so a dragonfly darting to one never yet on screen went NaN and vanished for good */
     const bc = [['#e8902a', '#2a1a10'], ['#f2efe4', '#8a8a80'], ['#e9d44a', '#3a3010'], ['#7ea6e8', '#1e2f5a']];
     for (let i = 0; i < 7; i++) { const f = pick(FLOWERS), x = f ? f.x : meadowX(); this.butt.push({ x, y: groundAt(x) - rnd(30, 90), vx: 0, vy: 0, tx: x, ty: 0, c: bc[i % bc.length], ph: rnd(TAU), st: 'fly', t: rnd(2, 5), flower: null, s: rnd(0.85, 1.15) }); }
     for (const x of [1180, 1480, 2700, 3260]) this.gnats.push({ x, y: groundAt(x) - rnd(40, 70), ph: rnd(TAU), pts: Array.from({ length: 14 }, () => [rnd(TAU), rnd(3, 12), rnd(2, 5), rnd(TAU)]) });
@@ -3272,7 +3273,9 @@ const Ambient = {
     // dragonflies: hover, dart, stop dead, sometimes rest on a reed tip
     for (const d of this.drag) {
       d.t -= dt; d.ph += dt;
-      if (day < 0.3) { d.y = damp(d.y, -200, 0.3, dt); continue; }
+      if (day < 0.3) { // dusk or heavy rain: off to the nearest reed to roost (not up into the sky), and stay there
+        if (d.st === 'perch') d.t = Math.max(d.t, 1);
+        else if (d.st !== 'dart' || !d.perch) { d.perch = REEDS.reduce((a, r) => Math.abs(r.x - d.x) < Math.abs(a.x - d.x) ? r : a, REEDS[0]); d.st = 'dart'; } }
       if (d.st === 'hover') { d.vx = damp(d.vx, Math.sin(d.ph * 3) * 6, 6, dt); d.vy = damp(d.vy, Math.cos(d.ph * 2.3) * 5, 6, dt);
         if (d.t < 0) { if (chance(0.25)) { const r = pick(REEDS); const [, , tx, ty] = reedGeom(r); d.perch = r; d.tx = tx; d.ty = ty - 2; } else { d.perch = null; d.tx = clamp(d.x + rnd(-160, 160), W.wx0 - 60, W.wx1 + 60); d.ty = W.waterY - rnd(14, 100); } d.st = 'dart'; } }
       else if (d.st === 'dart') { if (d.perch) { const [, , tx, ty] = reedGeom(d.perch); d.tx = tx; d.ty = ty - 2; } const dx = d.tx - d.x, dy = d.ty - d.y, l = Math.hypot(dx, dy); d.vx = damp(d.vx, dx / (l || 1) * 240, 9, dt); d.vy = damp(d.vy, dy / (l || 1) * 240, 9, dt); if (l < 6) { d.st = d.perch ? 'perch' : 'hover'; d.t = d.perch ? rnd(2, 6) : rnd(0.8, 3); d.vx = 0; d.vy = 0; } }
@@ -3284,11 +3287,13 @@ const Ambient = {
     // butterflies: bobbing, wandering flight; settle on flowers with slowly opening wings
     for (const b of this.butt) {
       b.t -= dt; b.ph += dt * (b.st === 'rest' ? 1.5 : 14);
-      if (day < 0.35) { b.y = damp(b.y, groundAt(b.x) + 30, 0.4, dt); continue; }
+      const roost = day < 0.35; // at dusk (or in rain) each settles on the nearest flower for the night, wings shut, instead of sinking into the ground
+      if (roost && b.st === 'rest') { b.t = Math.max(b.t, 1); if (b.flower) { b.x = b.flower.x; b.y = groundAt(b.flower.x) - b.flower.h - 1.5; } continue; }
+      if (roost && b.st === 'fly' && !b.flower && FLOWERS.length) { const f = FLOWERS.reduce((a, q) => Math.abs(q.x - b.x) < Math.abs(a.x - b.x) ? q : a, FLOWERS[0]); b.flower = f; b.tx = f.x; b.ty = groundAt(f.x) - f.h; b.t = 99; }
       if (b.st === 'fly') {
-        if (b.t < 0) { if (chance(0.6) && FLOWERS.length) { const f = FLOWERS.reduce((a, q) => Math.abs(q.x - b.x) < Math.abs(a.x - b.x) && chance(0.7) ? q : a, pick(FLOWERS)); b.flower = f; b.tx = f.x; b.ty = groundAt(f.x) - f.h; } else { b.flower = null; b.tx = clamp(b.x + rnd(-140, 140), 1000, 3450); b.ty = groundAt(b.tx) - rnd(25, 110); } b.t = rnd(3, 7); }
+        if (b.t < 0) { if (chance(0.6) && FLOWERS.length) { const f = FLOWERS.reduce((a, q) => Math.abs(q.x - b.x) < Math.abs(a.x - b.x) && chance(0.7) ? q : a, pick(FLOWERS)); b.flower = f; b.tx = f.x; b.ty = groundAt(f.x) - f.h; } else { b.flower = null; b.tx = clamp(b.x + rnd(-140, 140), 300, W.w - 300); b.ty = groundAt(b.tx) - rnd(25, 110); } b.t = rnd(3, 7); }
         const dx = b.tx - b.x, dy = b.ty - b.y; b.vx = damp(b.vx, clamp(dx, -40, 40) + Math.sin(b.ph * 0.07) * 14, 2, dt); b.vy = damp(b.vy, clamp(dy, -30, 30) + Math.sin(b.ph * 0.31) * 30, 4, dt);
-        b.x += b.vx * dt; b.y += b.vy * dt;
+        b.x += b.vx * dt; b.y = Math.min(b.y + b.vy * dt, groundAt(b.x) - 4); /* (its bobbing never dips it into the turf) */
         if (bird && dist(b.x, b.y, bird.hx, bird.hy) < 45) { b.flower = null; b.vy -= 40; b.t = 0; }
         else if (b.flower && Math.hypot(dx, dy) < 4) { b.st = 'rest'; b.t = rnd(3, 8); }
       } else { const f = b.flower; if (!f) { b.st = 'fly'; b.t = 0; continue; } b.x = f.x; b.y = groundAt(f.x) - f.h - 1.5; if (b.t < 0 || (bird && dist(b.x, b.y, bird.cx, bird.cy) < 50)) { b.st = 'fly'; b.flower = null; b.t = 0; b.vy = -30; } }
@@ -3312,7 +3317,7 @@ const Ambient = {
     if (!this.flocks.length) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); const hy = horizonY();
     ctx.strokeStyle = STORY.on ? `rgba(95,72,118,${0.6 * this.day()})` : `rgba(40,48,60,${0.55 * this.day()})`; ctx.lineWidth = 1.2; ctx.lineCap = 'round';
     for (const f of this.flocks) for (const [ox, oy, ph] of f.off) {
-      const x = (f.x + ox) * v.sw - (v.cx - 1900) * layerZoom(0.03) * 0.03, y = (f.y + oy) * hy, w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
+      const x = (f.x + ox) * v.sw - (v.cx - 1900) * layerZoom(0.03) * 0.03, y = (f.y + oy + Math.sin(this.t * 0.9 + ph) * 0.0016) * hy, /* each bird rides a little up and down in its place in the line */ w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
       ctx.beginPath(); ctx.moveTo(x - s, y - w); ctx.quadraticCurveTo(x - s * 0.4, y - 0.5, x, y); ctx.quadraticCurveTo(x + s * 0.4, y - 0.5, x + s, y - w); ctx.stroke();
     }
   },
@@ -7804,15 +7809,20 @@ function famLoad(s, fresh) {
 // A very still finger may get a visitor landing on it. The jays hear their songs and sometimes mimic them.
 
 const VSPEC = {
-  goldcap: { k: 1.45, weight: 0.42, flock: [2, 4], speed: 230, flight: 'bound', post: -0.35, shy: 0.65, song: 'goldcap', perches: 'low', handPerch: true,
+  goldcap: { k: 1.45, weight: 0.42, flock: [2, 4], speed: 230, flight: 'bound', post: -0.35, shy: 0.65, song: 'goldcap', perches: 'low', handPerch: true, range: 1200, mobs: false,
     col: { body: '#f1cf2b', belly: '#f7e58a', back: '#d9b51e', cap: '#161616', wing: '#1c1c1c', bar: '#f2f0e4', tail: '#1a1a1a', bill: '#e7b49c', leg: '#c9a08a', eye: '#121212' } },
-  emberwren: { k: 1.4, weight: 0.33, flock: [1, 2], speed: 200, flight: 'whirr', post: -0.15, shy: 0.5, song: 'emberwren', perches: 'brush', handPerch: true,
+  emberwren: { k: 1.4, weight: 0.33, flock: [1, 2], speed: 200, flight: 'whirr', post: -0.15, shy: 0.5, song: 'emberwren', perches: 'brush', handPerch: true, range: 700, mobs: true,
     col: { head: '#d4322a', breast: '#e04a33', belly: '#ecd2bd', back: '#5c3c30', wing: '#4b3027', bar: '#2c1b14', tail: '#553529', bill: '#2a2320', leg: '#b28a6e', eye: '#140d0b', ring: '#f3e6d8' } },
-  sootwing: { k: 1.4, weight: 0.25, flock: [1, 1], speed: 300, flight: 'agile', post: -0.95, shy: 0.3, song: 'sootwing', perches: 'high', handPerch: false,
+  sootwing: { k: 1.4, weight: 0.25, flock: [1, 1], speed: 300, flight: 'agile', post: -0.95, shy: 0.3, song: 'sootwing', perches: 'high', handPerch: false, range: 1000, mobs: true,
     col: { body: '#17191f', sheen: '#3c4a78', vent: '#e8ebef', wing: '#101217', tail: '#121419', bill: '#0e0f12', leg: '#1d1f24', eye: '#c02a26' } },
 };
 const VISITORS = [];
 let VIS_ID = 1;
+// how busy small birds are through the day: a burst of feeding just after sunrise, a midday lull, a smaller burst before
+// dusk; and how much they sing: a dawn chorus, little at midday, a short evening bout (W.dayT: sunrise .24, noon .5, sunset .75)
+const vBell = (d, m, w) => Math.exp(-(((d - m) / w) ** 2));
+function vActivity(d = W.dayT) { return 0.5 + 0.9 * vBell(d, 0.32, 0.06) + 0.45 * vBell(d, 0.66, 0.05); }
+function vSongRate(d = W.dayT) { return 0.22 + 1.5 * vBell(d, 0.29, 0.05) + 0.4 * vBell(d, 0.7, 0.04); }
 
 // where each kind likes to sit
 function visitorSpots(kind) {
@@ -7834,7 +7844,8 @@ class Visitor {
     this.id = VIS_ID++; this.kind = kind; this.S = VSPEC[kind]; this.C = this.S.col; this.group = group;
     this.x = x; this.y = y; this.vx = 0; this.vy = 0; this.F = x < W.w / 2 ? 1 : -1; this.mode = 'fly'; this.perch = null; this.t = rnd(9); this.fear = 0;
     this.flapPh = rnd(1); this.wing = 1; this.head = 0; this.peck = 0; this.tailK = 0; this.bill = 0; this.puff = 0; this.hop = 0; this.held = null;
-    this.stay = rnd(130, 300); this.leaving = false; this.task = null; this.taskName = ''; this.boundT = 0; this.lookX = 0;
+    this.stay = group && group.stay ? group.stay + rnd(-6, 6) : rnd(130, 300); this.leaving = false; this.task = null; this.taskName = ''; this.boundT = rnd(1); this.lookX = 0;
+    this.dt = 1 / 60; this.goal = null; this.bvy = 0; this.bobV = 0; this.boundP = rnd(0.56, 0.7);
   }
   get cx() { return this.x; } get cy() { return this.y - 7 * this.S.k; }
   get headPt() { const k = this.S.k; return [this.x + this.F * 6 * k, this.y - 12 * k]; }
@@ -7844,35 +7855,44 @@ class Visitor {
     if (p.hand) { const s = Hand.surf; if (!s) return null; const x = lerp(s.x0, s.x1, p.u); const t = s.top(x); return t === null ? null : [x, t]; }
     const t = p.surf.top(p.x); return t === null ? null : [p.x, t];
   }
-  land(p) { this.mode = 'perch'; this.perch = p; this.vx = this.vy = 0; if (p.flower) p.flower.load = (p.flower.load || 0) + 0.35 * this.F; pushers.push({ x: this.x, y: this.y, r: 14, s: 0.4 }); }
-  takeoff() { if (this.perch && this.perch.flower) this.perch.flower.load = (this.perch.flower.load || 0) - 0.35 * this.F; this.mode = 'fly'; this.perch = null; this.vy = -60; }
+  land(p) { this.mode = 'perch'; this.perch = p; this.vx = this.vy = this.bvy = this.bobV = 0; if (p.flower) p.flower.load = (p.flower.load || 0) + 0.35 * this.F; pushers.push({ x: this.x, y: this.y, r: 14, s: 0.4 }); }
+  takeoff() { if (this.perch && this.perch.flower) this.perch.flower.load = (this.perch.flower.load || 0) - 0.35 * this.F; this.mode = 'fly'; this.perch = null; this.vy = this.bvy = -60; this.bobV = 0; }
   update(dt) {
-    this.t += dt; this.stay -= dt; this.fear = Math.max(0, this.fear - dt * 0.07);
+    this.t += dt; this.dt = dt; this.stay -= dt; this.fear = Math.max(0, this.fear - dt * 0.07);
     this.peck = damp(this.peck, 0, 9, dt); this.bill = damp(this.bill, 0, 10, dt); this.puff = damp(this.puff, 0, 4, dt); this.hop = Math.max(0, this.hop - dt);
-    if (this.kind === 'sootwing') this.tailK = damp(this.tailK, Math.max(0, Math.sin(this.t * 2.2)) > 0.97 ? 1 : 0, 12, dt); // the tail wag
-    else if (this.kind === 'emberwren') this.tailK = damp(this.tailK, 0.6 + 0.4 * Math.sin(this.t * 1.3), 3, dt);
+    // tails: the flycatcher dips its long tail now and then, irregularly (not on a metronome); the wren holds its tail cocked
+    // and flicks it up sharply every so often, more when it is uneasy
+    const perched = this.mode === 'perch';
+    if (this.kind === 'sootwing') { if (perched && chance(dt * 0.45)) this.tailK = 1; else this.tailK = damp(this.tailK, 0, 8, dt); }
+    else if (this.kind === 'emberwren') { if (perched && chance(dt * (0.5 + this.fear * 2))) this.tailK = 1; else this.tailK = damp(this.tailK, perched ? 0.6 : 0.15, 4, dt); }
+    // goldfinch flocks keep in touch on the wing with a twittering flight call, in time with their bounds
+    if (!perched && this.kind === 'goldcap' && this.closed && chance(dt * 1.4)) visitorCall(this, 'flight');
     if (this.mode === 'perch') {
       const p = this.perchPos(this.perch); if (!p) { this.takeoff(); }
       else { this.x = p[0]; this.y = p[1]; if (this.perch.flower) this.perch.flower.load = damp(this.perch.flower.load || 0, 0.35 * this.F, 3, dt); }
       this.wing = damp(this.wing, 0, 12, dt);
     }
-    if (this.task) { let r; try { r = this.task.next(); } catch (e) { console.error('visitor', e); r = { done: true }; } if (r.done) { this.task = null; this.taskName = ''; } }
+    if (this.task) { const cur = this.task; let r; try { r = cur.next(); } catch (e) { console.error('visitor', e); r = { done: true }; } if (r.done && this.task === cur) { this.task = null; this.taskName = ''; } } /* (a task may hand over to another one) */
     else this.decide();
   }
   // steer toward a point, flapping in the species' own style; true when there
   stepFly(tx, ty, dt, slow) {
-    const dx = tx - this.x, dy = ty - this.y, d = Math.hypot(dx, dy), sp = this.S.speed * (slow ? 0.6 : 1) * (this.fear > 0.5 ? 1.3 : 1);
-    if (d < Math.max(3, sp * dt * 1.2)) { this.x = tx; this.y = ty; return true; }
+    const fl = this.S.flight, dx = tx - this.x, dy = ty - this.y, d = Math.hypot(dx, dy), sp = this.S.speed * (slow ? 0.6 : 1) * (this.fear > 0.5 ? 1.3 : 1);
+    if (d < Math.max(3, sp * dt * 1.2)) { this.x = tx; this.y = ty; this.bobV = 0; this.closed = false; return true; }
     const arrive = clamp(d / 70, 0.25, 1); let dvx = dx / d * sp * arrive, dvy = dy / d * sp * arrive;
-    // well away from the target, cruise a little higher
-    if (d > 160 && dy > -40) dvy -= 60;
-    let k = this.S.flight === 'agile' ? 7 : 4.5;
-    if (this.S.flight === 'bound' && d > 50) { // a finch's flight: a few quick wingbeats, then a dip with wings shut
-      this.boundT += dt; const ph = this.boundT % 0.6; this.closed = ph > 0.38; if (this.closed) { dvy += 150; k = 2; }
-    } else this.closed = false;
-    this.vx = damp(this.vx, dvx, k, dt); this.vy = damp(this.vy, dvy, k, dt);
+    // well away from the target a finch or a flycatcher cruises a little higher; a wren keeps low and direct
+    if (d > 160 && dy > -40 && fl !== 'whirr') dvy -= 60;
+    const k = fl === 'agile' ? 7 : fl === 'whirr' ? 6 : 4.5;
+    // a finch's bounding flight: a burst of wingbeats lifts it, then it shuts its wings and falls through a shallow arc, over
+    // and over (about 1.5 bounds a second), so its path dips and rises by about a body length
+    let bob = 0;
+    if (fl === 'bound' && d > 60) { this.boundT += dt; const c = 0.42, ph = (this.boundT % this.boundP) / this.boundP; this.closed = ph < c;
+      bob = (this.closed ? lerp(-1, 1, ph / c) : lerp(1, -1, (ph - c) / (1 - c))) * 150 * Math.min(1, d / 180); }
+    else this.closed = false;
+    this.bobV = damp(this.bobV, bob, 16, dt);
+    this.vx = damp(this.vx, dvx, k, dt); this.bvy = damp(this.bvy, dvy, k, dt); this.vy = this.bvy + this.bobV;
     this.x += this.vx * dt; this.y += this.vy * dt;
-    const floor = Math.min(groundAt(this.x), isWater(this.x) ? W.waterY : 1e9) - 3; if (this.y > floor && ty < floor - 2) { this.y = floor; this.vy = Math.min(0, this.vy); }
+    const floor = Math.min(groundAt(this.x), isWater(this.x) ? W.waterY : 1e9) - 3; if (this.y > floor && ty < floor - 2) { this.y = floor; this.vy = this.bvy = Math.min(0, this.bvy); this.bobV = Math.min(0, this.bobV); }
     if (Math.abs(this.vx) > 15) this.F = sign(this.vx);
     this.flapPh += dt * (this.closed ? 0 : this.S.flight === 'agile' ? 15 : this.S.flight === 'whirr' ? 20 : 17); this.wing = damp(this.wing, this.closed ? 0.05 : 1, 20, dt);
     return false;
@@ -7880,20 +7900,23 @@ class Visitor {
   // ---- small routines (generators, one step per frame) ----
   *wait(s) { const e = this.t + s; while (this.t < e) yield; }
   *flyTo(p, slow) {
-    if (this.mode === 'perch') this.takeoff();
-    const t0 = this.t; for (let n = 0; this.t - t0 < 45; n++) { const q = this.perchPos(p); if (!q) return false; if (this.stepFly(q[0], q[1], W.fdt || 1 / 60, slow)) { this.land(p); return true; } yield; }
+    if (this.mode === 'perch') this.takeoff(); this.goal = p;
+    const t0 = this.t; for (let n = 0; this.t - t0 < 45; n++) { const q = this.perchPos(p); if (!q) return false; if (this.stepFly(q[0], q[1], this.dt, slow)) { this.land(p); return true; } yield; }
     return false;
   }
-  *flyPoint(x, y) { if (this.mode === 'perch') this.takeoff(); const t0 = this.t; for (let n = 0; this.t - t0 < 50; n++) { /* limited by time, not frames: on a 120 Hz screen a frame count ran out half way */ if (this.stepFly(x, y, W.fdt || 1 / 60)) return true; yield; } return false; }
-  *hopTo(x) { // short hops along a surface
+  *flyPoint(x, y) { if (this.mode === 'perch') this.takeoff(); this.goal = null; const t0 = this.t; for (let n = 0; this.t - t0 < 50; n++) { /* limited by time, not frames: on a 120 Hz screen a frame count ran out half way */ if (this.stepFly(x, y, this.dt)) return true; yield; } return false; }
+  *hopTo(x) { // short hops along a surface (never onto another bird's toes)
     const p = this.perch; if (!p || !p.surf || p.hand) return;
     for (let n = 0; n < 12 && Math.abs(x - p.x) > 2; n++) {
-      const nx = p.x + clamp(x - p.x, -10, 10); if (!standable(nx, p.surf)) return; this.F = sign(nx - p.x) || this.F;
+      const nx = p.x + clamp(x - p.x, -10, 10); if (!standable(nx, p.surf) || this.crowded(nx, p.surf.top(nx), 9)) return; this.F = sign(nx - p.x) || this.F;
       const x0 = p.x; this.hop = 0.16; const e = this.t + 0.16; while (this.t < e) { const u = 1 - (e - this.t) / 0.16; p.x = lerp(x0, nx, u); yield; } p.x = nx; yield* this.wait(rnd(0.05, 0.25));
     }
   }
-  *pecks(n, tx, ty) { for (let i = 0; i < n; i++) { if (tx !== undefined) this.F = sign(tx - this.x) || this.F; this.peck = 1; yield* this.wait(rnd(0.12, 0.3)); } }
-  *look(s) { const e = this.t + s; while (this.t < e) { if (chance(0.04)) this.F = -this.F; if (chance(0.06)) this.lookX = rnd(-1, 1); yield; } }
+  *pecks(n, tx, ty) { for (let i = 0; i < n; i++) { if (tx !== undefined) this.F = sign(tx - this.x) || this.F; this.peck = 1; this.lookX = 0; yield* this.wait(rnd(0.12, 0.3)); if (chance(0.3)) this.lookX = rnd(-1, 1); } } /* head up between pecks to look round */
+  // vigilance: the head flicks about a couple of times a second, the whole bird turns round now and then (by time, not per frame)
+  *look(s) { const e = this.t + s; while (this.t < e) { const k = this.dt * (1 + this.fear * 2); if (chance(k * 0.45)) this.F = -this.F; if (chance(k * 2.5)) this.lookX = rnd(-1, 1); yield; } }
+  wary(x, y) { const h = this.threat; return h && W.t - h.t < 25 && dist(h.x, h.y, x, y) < 220; } // near where it was frightened just now
+  crowded(x, y, r) { for (const v of VISITORS) if (v !== this && v.mode === 'perch' && Math.abs(v.x - x) < r && Math.abs(v.y - y) < r) return true; return false; }
   *sing() { this.puff = 1; const d = visitorSong(this.S.song, Snd.ok ? Snd.t() + 0.02 : 0, this.x, this.y, 1); for (const f of FLOCK) if (f.m && dist(f.b.cx, f.b.cy, this.x, this.y) < 700) f.b.voice.hear(this.S.song, 0.5); const e = this.t + d; while (this.t < e) { this.bill = 0.6 + 0.4 * Math.sin(this.t * 40); this.puff = 1; yield; } }
   *chip(n = 2) { for (let i = 0; i < n; i++) { visitorCall(this, 'chip'); this.bill = 1; yield* this.wait(rnd(0.15, 0.3)); } }
   // ---- what to do next ----
@@ -7902,47 +7925,68 @@ class Visitor {
     if (this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) return this.start('leave', this.runLeave());
     // a visitor already in the air settles first
     if (this.mode === 'fly') return this.start('settle', this.runSettle());
-    const r = Math.random();
-    // scold a jay (or the squirrel) sitting close by, if there are friends about
+    const r = Math.random(), lead = this.flockLead();
+    // a finch strays from its flock only briefly: it flies to rejoin the others
+    if (lead && lead.mode === 'perch' && Math.abs(lead.x - this.x) > (sp === 'goldcap' ? 200 : 450) && chance(0.85)) return this.start('join', this.runJoin(lead)); /* (a wren pair keeps in touch more loosely) */
+    // scold a jay sitting close by, if there are friends about (wrens and flycatchers mob; finches just keep away)
     const jay = nearestJay(this.x, this.y), friends = VISITORS.filter(v => v !== this && dist(v.x, v.y, this.x, this.y) < 220).length;
-    if (jay && jay.d < 180 && jay.f.b.grounded && (friends || sp === 'sootwing') && chance(0.4) && this.t - (this.mobT || -99) > 25) { this.mobT = this.t; return this.start('mob', this.runMob(jay.f)); }
+    if (S.mobs && jay && jay.d < 180 && jay.f.b.grounded && (friends || sp === 'sootwing') && chance(0.4) && this.t - (this.mobT || -99) > 25) { this.mobT = this.t; return this.start('mob', this.runMob(jay.f)); }
     if (sp === 'sootwing' && jay && !jay.f.b.grounded && jay.d < 260 && chance(0.3)) return this.start('harry', this.runHarry(jay.f));
     if (S.handPerch && Hand.surf && Hand.speed < 8 && Hand.stillT > 2.5 && dist(Hand.x, Hand.y, this.x, this.y) < 500 && this.fear < 0.15 && chance(0.25)) return this.start('hand', this.runHand());
     const food = this.foodNear(); if (food && chance(0.6)) return this.start('food', this.runFood(food));
-    if (r < 0.14 && this.t - (this.drankT || -99) > 60) { this.drankT = this.t; return this.start('drink', this.runDrink()); }
+    if (r < 0.14 && this.t - (this.drankT || -99) > 60 && Math.min(Math.abs(this.x - W.wx0), Math.abs(this.x - W.wx1)) < S.range) { this.drankT = this.t; return this.start('drink', this.runDrink()); }
     if (sp === 'goldcap') { if (r < 0.55) return this.start('seeds', this.runSeeds()); }
-    if (sp === 'emberwren') { if (r < 0.3 && Bush.anchors.some(a => a.berry && !a.berry.removed && !a.berry.held)) return this.start('berries', this.runBerries()); if (r < 0.65) return this.start('forage', this.runGround()); }
+    if (sp === 'emberwren') { if (r < 0.3 && Math.abs(this.x - 1254) < S.range && Bush.anchors.some(a => a.berry && !a.berry.removed && !a.berry.held)) return this.start('berries', this.runBerries());
+      if (r < 0.62) return this.start('forage', this.runGround()); if (r < 0.75 && chance(vSongRate())) return this.start('song', this.runSongPost()); }
     if (sp === 'sootwing') { if (r < 0.6) return this.start('sally', this.runSally()); }
     if (r < 0.8) return this.start('move', this.runMove());
     return this.start('perch', this.runPerch());
   }
   start(name, gen) { this.taskName = name; this.task = gen; }
+  flockLead() { const g = this.group, l = g && g.lead; return l && l !== this && VISITORS.includes(l) && !l.leaving ? l : null; }
   foodNear() { let best = null, bd = 260; for (const o of OBJS) { if (!o.def.edible || o.held || o.cached || o.inJar || o.bush || o.removed || o.r > 4.5 || o.def.alive || o.inWater) continue; const d = dist(o.x, o.y, this.x, this.y); if (d < bd && vSafe(o.x, o.y)) { bd = d; best = o; } } return best; }
   pickSpot(near, ok) { const L = visitorSpots(this.S.perches); if (!L.length) return null; let best = null, bs = -1e9;
     for (const p of L) { const q = this.perchPos(p); if (!q || ok && !ok(q)) continue; let s = rnd(0, 200) - Math.abs(q[0] - (near ?? this.x)) * 0.8;
-      for (const v of VISITORS) if (v !== this && v.perch && Math.abs(v.x - q[0]) < 12 && Math.abs(v.y - q[1]) < 12) s -= 400; // not on top of another
-      for (const f of FLOCK) if (dist(f.b.cx, f.b.cy, q[0], q[1]) < 90) s -= 300; if (Hand.present && dist(Hand.x, Hand.y, q[0], q[1]) < 150) s -= 400;
+      if (VISITORS.some(v => { if (v === this) return false; const g = v.mode === 'fly' && v.goal ? v.perchPos(v.goal) : v.perch ? [v.x, v.y] : null; return g && Math.abs(g[0] - q[0]) < 16 && Math.abs(g[1] - q[1]) < 16; })) continue; // never on top of another, nor where one is about to land
+      for (const f of FLOCK) if (dist(f.b.cx, f.b.cy, q[0], q[1]) < 130) s -= 300; if (Hand.present && dist(Hand.x, Hand.y, q[0], q[1]) < 150) s -= 400; if (sqNear(q[0], q[1], 130)) s -= 300; if (this.wary(q[0], q[1])) s -= 900;
       if (s > bs) { bs = s; best = p; } }
     return best; }
-  *runSettle() { const lead = this.group && this.group.lead !== this && VISITORS.includes(this.group.lead) ? this.group.lead : null; const p = this.pickSpot(lead ? lead.x + rnd(-80, 80) : undefined); if (p) yield* this.flyTo(p); else yield* this.flyPoint(this.x, this.y - 30); }
-  *runMove() { const p = this.pickSpot(this.x + rnd(-400, 400)); if (p) yield* this.flyTo(p); yield* this.runPerch(); }
+  *runSettle() { // a party flies in to the place the first of them chose; the others land close round it
+    const g = this.group, d = g && g.dest, lead = this.flockLead();
+    const dq = d && this.perchPos(d), p = dq && g.lead === this && !this.settled ? d : this.pickSpot(dq && !this.settled ? dq[0] + rnd(-70, 70) : lead ? lead.x + rnd(-80, 80) : undefined, q => Math.abs(q[0] - this.x) < 1400);
+    this.settled = true; if (p) yield* this.flyTo(p); else yield* this.flyPoint(this.x, this.y - 30); }
+  *runJoin(lead) { const p = this.pickSpot(lead.x + rnd(-60, 60), q => Math.abs(q[0] - lead.x) < 160); if (p) yield* this.flyTo(p); }
+  *runMove() { const lead = this.flockLead(), p = lead ? this.pickSpot(lead.x + rnd(-110, 110), q => Math.abs(q[0] - lead.x) < 200) : this.pickSpot(this.x + rnd(-400, 400)); if (p) yield* this.flyTo(p); yield* this.runPerch(); } /* (one of a flock moves about within it; only the leader wanders off, and the rest follow) */
   *runPerch() {
     const e = this.t + rnd(4, 12);
     while (this.t < e) { const r = Math.random();
       if (r < 0.25) yield* this.look(rnd(0.8, 2)); else if (r < 0.4) { this.peck = -0.7; yield* this.wait(0.5); } // preen
-      else if (r < 0.55 && this.fear < 0.3 && chance(0.6)) yield* this.sing();
+      else if (r < 0.55 && this.fear < 0.3 && chance(0.6 * vSongRate())) yield* this.sing();
       else if (r < 0.65 && this.perch && this.perch.surf && !this.perch.hand) yield* this.hopTo(this.x + rnd(-20, 20));
       else yield* this.wait(rnd(0.4, 1.2)); }
   }
-  *runLeave() { this.leaving = true; const side = this.group ? this.group.side : this.x < W.w / 2 ? -1 : 1; yield* this.flyPoint(side < 0 ? -140 : W.w + 140, rnd(300, 460)); this.gone = true; }
-  *runFlee(fx, fy) { // away from a threat; badly scared ones keep going and leave
+  // leaving: by the nearer edge of the world when it is close, otherwise up over the trees and away, out of sight above the
+  // page (the view never shows the sky above y 160). A party goes together, the same way, a little apart.
+  *runLeave() { this.leaving = true; const g = this.group; if (this.mode === 'perch') this.takeoff();
+    if (g && !g.out) { const v = View, onv = Math.abs(this.x - v.cx) < v.hw && Math.abs(this.y - v.cy) < v.hh, edge = this.x < W.w - this.x ? -1 : 1;
+      const side = Math.min(this.x, W.w - this.x) < 900 ? edge : onv ? (this.x < v.cx ? -1 : 1) : chance(0.5) ? -1 : 1, near = Math.min(this.x, W.w - this.x) < 900;
+      g.out = { side, x: near ? (side < 0 ? -140 : W.w + 140) : this.x + side * rnd(650, 950), y: near ? rnd(250, 380) : rnd(30, 80) }; if (!g.leaving && (g.lead === this || this.fear < 0.75)) g.leaving = W.t; } /* (one bird bolting alone does not take the party; its leader going, or the time to go, does) */
+    const o = g ? g.out : { x: this.x < W.w / 2 ? -140 : W.w + 140, y: 300 }, ox = g && g.lead !== this ? rnd(-40, 40) : 0, oy = g && g.lead !== this ? rnd(-25, 25) : 0, x0 = this.x, y0 = this.y;
+    for (const st = this.t; this.t - st < 40;) { if (this.stepFly(o.x + ox, o.y + oy, this.dt)) break; // once above the trees and out of view it is away
+      if (this.y < 420 && dist(this.x, this.y, x0, y0) > 250 && !onScreen(this.x, this.y, 40)) break; yield; }
+    this.gone = true; }
+  *runFlee(fx, fy) { // away from a threat, to the nearest cover on that side, not far; badly scared ones leave
     const away = sign(this.x - fx) || (chance(0.5) ? 1 : -1); visitorCall(this, 'alarm');
-    if (this.fear > 0.75) { this.stay = 0; yield* this.flyPoint(this.x + away * 400, this.y - 120); return; }
-    const p = this.pickSpot(this.x + away * rnd(250, 500), q => sign(q[0] - fx) === away && dist(q[0], q[1], fx, fy) > 160); if (p) yield* this.flyTo(p); else yield* this.flyPoint(this.x + away * 200, this.y - 80);
+    if (this.fear > 0.75) { this.stay = 0; this.start('leave', this.runLeave()); return; }
+    if (this.mode === 'perch') { this.takeoff(); this.vy = this.bvy = -110; this.vx = away * 80; } /* a flushed bird bursts up and away at once */
+    const ok = (q, r) => sign(q[0] - fx) === away && sign(q[0] - this.x) !== -away && dist(q[0], q[1], fx, fy) > 140 && Math.abs(q[0] - this.x) < r; // onward, never back past the threat
+    const p = this.pickSpot(this.x + away * rnd(120, 320), q => ok(q, 520)) || this.pickSpot(this.x + away * 320, q => ok(q, 700)); if (p) yield* this.flyTo(p); else yield* this.flyPoint(this.x + away * 160, Math.min(this.y, groundAt(this.x)) - 90);
   }
   *runFood(o) {
     const s = o.x < 0 ? null : supportBelow(o.x, o.y - 2); if (!s) return;
-    const side = sign(this.x - o.x) || 1, x = o.x + side * 7 * this.S.k; if (!standable(x, s.s)) return;
+    const taken = x => this.crowded(x, o.y, 12) || VISITORS.some(v => v !== this && v.mode === 'fly' && v.goal && v.goal.surf === s.s && Math.abs(v.goal.x - x) < 10);
+    let side = sign(this.x - o.x) || 1, x = o.x + side * 7 * this.S.k; if (taken(x)) { side = -side; x = o.x + side * 7 * this.S.k; } /* the other side if a flockmate has this one */
+    if (!standable(x, s.s) || taken(x)) return;
     yield* this.flyTo({ surf: s.s, x }); if (o.removed || o.held) return; this.F = sign(o.x - this.x) || this.F;
     yield* this.pecks(rndi(3, 6), o.x); if (o.removed || o.held) return;
     if (dist(o.x, o.y, this.x, this.y) < 18 * this.S.k) { removeObj(o); for (let i = 0; i < 3; i++) Parts.add({ kind: 'crumb', x: o.x, y: o.y, vx: rnd(-30, 30), vy: rnd(-50, -10), life: 1, c: '#d8c690' }); }
@@ -7950,14 +7994,15 @@ class Visitor {
   }
   *runSeeds() { // cling to flower heads and pick the seeds
     for (let i = 0; i < rndi(2, 4); i++) {
-      const fl = FLOWERS.filter(f => !isWater(f.x) && Math.abs(f.x - this.x) < 500 && !VISITORS.some(v => v.perch && v.perch.flower === f) && vSafe(...flowerHead(f))); if (!fl.length) return;
+      const lead = this.flockLead(), c = lead ? lead.x : this.x; // feed alongside the rest of the flock
+      const fl = FLOWERS.filter(f => !isWater(f.x) && Math.abs(f.x - c) < (lead ? 260 : 450) && Math.abs(f.x - this.x) < 600 && !this.wary(f.x, groundAt(f.x) - f.h) && !this.crowded(...flowerHead(f), 24) && !VISITORS.some(v => v !== this && (v.perch && v.perch.flower === f || v.mode === 'fly' && v.goal && v.goal.flower === f)) && vSafe(...flowerHead(f))); if (!fl.length) return;
       const f = pick(fl); if (!(yield* this.flyTo({ flower: f }))) return;
-      for (let k = 0; k < rndi(3, 7); k++) { this.peck = 1; if (chance(0.3)) Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#e8e0b0' }); yield* this.wait(rnd(0.2, 0.45)); if (chance(0.15)) yield* this.look(0.6); }
-      if (chance(0.25)) yield* this.sing();
+      for (let k = 0, n = rndi(7, 15); k < n; k++) { this.peck = 1; if (chance(0.3)) Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#e8e0b0' }); yield* this.wait(rnd(0.3, 0.7)); if (chance(0.15)) yield* this.look(0.6); }
+      if (chance(0.25 * vSongRate())) yield* this.sing();
     }
   }
   *runGround() { // hop through the grass, flick leaves aside, now and then pull up a grub
-    const x0 = clamp(this.x + rnd(-250, 250), 300, 3400); if (isWater(x0) || !standable(x0, GROUND) || !vSafe(x0, groundAt(x0))) return;
+    const x0 = clamp(this.x + rnd(-250, 250), 200, W.w - 200); if (isWater(x0) || !standable(x0, GROUND) || !vSafe(x0, groundAt(x0)) || this.wary(x0, groundAt(x0)) || this.crowded(x0, groundAt(x0), 14)) return;
     yield* this.flyTo({ surf: GROUND, x: x0 });
     for (let i = 0; i < rndi(4, 9); i++) {
       yield* this.hopTo(this.x + rnd(-30, 30)); if (!this.perch || this.perch.surf !== GROUND) return;
@@ -7977,10 +8022,15 @@ class Visitor {
     if (!this.perch || this.perch.flower || this.perch.surf === GROUND) { const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p); }
     const home = this.perch && { ...this.perch }; const e = this.t + rnd(8, 20);
     while (this.t < e) {
-      yield* this.look(rnd(0.5, 1.5));
+      yield* this.look(rnd(1, 3));
       const c = Ambient.critters().find(c => dist(c.x, c.y, this.x, this.y) < 260 && c.y < groundAt(c.x) - 8);
       if (c && chance(0.5)) { yield* this.flyPoint(c.x, c.y); this.bill = 1; Snd.click(this.x, this.y, 3000, 6, 0.01, 0.12); if (dist(c.x, c.y, this.x, this.y) < 14) { c.x = chance(0.5) ? -900 : W.w + 900; c.tx = c.x; } if (home) yield* this.flyTo(home); }
-      else if (chance(0.2)) yield* this.sing();
+      else if (home && chance(0.15)) { // a gnat too small to see: out in a short loop, a twist and a snap of the bill, and back to the same perch
+        const hx = this.x, hy = this.y, ix = hx + rnd(50, 140) * (chance(0.5) ? 1 : -1), iy = Math.min(hy - rnd(-10, 70), groundAt(ix) - 30);
+        yield* this.flyPoint(ix, iy); this.F = -this.F; this.bill = 1; Snd.click(this.x, this.y, 3000, 6, 0.01, 0.12); this.closed = false;
+        for (const e = this.t + 0.12; this.t < e;) { this.flapPh += this.dt * 15; this.wing = 1; yield; } /* the turn at the catch, wings open */
+        yield* this.flyTo(home); }
+      else if (chance(0.25 * vSongRate())) yield* this.sing();
     }
   }
   *runDrink() { // a sip at the pond's edge
@@ -7988,19 +8038,23 @@ class Visitor {
     const sx = x - (side ? 1 : -1) * 6; if (!standable(sx, GROUND)) return; yield* this.flyTo({ surf: GROUND, x: sx }); this.F = side ? 1 : -1;
     for (let i = 0; i < rndi(2, 4); i++) { this.peck = 1; yield* this.wait(0.25); Water.ripple(x, 0.15); this.peck = -0.4; yield* this.wait(0.45); }
   }
+  *runSongPost() { // a wren sings from an exposed perch: up onto a stump, log, fence or the top of the bush, tail cocked, a bout of songs
+    const p = this.pickSpot(this.x, q => Math.abs(q[0] - this.x) < 450 && q[1] < groundAt(q[0]) - 12); if (p) yield* this.flyTo(p); if (!this.perch) return;
+    for (let i = 0, n = rndi(3, 6); i < n && this.fear < 0.3; i++) { this.tailK = 1; yield* this.sing(); yield* this.look(rnd(2.5, 6) / Math.max(0.6, vSongRate())); }
+  }
   *runMob(f) { // scold a jay sitting too close: chip, flick, edge nearer, back off
     const e = this.t + rnd(4, 8); for (const v of VISITORS) if (v !== this && v.kind === this.kind && dist(v.x, v.y, this.x, this.y) < 250 && !v.task) v.start('mob', v.runMob(f));
     while (this.t < e && FLOCK.includes(f)) { this.F = sign(f.b.cx - this.x) || this.F; yield* this.chip(rndi(2, 4)); this.wing = 0.5; if (f.m) { f.m.lockGaze(visitorHead(this), 1, 1); f.m.e.anger = clamp(f.m.e.anger + 0.03); } yield* this.wait(rnd(0.3, 0.7)); if (this.perch && this.perch.surf && chance(0.4)) yield* this.hopTo(this.x + sign(f.b.cx - this.x) * 12); }
   }
   *runHarry(f) { // the sootwing chases a flying jay, diving at its back
     visitorCall(this, 'alarm'); const e = this.t + rnd(2.5, 4.5);
-    while (this.t < e && FLOCK.includes(f) && !f.b.grounded) { const [hx, hy] = [f.b.cx - f.b.F * 8, f.b.cy - 14]; this.stepFly(hx, hy, W.fdt || 1 / 60); if (this.mode === 'perch') this.takeoff();
+    while (this.t < e && FLOCK.includes(f) && !f.b.grounded) { const [hx, hy] = [f.b.cx - f.b.F * 8, f.b.cy - 14]; this.stepFly(hx, hy, this.dt); if (this.mode === 'perch') this.takeoff();
       if (dist(this.x, this.y, hx, hy) < 16 && chance(0.05)) { visitorCall(this, 'chip'); if (f.m) { f.m.e.surprise = 0.6; f.m.e.anger = clamp(f.m.e.anger + 0.1); f.b.sp.crest.kick(8); } } yield; }
     const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p);
   }
   *runHand() { // land on a very still finger for a moment
     const s = Hand.surf; if (!s) return; const u = rnd(0.3, 0.7); if (!(yield* this.flyTo({ hand: true, u }))) return;
-    const e = this.t + rnd(3, 8); while (this.t < e && Hand.surf && Hand.speed < 30) { if (chance(0.03)) this.F = -this.F; if (chance(0.02)) this.peck = 0.5; yield; }
+    const e = this.t + rnd(3, 8); while (this.t < e && Hand.surf && Hand.speed < 30) { if (chance(this.dt * 0.6)) this.F = -this.F; if (chance(this.dt * 1.2)) this.peck = 0.5; if (chance(this.dt * 2)) this.lookX = rnd(-1, 1); yield; }
     if (Hand.speed >= 30) this.fear = clamp(this.fear + 0.4); const p = this.pickSpot(this.x); if (p) yield* this.flyTo(p);
   }
   // ---- reacting to danger (every frame, interrupts whatever it is doing) ----
@@ -8014,19 +8068,20 @@ class Visitor {
       if (d < 26 || (chasing && d < 110) || (d < 70 && closing > 60) || (d < 110 && closing > 200)) { threat = [f.b.cx, f.b.cy, 'jay ' + Math.round(d) + ' v' + Math.round(Math.hypot(f.b.vx || 0, f.b.vy || 0))]; s = Math.max(s, chasing ? 0.45 : 0.3); } }
     if (typeof SQ !== 'undefined' && SQ && SQ.visible) { const d = dist(SQ.x, SQ.y, this.x, this.y); if (d < 70 && (SQ.gaitK > 0.3 || d < 35)) { threat = [SQ.x, SQ.y, 'squirrel']; s = Math.max(s, 0.35); } }
     if (threat) { this.cause = threat[2]; this.scare(threat[0], threat[1], s); return; }
-    if (this.mode === 'perch' && !['mob', 'flee', 'leave', 'hand'].includes(this.taskName) && this.fear < 0.5 && this.t - (this.mobT || -99) > 25) { const j = nearestJay(this.x, this.y);
+    if (this.S.mobs && this.mode === 'perch' && !['mob', 'flee', 'leave', 'hand'].includes(this.taskName) && this.fear < 0.5 && this.t - (this.mobT || -99) > 25) { const j = nearestJay(this.x, this.y);
       if (j && j.d < 170 && j.f.b.grounded && (this.kind === 'sootwing' || VISITORS.some(v => v !== this && dist(v.x, v.y, this.x, this.y) < 220)) && chance(dt * 0.35)) { this.mobT = this.t; this.start('mob', this.runMob(j.f)); return; } }
     if (this.kind === 'sootwing' && this.taskName !== 'harry' && this.fear < 0.4 && this.t - (this.harryT || -99) > 30) { const j = nearestJay(this.x, this.y);
       if (j && !j.f.b.grounded && j.d < 220 && chance(dt * 1.5)) { this.harryT = this.t; this.start('harry', this.runHarry(j.f)); } }
   }
   scare(x, y, s) {
     if (this.taskName === 'flee' || this.taskName === 'leave') return;
-    this.fear = clamp(this.fear + s * (0.35 + this.S.shy * 0.45)); this.start('flee', this.runFlee(x, y));
-    for (const v of VISITORS) if (v !== this && dist(v.x, v.y, this.x, this.y) < 200 && v.taskName !== 'flee' && v.taskName !== 'leave') { v.fear = clamp(v.fear + s * 0.2); v.cause = 'flockmate'; v.start('flee', v.runFlee(x, y)); } // the flock goes up together
+    this.fear = clamp(this.fear + s * (0.35 + this.S.shy * 0.45)); this.start('flee', this.runFlee(x, y)); this.threat = { x, y, t: W.t }; // and keeps clear of that spot for a while
+    for (const v of VISITORS) if (v !== this && dist(v.x, v.y, this.x, this.y) < 200 && v.taskName !== 'flee' && v.taskName !== 'leave') { v.fear = clamp(v.fear + s * 0.2); v.cause = 'flockmate'; v.start('flee', v.runFlee(x, y)); v.threat = this.threat; } // the flock goes up together
     for (const f of FLOCK) if (f.m && dist(f.b.cx, f.b.cy, this.x, this.y) < 500) f.m.onVisitorAlarm(this.x, this.y); // and the jays take note
   }
 }
-const vSafe = (x, y) => !FLOCK.some(f => dist(f.b.cx, f.b.cy, x, y) < 95) && !(Hand.present && dist(Hand.x, Hand.y, x, y) < 130);
+const sqNear = (x, y, r) => typeof SQ !== 'undefined' && SQ && SQ.visible && dist(SQ.x, SQ.y, x, y) < r;
+const vSafe = (x, y) => !FLOCK.some(f => dist(f.b.cx, f.b.cy, x, y) < 95) && !(Hand.present && dist(Hand.x, Hand.y, x, y) < 130) && !sqNear(x, y, 110);
 const visitorHead = v => ({ get x() { return v.headPt[0]; }, get y() { return v.headPt[1]; } });
 function nearestJay(x, y) { let best = null, bd = 1e9; for (const f of FLOCK) { if (f.role === 'leaver') continue; const d = dist(f.b.cx, f.b.cy, x, y); if (d < bd) { bd = d; best = f; } } return best ? { f: best, d: bd } : null; }
 
@@ -8050,6 +8105,7 @@ function visitorSongTo(kind, t, out, g) { // also used by the jays when they mim
 function visitorCall(v, type) {
   if (!Snd.ok) return; const out = Snd.out(v.x, v.y, 0.7, 0.2), t = Snd.t() + 0.02, hi = v.kind === 'sootwing' ? 5600 : v.kind === 'goldcap' ? 4400 : 4900;
   if (type === 'chip') Snd.syl(t, { dur: 0.04, f: [hi, hi * 0.8], wave: 'pure', formants: [[hi, 1, 0.3]], dry: 1, env: [0, 1, 0.4, 0], gain: 0.16 }, out);
+  else if (type === 'flight') { const n = rndi(3, 4); for (let i = 0; i < n; i++) Snd.syl(t + i * 0.07, { dur: 0.035, f: [hi * (1.05 - i * 0.06), hi * (0.9 - i * 0.05)], wave: 'pure', formants: [[hi, 1, 0.3]], dry: 1, env: [0, 1, 0.4, 0], gain: 0.09 }, out); } /* 'ti-ti-tu' */
   else for (let i = 0; i < 3; i++) Snd.syl(t + i * 0.09, { dur: 0.05, f: [hi * 1.1, hi * 0.85], wave: 'pure', formants: [[hi, 1, 0.3]], dry: 1, env: [0, 1, 0.5, 0], gain: 0.2 }, out);
   v.bill = 1;
 }
@@ -8058,22 +8114,34 @@ function visitorCall(v, type) {
 const Visits = {
   next: rnd(35, 90), // the first visitors don't keep you waiting long
   update(dt) {
-    const day = W.dayT > 0.27 && W.dayT < 0.7 && W.rain < 0.4;
-    this.next -= dt;
+    const day = W.dayT > 0.255 && W.dayT < 0.7 && W.rain < 0.4;
+    this.next -= dt * vActivity() * (1 - W.rain); // more parties early and late in the day, fewer at midday and in drizzle
     if (this.next < 0) {
-      this.next = rnd(90, 240);
-      if (day && VISITORS.length < 5) { // a new party arrives from one side
-        const kind = weightedPick(Object.keys(VSPEC), k => VSPEC[k].weight * (VISITORS.some(v => v.kind === k) ? 0.3 : 1));
-        const S = VSPEC[kind], n = rndi(S.flock[0], S.flock[1]), side = chance(0.5) ? -1 : 1, group = { side, lead: null };
-        for (let i = 0; i < n; i++) { const v = new Visitor(kind, side < 0 ? -60 - i * 30 : W.w + 60 + i * 30, rnd(330, 470), group); v.F = -side; if (!group.lead) group.lead = v; VISITORS.push(v); }
-        if (DEBUG && mind) mind.note(n + ' ' + kind + (n > 1 ? 's' : '') + ' arrived');
-      }
+      this.next = rnd(70, 190);
+      if (day && VISITORS.length < 5) this.arrive(weightedPick(Object.keys(VSPEC), k => VSPEC[k].weight * (VISITORS.some(v => v.kind === k) ? 0.3 : 1)));
     }
-    for (let i = VISITORS.length - 1; i >= 0; i--) { const v = VISITORS[i]; v.sense(dt); v.update(dt); if (v.gone || v.x < -400 || v.x > W.w + 400) { if (v.perch && v.perch.flower) v.perch.flower.load = 0; VISITORS.splice(i, 1); } }
+    for (let i = VISITORS.length - 1; i >= 0; i--) { const v = VISITORS[i], g = v.group;
+      if (g && g.leaving && !v.leaving && v.taskName !== 'leave' && W.t > g.leaving + (v.stagger || (v.stagger = rnd(0.3, 2.5)))) v.start('leave', v.runLeave()); // a party goes together
+      v.sense(dt); v.update(dt); if (v.gone || v.x < -400 || v.x > W.w + 400) { if (v.perch && v.perch.flower) v.perch.flower.load = 0; VISITORS.splice(i, 1); } }
     // jays glance at a visitor that sings or flits nearby
     for (const v of VISITORS) if ((v.mode === 'fly' || v.puff > 0.5) && chance(dt * 0.6)) { const j = nearestJay(v.x, v.y); if (j && j.d < 350 && j.f.m) j.f.m.lockGaze(visitorHead(v), rnd(0.8, 1.6), 1); }
     // flowers spring back once no one sits on them
     for (const f of FLOWERS) if (f.load && !VISITORS.some(v => v.perch && v.perch.flower === f)) { f.load = damp(f.load, 0, 3, dt); if (Math.abs(f.load) < 0.01) f.load = 0; }
+  },
+  // A party chooses where it is going first (a seed head, the bush, a high perch, anywhere in the world) and comes in to it from
+  // somewhere out of sight close by: over the treetops from one side, or, if that is on screen, from beyond the view's edge or
+  // down from above the page. Flockmates trail the first bird by a few lengths.
+  arrive(kind) {
+    const S = VSPEC[kind], n = rndi(S.flock[0], S.flock[1]), P = Visitor.prototype, v0 = View;
+    const L = visitorSpots(S.perches).filter(p => { const q = P.perchPos(p); return q && !isWater(q[0]) && vSafe(q[0], q[1]) && !FLOCK.some(f => dist(f.b.cx, f.b.cy, q[0], q[1]) < 250) && !sqNear(q[0], q[1], 250); }); if (!L.length) return; /* not straight in beside a jay */
+    const dest = pick(L), [dx, dy] = P.perchPos(dest); let side = chance(0.5) ? -1 : 1, x = dx + side * rnd(450, 750);
+    if (x < -100 || x > W.w + 100) { side = -side; x = dx + side * rnd(450, 750); }
+    let y = Math.min(rnd(250, 420), dy - 150);
+    if (onScreen(x, y, 90)) { const ex = side > 0 ? v0.cx + v0.hw + 90 : v0.cx - v0.hw - 90; if (Math.abs(ex - dx) < 1100 && ex > -150 && ex < W.w + 150) x = ex; else y = rnd(30, 90); }
+    if (onScreen(x, y, 90)) y = rnd(30, 90);
+    const group = { lead: null, dest, stay: rnd(130, 300) };
+    for (let i = 0; i < n; i++) { const v = new Visitor(kind, x + side * i * rnd(22, 36), y + rnd(-14, 14), group); v.F = -side; if (!group.lead) group.lead = v; VISITORS.push(v); }
+    if (DEBUG && mind) mind.note(n + ' ' + kind + (n > 1 ? 's' : '') + ' arrived');
   },
   hearSound(kind, x, y, s) { // a sudden noise nearby flushes them
     if (s < 0.55 || kind === 'impact' && s < 0.85) return; for (const v of VISITORS) if (dist(v.x, v.y, x, y) < 170 && v.taskName !== 'leave') { v.cause = 'sound ' + kind; v.scare(x, y, 0.3 * s); }
@@ -8464,22 +8532,27 @@ SQBEH({ name: 'fencerun', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 ||
 } });
 
 // ---- the visitors ----
+Visitor.prototype.freeX = function (s, xs) { const L = xs.filter(x => standable(x, s) && !this.crowded(x, s.top(x), 10) && !VISITORS.some(v => v !== this && v.mode === 'fly' && v.goal && v.goal.surf === s && Math.abs(v.goal.x - x) < 10)); return L.length ? pick(L) : null; }; // a place on a perch no one else has, or is flying to
 Visitor.prototype.runFeeder = function* () {
-  const F = SURFMAP.feeder; if (feederBusy()) return; const x = SCN.feeder.x + rnd(-20, 20); if (!(yield* this.flyTo({ surf: F, x }))) return;
+  const F = SURFMAP.feeder; if (feederBusy()) return; const x = this.freeX(F, [-20, -10, 0, 10, 20].map(d => SCN.feeder.x + d + rnd(-2, 2))); if (x === null) return; if (!(yield* this.flyTo({ surf: F, x }))) return;
   for (let i = 0; i < rndi(3, 8) && EAST.feeder.seeds > 0 && !feederBusy(); i++) { yield* this.pecks(rndi(1, 3), SCN.feeder.x); if (chance(0.5) && EAST.feeder.seeds > 0) EAST.feeder.seeds--; if (chance(0.3)) yield* this.look(rnd(0.4, 1)); }
 };
 Visitor.prototype.runBath = function* () {
-  const B = SURFMAP.bath, side = chance(0.5) ? -1 : 1; if (!(yield* this.flyTo({ surf: B, x: SCN.bath.x + side * 42 }))) return; this.F = -side;
+  const B = SURFMAP.bath, x0 = this.freeX(B, [-42, -30, 30, 42].map(d => SCN.bath.x + d)); if (x0 === null) return; const side = sign(x0 - SCN.bath.x); if (!(yield* this.flyTo({ surf: B, x: x0 }))) return; this.F = -side;
   for (let i = 0; i < rndi(2, 4); i++) { this.peck = 1; yield* this.wait(0.25); EAST.bath.ripT = 0.6; this.peck = -0.4; yield* this.wait(0.4); }
   if (chance(0.6) && EAST.bath.level > 0.3) { yield* this.hopTo(SCN.bath.x + side * 10); // in for a splash
     for (let i = 0; i < rndi(6, 12); i++) { this.wing = 0.6; this.puff = 1; Parts.add({ kind: 'drop', x: this.x + rnd(-6, 6), y: bathWaterY() - 2, vx: rnd(-90, 90), vy: rnd(-160, -60), life: 0.9, r: rnd(0.8, 1.4) }); EAST.bath.ripT = 1; yield* this.wait(rnd(0.08, 0.18)); }
-    this.wing = 0; yield* this.hopTo(SCN.bath.x + side * 42); this.puff = 1; yield* this.look(rnd(0.6, 1.2)); }
+    this.wing = 0; yield* this.hopTo(SCN.bath.x + side * 42); this.puff = 1; yield* this.look(rnd(0.3, 0.7));
+    // wet through: off to cover close by, a shake, then a long preen
+    const p = this.pickSpot(this.x, q => Math.abs(q[0] - this.x) < 400 && q[1] < groundAt(q[0]) - 10); if (p) yield* this.flyTo(p);
+    for (let i = 0; i < 3; i++) { this.puff = 1; this.tailK = 1; yield* this.wait(0.1); this.puff = 0.2; yield* this.wait(0.07); } /* the shake: feathers fluffed out and snapped flat */
+    for (let i = 0, n = rndi(4, 8); i < n; i++) { this.peck = chance(0.7) ? -0.7 : 0.3; this.puff = 0.7; yield* this.wait(rnd(0.35, 0.8)); if (chance(0.3)) yield* this.look(rnd(0.4, 0.9)); } }
 };
 Visitor.prototype.runSunflower = function* () {
-  const L = EAST.sun.filter(s => s.seeds > 0 && !VISITORS.some(v => v.perch && v.perch.flower === s)); if (!L.length) return; const s = pick(L);
+  const L = EAST.sun.filter(s => s.seeds > 0 && !VISITORS.some(v => v !== this && (v.perch && v.perch.flower === s || v.mode === 'fly' && v.goal && v.goal.flower === s))); if (!L.length) return; const s = pick(L);
   if (!(yield* this.flyTo({ flower: s }))) return;
   for (let k = 0; k < rndi(4, 9) && s.seeds > 0; k++) { this.peck = 1; if (chance(0.35)) { s.seeds--; Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#c99068' }); } yield* this.wait(rnd(0.25, 0.5)); }
-  if (chance(0.3)) yield* this.sing();
+  if (chance(0.3 * vSongRate())) yield* this.sing();
 };
 Visitor.prototype.runDust = function* () {
   const x = rnd(SCN.dust.x0 + 12, SCN.dust.x1 - 12); if (!(yield* this.flyTo({ surf: GROUND, x }))) return;
@@ -8487,12 +8560,13 @@ Visitor.prototype.runDust = function* () {
   this.wing = 0; yield* this.look(rnd(0.5, 1));
 };
 { const D0 = Visitor.prototype.decide; Visitor.prototype.decide = function () {
-  if (this.mode !== 'fly' && this.x > 3200 && !(this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) && chance(0.4)) { // (east errands from the east only)
-    const sp = this.kind, r = Math.random();
-    if (sp !== 'sootwing' && EAST.feeder.seeds > 2 && !feederBusy() && r < 0.35) return this.start('feeder', this.runFeeder());
-    if (r < 0.55 && EAST.bath.level > 0.15) return this.start('bath', this.runBath());
-    if (sp === 'goldcap' && r < 0.85) return this.start('sunflower', this.runSunflower());
-    if (sp === 'emberwren' && r < 0.8 && dryDay()) return this.start('dust', this.runDust());
+  if (this.mode !== 'fly' && this.x > 3200 && !(this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) && chance(0.4)) { // (east errands from the east only, and only to what is within its range)
+    const sp = this.kind, r = Math.random(), near = x => Math.abs(x - this.x) < this.S.range, lead = this.flockLead();
+    if (lead && sp === 'goldcap' && Math.abs(lead.x - this.x) > 200) return D0.call(this); // (a straggler first rejoins its flock)
+    if (sp !== 'sootwing' && near(SCN.feeder.x) && EAST.feeder.seeds > 2 && !feederBusy() && r < 0.35) return this.start('feeder', this.runFeeder());
+    if (r < 0.55 && near(SCN.bath.x) && EAST.bath.level > 0.15) return this.start('bath', this.runBath());
+    if (sp === 'goldcap' && r < 0.85 && near(SCN.sunflowers[0][0])) return this.start('sunflower', this.runSunflower());
+    if (sp === 'emberwren' && r < 0.8 && near(SCN.dust.x0) && dryDay()) return this.start('dust', this.runDust());
   }
   return D0.call(this);
 }; }

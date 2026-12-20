@@ -279,22 +279,27 @@ SQBEH({ name: 'fencerun', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 ||
 } });
 
 // ---- the visitors ----
+Visitor.prototype.freeX = function (s, xs) { const L = xs.filter(x => standable(x, s) && !this.crowded(x, s.top(x), 10) && !VISITORS.some(v => v !== this && v.mode === 'fly' && v.goal && v.goal.surf === s && Math.abs(v.goal.x - x) < 10)); return L.length ? pick(L) : null; }; // a place on a perch no one else has, or is flying to
 Visitor.prototype.runFeeder = function* () {
-  const F = SURFMAP.feeder; if (feederBusy()) return; const x = SCN.feeder.x + rnd(-20, 20); if (!(yield* this.flyTo({ surf: F, x }))) return;
+  const F = SURFMAP.feeder; if (feederBusy()) return; const x = this.freeX(F, [-20, -10, 0, 10, 20].map(d => SCN.feeder.x + d + rnd(-2, 2))); if (x === null) return; if (!(yield* this.flyTo({ surf: F, x }))) return;
   for (let i = 0; i < rndi(3, 8) && EAST.feeder.seeds > 0 && !feederBusy(); i++) { yield* this.pecks(rndi(1, 3), SCN.feeder.x); if (chance(0.5) && EAST.feeder.seeds > 0) EAST.feeder.seeds--; if (chance(0.3)) yield* this.look(rnd(0.4, 1)); }
 };
 Visitor.prototype.runBath = function* () {
-  const B = SURFMAP.bath, side = chance(0.5) ? -1 : 1; if (!(yield* this.flyTo({ surf: B, x: SCN.bath.x + side * 42 }))) return; this.F = -side;
+  const B = SURFMAP.bath, x0 = this.freeX(B, [-42, -30, 30, 42].map(d => SCN.bath.x + d)); if (x0 === null) return; const side = sign(x0 - SCN.bath.x); if (!(yield* this.flyTo({ surf: B, x: x0 }))) return; this.F = -side;
   for (let i = 0; i < rndi(2, 4); i++) { this.peck = 1; yield* this.wait(0.25); EAST.bath.ripT = 0.6; this.peck = -0.4; yield* this.wait(0.4); }
   if (chance(0.6) && EAST.bath.level > 0.3) { yield* this.hopTo(SCN.bath.x + side * 10); // in for a splash
     for (let i = 0; i < rndi(6, 12); i++) { this.wing = 0.6; this.puff = 1; Parts.add({ kind: 'drop', x: this.x + rnd(-6, 6), y: bathWaterY() - 2, vx: rnd(-90, 90), vy: rnd(-160, -60), life: 0.9, r: rnd(0.8, 1.4) }); EAST.bath.ripT = 1; yield* this.wait(rnd(0.08, 0.18)); }
-    this.wing = 0; yield* this.hopTo(SCN.bath.x + side * 42); this.puff = 1; yield* this.look(rnd(0.6, 1.2)); }
+    this.wing = 0; yield* this.hopTo(SCN.bath.x + side * 42); this.puff = 1; yield* this.look(rnd(0.3, 0.7));
+    // wet through: off to cover close by, a shake, then a long preen
+    const p = this.pickSpot(this.x, q => Math.abs(q[0] - this.x) < 400 && q[1] < groundAt(q[0]) - 10); if (p) yield* this.flyTo(p);
+    for (let i = 0; i < 3; i++) { this.puff = 1; this.tailK = 1; yield* this.wait(0.1); this.puff = 0.2; yield* this.wait(0.07); } /* the shake: feathers fluffed out and snapped flat */
+    for (let i = 0, n = rndi(4, 8); i < n; i++) { this.peck = chance(0.7) ? -0.7 : 0.3; this.puff = 0.7; yield* this.wait(rnd(0.35, 0.8)); if (chance(0.3)) yield* this.look(rnd(0.4, 0.9)); } }
 };
 Visitor.prototype.runSunflower = function* () {
-  const L = EAST.sun.filter(s => s.seeds > 0 && !VISITORS.some(v => v.perch && v.perch.flower === s)); if (!L.length) return; const s = pick(L);
+  const L = EAST.sun.filter(s => s.seeds > 0 && !VISITORS.some(v => v !== this && (v.perch && v.perch.flower === s || v.mode === 'fly' && v.goal && v.goal.flower === s))); if (!L.length) return; const s = pick(L);
   if (!(yield* this.flyTo({ flower: s }))) return;
   for (let k = 0; k < rndi(4, 9) && s.seeds > 0; k++) { this.peck = 1; if (chance(0.35)) { s.seeds--; Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#c99068' }); } yield* this.wait(rnd(0.25, 0.5)); }
-  if (chance(0.3)) yield* this.sing();
+  if (chance(0.3 * vSongRate())) yield* this.sing();
 };
 Visitor.prototype.runDust = function* () {
   const x = rnd(SCN.dust.x0 + 12, SCN.dust.x1 - 12); if (!(yield* this.flyTo({ surf: GROUND, x }))) return;
@@ -302,12 +307,13 @@ Visitor.prototype.runDust = function* () {
   this.wing = 0; yield* this.look(rnd(0.5, 1));
 };
 { const D0 = Visitor.prototype.decide; Visitor.prototype.decide = function () {
-  if (this.mode !== 'fly' && this.x > 3200 && !(this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) && chance(0.4)) { // (east errands from the east only)
-    const sp = this.kind, r = Math.random();
-    if (sp !== 'sootwing' && EAST.feeder.seeds > 2 && !feederBusy() && r < 0.35) return this.start('feeder', this.runFeeder());
-    if (r < 0.55 && EAST.bath.level > 0.15) return this.start('bath', this.runBath());
-    if (sp === 'goldcap' && r < 0.85) return this.start('sunflower', this.runSunflower());
-    if (sp === 'emberwren' && r < 0.8 && dryDay()) return this.start('dust', this.runDust());
+  if (this.mode !== 'fly' && this.x > 3200 && !(this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) && chance(0.4)) { // (east errands from the east only, and only to what is within its range)
+    const sp = this.kind, r = Math.random(), near = x => Math.abs(x - this.x) < this.S.range, lead = this.flockLead();
+    if (lead && sp === 'goldcap' && Math.abs(lead.x - this.x) > 200) return D0.call(this); // (a straggler first rejoins its flock)
+    if (sp !== 'sootwing' && near(SCN.feeder.x) && EAST.feeder.seeds > 2 && !feederBusy() && r < 0.35) return this.start('feeder', this.runFeeder());
+    if (r < 0.55 && near(SCN.bath.x) && EAST.bath.level > 0.15) return this.start('bath', this.runBath());
+    if (sp === 'goldcap' && r < 0.85 && near(SCN.sunflowers[0][0])) return this.start('sunflower', this.runSunflower());
+    if (sp === 'emberwren' && r < 0.8 && near(SCN.dust.x0) && dryDay()) return this.start('dust', this.runDust());
   }
   return D0.call(this);
 }; }
