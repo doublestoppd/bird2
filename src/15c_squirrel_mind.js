@@ -17,7 +17,7 @@ function sqDefaultMemory() {
 // The day as a squirrel lives it: out of the den a little after sunrise, busiest through the morning and again in the
 // late afternoon, resting through the heat of the middle of the day (on a branch, or back in the den), and home a little
 // before sunset; never out at night. siesta: 0..1, the midday lull (none on a wet day); bed: 0..1, time to be in the den.
-function sqDay() { const t = W.dayT; return { siesta: smoothstep(0.43, 0.48, t) * smoothstep(0.62, 0.56, t) * (1 - W.rain), bed: t < 0.25 ? 1 : smoothstep(0.72, 0.75, t) }; }
+function sqDay() { const t = W.dayT, c = seasonK('cold'); return { siesta: smoothstep(0.43, 0.48, t) * smoothstep(0.62, 0.56, t) * (1 - W.rain), bed: t < 0.25 + 0.05 * c ? 1 : smoothstep(0.72 - 0.08 * c, 0.75 - 0.08 * c, t) }; } /* (in winter it is out later and home earlier: 15p) */
 // gestures (body moments the routines play)
 const SG = {
   sit: d => ({ name: 'sit', dur: d, fn(q, u, T) { T.sit = 1; } }),
@@ -61,10 +61,10 @@ class SqMind {
   // ---- drives ----
   updateDrives(dt) {
     const d = this.d, asleep = this.q.sleeping > 0.5;
-    d.hunger = clamp(d.hunger + dt / 420 * (asleep ? 0.25 : 1)); d.thirst = clamp(d.thirst + dt / 900 * (asleep ? 0.2 : 1));
+    const c = seasonK('cold'); d.hunger = clamp(d.hunger + dt / 420 * (asleep ? 0.25 : 1) * (1 + 0.3 * c)); d.thirst = clamp(d.thirst + dt / 900 * (asleep ? 0.2 : 1) * (1 - 0.4 * c)); /* (the cold: hungrier; snow and ice for water) */
     d.energy = clamp(d.energy + (asleep ? dt / 140 : -dt / 3600 * (this.q.gaitK > 0.5 ? 2 : 1)));
-    d.hoard = clamp(d.hoard + dt / 380 * (1 - d.hunger * 0.5)); d.explore = clamp(d.explore + dt / 260);
-    d.play = clamp(d.play + dt / 300 * (1 - d.hunger * 0.7) * (1 - this.e.fear)); d.groom = clamp(d.groom + dt / 520 + this.q.wet * dt / 60);
+    d.hoard = clamp(d.hoard + dt / 380 * (1 - d.hunger * 0.5) * (0.3 + 2.2 * (seasonK('hoard') - 0.15))); d.explore = clamp(d.explore + dt / 260); /* (the autumn hoarding frenzy) */
+    d.play = clamp(d.play + dt / 300 * (1 - d.hunger * 0.7) * (1 - this.e.fear) * seasonK('play')); d.groom = clamp(d.groom + dt / 520 + this.q.wet * dt / 60);
   }
   // ---- perception: the bird above all ----
   perceive(dt) {
@@ -430,7 +430,7 @@ class SqMind {
   update(dt) {
     this.t += dt; const q = this.q;
     if (q.loc.k !== 'a' && !(q.loc.k === 's' && sqCross().some(c => c[0] === q.loc.s))) { const sd = q.loc.k === 's' ? this.sideOf(q.x) : 0; if (sd !== this.side) { this.side = sd; this.crossT = this.t; } } if (this.side) this.eastT = this.t;
-    this.day = sqDay(); if (W.day !== this.napDay) { this.napDay = W.day; this.napToday = chance(0.4); } // some days it naps in the den at midday, others out on a branch
+    this.day = sqDay(); if (W.day !== this.napDay) { this.napDay = W.day; this.napToday = chance(0.4 + 0.55 * seasonK('cold')); } /* (a winter midday is spent curled up in the den more often than not) */ // some days it naps in the den at midday, others out on a branch
     this.updateDrives(dt); this.perceive(dt); this.perceiveHand(dt); this.social(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
     q.peek = damp(q.peek, q.inDen ? (q.peekT || 0) : 0, 3, dt);
     // uneasy, it keeps flicking its tail even while it sits still
@@ -638,7 +638,7 @@ SQBEH({ name: 'nut', busy: true, lock: 5, score: m => {
 }, run: function* (m, o) {
   const q = m.q; m.lockGaze(o, 0.8, 2); yield* m.wait(rnd(0.2, 0.5));
   if (!(yield* m.fetch(o))) return;
-  if (m.d.hunger > 0.4 || m.d.hoard < 0.3) { yield* m.settleToEat(); yield* m.gnawHeld(); }
+  if (m.d.hunger > 0.4 + 0.2 * seasonK('hoard') || m.d.hoard < 0.3) { yield* m.settleToEat(); yield* m.gnawHeld(); }
   else yield* m.cacheHeld();
 } });
 SQBEH({ name: 'eat', score: m => {
@@ -664,7 +664,7 @@ SQBEH({ name: 'berries', busy: true, score: m => {
     if (m.d.hunger < 0.12) break;
   }
 } });
-SQBEH({ name: 'retrieve', busy: true, score: m => { if (!m.mem.caches.length || m.d.hunger < 0.38 || W.night > 0.6 || m.e.fear > 0.4) return null;
+SQBEH({ name: 'retrieve', busy: true, score: m => { if (!m.mem.caches.length || m.d.hunger < 0.38 - 0.15 * seasonK('cold') || W.night > 0.6 || m.e.fear > 0.4) return null;
   // the cache it remembers best that is handy: the oldest on its own side of the pond, if it has one there
   const c = m.mem.caches.find(c => m.sideOf(c.x) === m.side) || m.mem.caches[0]; return { s: m.d.hunger * 0.8 * m.sideK(c.x), arg: c };
 }, run: function* (m, c) {
@@ -766,7 +766,7 @@ SQBEH({ name: 'groom', score: m => ({ s: (m.d.groom * 0.4 + m.q.wet * 0.6) * (1 
 SQBEH({ name: 'drink', score: m => m.d.thirst > 0.3 && W.night < 0.6 ? { s: m.d.thirst * 0.85 * (1 - m.e.fear) * (m.side && EAST.bath.level > 0.15 ? 0.3 : 1) } : null, run: function* (m) {
   const q = m.q; let x = W.wx0 - 4; for (let k = 0; k < 30 && !sqStandable(x, GROUND); k++) x -= 3;
   if (!(yield* m.goTo({ k: 's', s: GROUND, x }))) return; yield* m.face(x + 40);
-  q.drinkHD = 0.6; yield* m.doG(SG.drink(rnd(2, 3.5), W.waterY + 1)); Water.ripple(Math.max(W.wx0 + 3, q.mouthW[0]), 0.3);
+  q.drinkHD = 0.6; yield* m.doG(SG.drink(rnd(2, 3.5), W.waterY + 1)); if (pondIce() < 0.5) Water.ripple(Math.max(W.wx0 + 3, q.mouthW[0]), 0.3); /* (on ice it licks at the frozen edge) */
   m.d.thirst = 0; yield* m.doG(SG.groom(1));
 } });
 SQBEH({ name: 'explore', busy: true, lock: 4, score: m => W.night > 0.5 ? null : { s: m.d.explore * 0.35 * (1 - m.e.fear) }, run: function* (m) {

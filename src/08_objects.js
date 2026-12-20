@@ -64,7 +64,7 @@ function bushUpdate(dt) {
   for (const an of Bush.anchors) {
     if (an.berry && (an.berry.removed || an.berry.bush !== an)) an.berry = null;
     if (!an.berry) { an.grow += dt / rnd(50, 110) * ecoFruitSet(an, dt); /* (15n: a flower waits for a bee) */ if (an.grow > 1) { an.grow = 0; const o = spawn('berry', an.x, an.y); o.bush = an; o.ripe = 0; an.berry = o; } }
-    else if (an.berry.ripe < 1) an.berry.ripe = Math.min(1, an.berry.ripe + dt / 40);
+    else if (an.berry.ripe < 1) an.berry.ripe = Math.min(1, an.berry.ripe + dt / 40 * (ECO.on ? 0.005 + 0.995 * seasonK('ripen') : 1)); /* (green all spring; they colour from late summer: 15p) */
     else ecoRipe(an, dt); /* (15n: an overripe berry drops) */
   }
 }

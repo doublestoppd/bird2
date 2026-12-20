@@ -4364,7 +4364,7 @@ function bushUpdate(dt) {
   for (const an of Bush.anchors) {
     if (an.berry && (an.berry.removed || an.berry.bush !== an)) an.berry = null;
     if (!an.berry) { an.grow += dt / rnd(50, 110) * ecoFruitSet(an, dt); /* (15n: a flower waits for a bee) */ if (an.grow > 1) { an.grow = 0; const o = spawn('berry', an.x, an.y); o.bush = an; o.ripe = 0; an.berry = o; } }
-    else if (an.berry.ripe < 1) an.berry.ripe = Math.min(1, an.berry.ripe + dt / 40);
+    else if (an.berry.ripe < 1) an.berry.ripe = Math.min(1, an.berry.ripe + dt / 40 * (ECO.on ? 0.005 + 0.995 * seasonK('ripen') : 1)); /* (green all spring; they colour from late summer: 15p) */
     else ecoRipe(an, dt); /* (15n: an overripe berry drops) */
   }
 }
@@ -6146,7 +6146,7 @@ BEH({ name: 'eat', score: m => {
   yield* m.orient(o, alt && alt.arg);
   if (!(yield* m.fetch(o))) return;
   if (Hand.present && m.hand.d < m.tolerance() * 1.5 && m.mem.trust < 0.45) { const p = m.safePerch(Hand.x, Hand.y); yield* m.goTo(p.x, p.surf); }
-  if (m.d.hunger < 0.22 && o.type !== 'berry' && chance(0.7)) { yield* m.cacheHeld(); return; }
+  if (m.d.hunger < 0.22 + 0.2 * seasonK('hoard') && o.type !== 'berry' && chance(0.7)) { yield* m.cacheHeld(); return; } /* (in autumn they store more of what they find: 15p) */
   yield* m.eatHeld();
 } });
 BEH({ name: 'berries', score: m => {
@@ -6199,7 +6199,8 @@ BEH({ name: 'forage', lock: 4, score: m => (W.night > 0.6 || W.rain > 0.6) ? nul
   m.d.explore = clamp(m.d.explore - 0.2);
 } });
 BEH({ name: 'drink', score: m => m.d.thirst > 0.28 && W.night < 0.7 ? { s: m.d.thirst * 0.9 * (1 - m.e.fear) * (0.35 + 0.65 * m.near(2030, 1600)) } : null, run: function* (m) {
-  const b = m.b; const opts = [{ x: W.wx0 - 2, dir: 1 }, { x: W.wx1 + 2, dir: -1 }, { x: 1980, surf: SURFMAP.step, dir: chance(0.5) ? 1 : -1 }];
+  const b = m.b; let opts = [{ x: W.wx0 - 2, dir: 1 }, { x: W.wx1 + 2, dir: -1 }, { x: 1980, surf: SURFMAP.step, dir: chance(0.5) ? 1 : -1 }];
+  if (Water.ice > 0.02 && Water.iceAt) { opts = opts.filter(o => !Water.iceAt(o.x + o.dir * 22)); if (!opts.length) return; } /* (in a freeze, only where the water is open: 07_dynamic) */
   const o = Hand.present ? opts.sort((p, q) => Math.abs(q.x - Hand.x) - Math.abs(p.x - Hand.x))[0] : weightedPick(opts, p => 1 / (1 + Math.abs(p.x - b.x) / 200)); // usually the nearer bank
   let sx = o.surf ? o.x : o.x - o.dir * 12; const surf = o.surf || GROUND;
   if (!o.surf) for (let k = 0; k < 30 && !standable(sx, GROUND); k++) sx -= o.dir * 3;
@@ -6347,13 +6348,13 @@ BEH({ name: 'collect', score: m => {
   return best ? { s: bs, arg: best } : null;
 }, run: function* (m, o) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; yield* m.stashHeld(); } });
 BEH({ name: 'cache', score: m => { // a spare bit of food lying about: the nearest worth having, carried off and buried
-  if (m.d.hunger > 0.3 || W.night > 0.6) return null; let best = null, bs = 0;
+  if (m.d.hunger > 0.3 + 0.25 * seasonK('hoard') || W.night > 0.6) return null; let best = null, bs = 0; /* (the autumn urge to store overrides a little hunger) */
   for (const o of OBJS) { if (!hasFood(o) || o.type === 'berry' || !settled(o) || (Hand.present && dist(o.x, o.y, Hand.x, Hand.y) < m.tolerance())) continue;
     const s = (0.75 + clamp(m.likes(o), 0, 1) * 0.25) * m.near(o.x, 700); if (s > bs) { bs = s; best = o; } }
   return best ? { s: 0.25 * (1 - m.d.hunger) * (1 - m.e.fear) * (0.3 + 0.7 * bs), arg: best } : null;
 }, run: function* (m, o) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; yield* m.cacheHeld(); } });
 BEH({ name: 'retrieve', score: m => { // dig up a store: the nearest one it remembers (a far one only when it is really hungry)
-  if (!m.mem.caches.length || m.d.hunger < 0.35 || W.night > 0.6) return null; let best = null, bs = 0;
+  if (!m.mem.caches.length || m.d.hunger < 0.35 - 0.15 * seasonK('cold') || W.night > 0.6) return null; let best = null, bs = 0; /* (in the cold the stores are what they live on) */
   for (const c of m.mem.caches) { const s = m.near(c.x, 900) * rnd(0.85, 1.15); if (s > bs) { bs = s; best = c; } }
   return { s: m.d.hunger * 0.75 * (1 - m.e.fear) * (0.35 + 0.65 * bs) * (m.d.hunger > 0.7 ? 1.2 : 1), arg: best };
 }, run: function* (m, c) {
@@ -6455,7 +6456,7 @@ BEH({ name: 'crackNut', lock: 6, score: m => {
       if (m.socShow) m.socShow('cracked', d.x, d.y, { r: 700 });
       const k = d.kernel; const p = m.spotNear(k.x, k.y, 14); if (p) yield* m.goTo(p.x, p.surf);
       if (chance(0.6)) yield* m.glanceViewer(1);
-      if (yield* m.fetch(k)) { if (m.d.hunger > 0.15 || chance(0.6)) yield* m.eatHeld(); else yield* m.cacheHeld(); }
+      if (yield* m.fetch(k)) { if (m.d.hunger > 0.15 + 0.25 * seasonK('hoard') || chance(0.6 - 0.35 * seasonK('hoard'))) yield* m.eatHeld(); else yield* m.cacheHeld(); }
       return;
     }
     sk.nut = Math.min(1, sk.nut + 0.02); m.e.frustr = clamp(m.e.frustr + 0.12);
@@ -7967,7 +7968,7 @@ function sqDefaultMemory() {
 // The day as a squirrel lives it: out of the den a little after sunrise, busiest through the morning and again in the
 // late afternoon, resting through the heat of the middle of the day (on a branch, or back in the den), and home a little
 // before sunset; never out at night. siesta: 0..1, the midday lull (none on a wet day); bed: 0..1, time to be in the den.
-function sqDay() { const t = W.dayT; return { siesta: smoothstep(0.43, 0.48, t) * smoothstep(0.62, 0.56, t) * (1 - W.rain), bed: t < 0.25 ? 1 : smoothstep(0.72, 0.75, t) }; }
+function sqDay() { const t = W.dayT, c = seasonK('cold'); return { siesta: smoothstep(0.43, 0.48, t) * smoothstep(0.62, 0.56, t) * (1 - W.rain), bed: t < 0.25 + 0.05 * c ? 1 : smoothstep(0.72 - 0.08 * c, 0.75 - 0.08 * c, t) }; } /* (in winter it is out later and home earlier: 15p) */
 // gestures (body moments the routines play)
 const SG = {
   sit: d => ({ name: 'sit', dur: d, fn(q, u, T) { T.sit = 1; } }),
@@ -8011,10 +8012,10 @@ class SqMind {
   // ---- drives ----
   updateDrives(dt) {
     const d = this.d, asleep = this.q.sleeping > 0.5;
-    d.hunger = clamp(d.hunger + dt / 420 * (asleep ? 0.25 : 1)); d.thirst = clamp(d.thirst + dt / 900 * (asleep ? 0.2 : 1));
+    const c = seasonK('cold'); d.hunger = clamp(d.hunger + dt / 420 * (asleep ? 0.25 : 1) * (1 + 0.3 * c)); d.thirst = clamp(d.thirst + dt / 900 * (asleep ? 0.2 : 1) * (1 - 0.4 * c)); /* (the cold: hungrier; snow and ice for water) */
     d.energy = clamp(d.energy + (asleep ? dt / 140 : -dt / 3600 * (this.q.gaitK > 0.5 ? 2 : 1)));
-    d.hoard = clamp(d.hoard + dt / 380 * (1 - d.hunger * 0.5)); d.explore = clamp(d.explore + dt / 260);
-    d.play = clamp(d.play + dt / 300 * (1 - d.hunger * 0.7) * (1 - this.e.fear)); d.groom = clamp(d.groom + dt / 520 + this.q.wet * dt / 60);
+    d.hoard = clamp(d.hoard + dt / 380 * (1 - d.hunger * 0.5) * (0.3 + 2.2 * (seasonK('hoard') - 0.15))); d.explore = clamp(d.explore + dt / 260); /* (the autumn hoarding frenzy) */
+    d.play = clamp(d.play + dt / 300 * (1 - d.hunger * 0.7) * (1 - this.e.fear) * seasonK('play')); d.groom = clamp(d.groom + dt / 520 + this.q.wet * dt / 60);
   }
   // ---- perception: the bird above all ----
   perceive(dt) {
@@ -8380,7 +8381,7 @@ class SqMind {
   update(dt) {
     this.t += dt; const q = this.q;
     if (q.loc.k !== 'a' && !(q.loc.k === 's' && sqCross().some(c => c[0] === q.loc.s))) { const sd = q.loc.k === 's' ? this.sideOf(q.x) : 0; if (sd !== this.side) { this.side = sd; this.crossT = this.t; } } if (this.side) this.eastT = this.t;
-    this.day = sqDay(); if (W.day !== this.napDay) { this.napDay = W.day; this.napToday = chance(0.4); } // some days it naps in the den at midday, others out on a branch
+    this.day = sqDay(); if (W.day !== this.napDay) { this.napDay = W.day; this.napToday = chance(0.4 + 0.55 * seasonK('cold')); } /* (a winter midday is spent curled up in the den more often than not) */ // some days it naps in the den at midday, others out on a branch
     this.updateDrives(dt); this.perceive(dt); this.perceiveHand(dt); this.social(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
     q.peek = damp(q.peek, q.inDen ? (q.peekT || 0) : 0, 3, dt);
     // uneasy, it keeps flicking its tail even while it sits still
@@ -8588,7 +8589,7 @@ SQBEH({ name: 'nut', busy: true, lock: 5, score: m => {
 }, run: function* (m, o) {
   const q = m.q; m.lockGaze(o, 0.8, 2); yield* m.wait(rnd(0.2, 0.5));
   if (!(yield* m.fetch(o))) return;
-  if (m.d.hunger > 0.4 || m.d.hoard < 0.3) { yield* m.settleToEat(); yield* m.gnawHeld(); }
+  if (m.d.hunger > 0.4 + 0.2 * seasonK('hoard') || m.d.hoard < 0.3) { yield* m.settleToEat(); yield* m.gnawHeld(); }
   else yield* m.cacheHeld();
 } });
 SQBEH({ name: 'eat', score: m => {
@@ -8614,7 +8615,7 @@ SQBEH({ name: 'berries', busy: true, score: m => {
     if (m.d.hunger < 0.12) break;
   }
 } });
-SQBEH({ name: 'retrieve', busy: true, score: m => { if (!m.mem.caches.length || m.d.hunger < 0.38 || W.night > 0.6 || m.e.fear > 0.4) return null;
+SQBEH({ name: 'retrieve', busy: true, score: m => { if (!m.mem.caches.length || m.d.hunger < 0.38 - 0.15 * seasonK('cold') || W.night > 0.6 || m.e.fear > 0.4) return null;
   // the cache it remembers best that is handy: the oldest on its own side of the pond, if it has one there
   const c = m.mem.caches.find(c => m.sideOf(c.x) === m.side) || m.mem.caches[0]; return { s: m.d.hunger * 0.8 * m.sideK(c.x), arg: c };
 }, run: function* (m, c) {
@@ -8716,7 +8717,7 @@ SQBEH({ name: 'groom', score: m => ({ s: (m.d.groom * 0.4 + m.q.wet * 0.6) * (1 
 SQBEH({ name: 'drink', score: m => m.d.thirst > 0.3 && W.night < 0.6 ? { s: m.d.thirst * 0.85 * (1 - m.e.fear) * (m.side && EAST.bath.level > 0.15 ? 0.3 : 1) } : null, run: function* (m) {
   const q = m.q; let x = W.wx0 - 4; for (let k = 0; k < 30 && !sqStandable(x, GROUND); k++) x -= 3;
   if (!(yield* m.goTo({ k: 's', s: GROUND, x }))) return; yield* m.face(x + 40);
-  q.drinkHD = 0.6; yield* m.doG(SG.drink(rnd(2, 3.5), W.waterY + 1)); Water.ripple(Math.max(W.wx0 + 3, q.mouthW[0]), 0.3);
+  q.drinkHD = 0.6; yield* m.doG(SG.drink(rnd(2, 3.5), W.waterY + 1)); if (pondIce() < 0.5) Water.ripple(Math.max(W.wx0 + 3, q.mouthW[0]), 0.3); /* (on ice it licks at the frozen edge) */
   m.d.thirst = 0; yield* m.doG(SG.groom(1));
 } });
 SQBEH({ name: 'explore', busy: true, lock: 4, score: m => W.night > 0.5 ? null : { s: m.d.explore * 0.35 * (1 - m.e.fear) }, run: function* (m) {
@@ -9027,7 +9028,7 @@ function famUpdate(dt) {
   }
   { const J = roleOf('juv'); if (J) juvGrow(J, dt); } // the young one grows up
   let N = FAM.nest;
-  if ((!N || N.stage === 'empty') && FAM.bond > 0.7 && FAM.cool <= 0 && W.night < 0.3 && A && B) { pickNestSite(); FAM.nest = N = newNest(null); if (DEBUG) A.m.note('they start a nest'); } /* (a fresh site, so a fresh nest) */
+  if ((!N || N.stage === 'empty') && FAM.bond > 0.7 && FAM.cool <= 0 && W.night < 0.3 && A && B && seasonK('breed') > 0.5) { pickNestSite(); FAM.nest = N = newNest(null); seasonTally('nest.start'); chronicle('family: a new nest is begun in the breeding season (' + SEASON.name + ', bond ' + FAM.bond.toFixed(2) + ')'); if (DEBUG) A.m.note('they start a nest'); } /* (a fresh site, so a fresh nest; only from late winter to midsummer: 15p. A brood already under way when the season turns is seen through) */
   if (!N) return;
   const sit = nestSitter();
   FAM.bareT = !sit && (N.eggs > 0 && N.stage === 'incubate' || N.stage === 'rear' && N.chicks.some(c => c.g < 0.35)) ? (FAM.bareT || 0) + dt : 0;
@@ -9789,7 +9790,8 @@ class Visitor {
     }
   }
   *runDrink() { // a sip at the pond's edge
-    const side = chance(0.5); let x = side ? W.wx0 + 4 : W.wx1 - 4; for (let k = 0; k < 30; k++) { const d = waterDepth(x); if (d > 0.5 && d < 3) break; x += (side ? 1 : -1) * 2; }
+    const side = Water.ice > 0.02 ? false : chance(0.5); let x = side ? W.wx0 + 4 : W.wx1 - 4; for (let k = 0; k < 30; k++) { const d = waterDepth(x); if (d > 0.5 && d < 3) break; x += (side ? 1 : -1) * 2; } /* (in a freeze, at the spring's open corner) */
+    if (Water.ice > 0.02 && Water.iceAt && Water.iceAt(x)) return;
     const sx = x - (side ? 1 : -1) * 6; if (!standable(sx, GROUND)) return; yield* this.flyTo({ surf: GROUND, x: sx }); this.F = side ? 1 : -1;
     for (let i = 0; i < rndi(2, 4); i++) { this.peck = 1; yield* this.wait(0.25); Water.ripple(x, 0.15); this.peck = -0.4; yield* this.wait(0.45); }
   }
@@ -10531,7 +10533,7 @@ function owlArrive() {
   let x = px + side * rnd(500, 800); if (x < -100 || x > W.w + 100) { side = -side; x = px + side * rnd(500, 800); }
   let y = Math.min(rnd(260, 420), py - 140);
   if (onScreen(x, y, 90)) { const ex = side > 0 ? v.cx + v.hw + 110 : v.cx - v.hw - 110; if (Math.abs(ex - px) < 1300) x = ex; else y = rnd(40, 100); } /* from beyond the edge of the view */
-  Object.assign(O, { here: true, mode: 'fly', perch: null, x, y, vx: -side * 60, vy: 10, F: -side, fear: 0, flushN: 0, mobbed: 0, presentT: 0, disc: 0, stayFor: rnd(900, 3600) * (0.6 + owlPreyLevel() * 0.8), theta: 0.2, beats: 0, glideT: 0, legs: 0, pitch: 0, held: 0, task: null, taskName: '' });
+  Object.assign(O, { here: true, mode: 'fly', perch: null, x, y, vx: -side * 60, vy: 10, F: -side, fear: 0, flushN: 0, mobbed: 0, presentT: 0, disc: 0, stayFor: rnd(900, 3600) * (0.6 + owlPreyLevel() * 0.8) * seasonK('owl'), theta: 0.2, beats: 0, glideT: 0, legs: 0, pitch: 0, held: 0, task: null, taskName: '' });
   O.start('arrive', owlRunArrive(p)); owlNote('arrives, heading for ' + p.surf.id + ' x' + Math.round(px));
 }
 OWL.start = function (name, gen) { if (this.task) { try { this.task.return(); } catch (e) { } } this.taskName = name; this.task = gen; };
@@ -10539,7 +10541,7 @@ function owlUpdate(dt) {
   const O = OWL; O.dt = dt; O.t += dt;
   const nid = W.dayT >= 0.5 ? W.day : W.day - 1; /* one night runs from evening to the next morning */
   if (nid !== O.nightKey) { O.nightKey = nid; O.gone = false; O.awayN = 0; O.next = rnd(10, 40); O.leaveT = chance(0.7) ? rnd(0.2, 0.235) : rnd(0.24, 0.262); /* some nights it lingers into the first light */
-    O.early = chance(0.3); O.catches = 0; O.strikes = 0; owlMemLoad(); { const M = owlMem(); M.nights = (Number.isFinite(M.nights) ? M.nights : 0) + 1; } } /* (some evenings it is out before dark) */
+    O.early = chance(0.3 + 0.3 * (seasonK('owl') - 1)); O.catches = 0; O.strikes = 0; owlMemLoad(); { const M = owlMem(); M.nights = (Number.isFinite(M.nights) ? M.nights : 0) + 1; } } /* (some evenings it is out before dark) */
   if (!O.here) { if (owlNight() && !O.gone && W.rain < 0.75 && (W.night > 0.75 || O.early && W.dayT > 0.762)) { O.next -= dt; if (O.next < 0) owlArrive(); } return; }
   owlSocial(dt);
   O.presentT += dt; O.fear = Math.max(0, O.fear - dt * 0.08); O.mobbed = Math.max(0, O.mobbed - dt * 0.15);
@@ -10666,7 +10668,7 @@ function* owlRunSit() { // a long, still spell on the perch
     if (r < 0.3) yield* owlLookRound(rnd(3, 7));
     else if (r < 0.34) yield* owlPreen();
     else if (r < 0.42) { O.puff = 1; O.shake = 0.6; yield* owlWait(rnd(1.2, 2)); } /* a ruffle */
-    else if (r < 0.58 && O.t - (O.hootT || -99) > (O.hootGap || 30) && W.night > 0.4) yield* owlHootBout();
+    else if (r < 0.42 + 0.16 * Math.min(1.8, seasonK('owl')) && O.t - (O.hootT || -99) > (O.hootGap || 30) && W.night > 0.4) yield* owlHootBout(); /* (in winter it calls more: 15p) */
     else if (r < 0.63) yield* owlStretch();
     else if (r < 0.655 && O.perch && O.perch.surf !== GROUND) { O.F = -O.F; O.hop = 0.25; owlNote('turns round'); yield* owlWait(rnd(2, 4)); }
     else { O.yawT = damp(O.yawT, 0, 1, 1); O.lidT = rnd(0.35, 0.75); yield* owlWait(rnd(3, 9)); } } /* still, eyes half shut */
@@ -10676,7 +10678,7 @@ function* owlPreen() { const O = OWL, side = chance(0.5) ? -1 : 1, e = O.t + rnd
   O.preenT = 0; O.yawT = 0; O.downT = 0; O.puff = 0.8; O.shake = 0.4; yield* owlWait(0.6); }
 function* owlStretch() { const O = OWL, i = chance(0.5) ? 0 : 1; O.openT[i] = 1; yield* owlWait(rnd(1, 1.8)); O.openT[i] = 0; yield* owlWait(0.6); }
 function* owlHootBout() {
-  const O = OWL; O.hootT = O.t; O.hootGap = rnd(80, 240); const n = rndi(2, 4), trill = chance(0.25); /* (a bout every few minutes) */ owlNote(trill ? 'trills' : 'hoots');
+  const ok = seasonK('owl'); const O = OWL; O.hootT = O.t; O.hootGap = rnd(80, 240) / (ok * ok); const n = rndi(2, 4) + (ok > 1.5 ? rndi(0, 2) : 0), trill = chance(0.25); /* (a bout every few minutes; in winter, its courting season, far more often and longer: 15p) */ owlNote(trill ? 'trills' : 'hoots'); seasonTally('owl.hoot');
   SIG.emit('song', O.x, O.y - 30, O, { about: 'owl', s: 0.6, life: 8 });
   for (let i = 0; i < n; i++) { O.yawT = rnd(-0.6, 0.6); O.lidT = 0.2; const d = owlCall(trill ? 'trill' : 'hoot');
     const e = O.t + d; while (O.t < e) { O.hoot = 1; yield; } yield* owlWait(rnd(2.2, 4.5)); }
@@ -10932,7 +10934,9 @@ function hiveInit() {
   for (let i = 0; i < BEE_N; i++) BEES.push({ st: 'in', t: rnd(0, 6), x: HIVE.ax, y: HIVE.ay + 40, vx: 0, vy: 0, F: 1, ph: rnd(TAU), lx: 0, ly: 0, fl: null, visits: 0, loop: 0, la: 0, r: rnd(25, 75), w: rnd(2, 4) * (chance(0.5) ? 1 : -1), s: rnd(0.9, 1.1) });
 }
 // how busy the hive is (0..1): bees fly in warmth and light, not at night or in the rain
-function beeActivity() { const d = W.dayT; return smoothstep(0.25, 0.4, d) * smoothstep(0.78, 0.64, d) * (1 - W.night) * (1 - smoothstep(0.12, 0.35, W.rain)); }
+function beeActivity() { const d = W.dayT; return smoothstep(0.25, 0.4, d) * smoothstep(0.78, 0.64, d) * (1 - W.night) * (1 - smoothstep(0.12, 0.35, W.rain)) * beeSeason(); }
+// the year (15p): busiest in summer, fewer in autumn, all at home in winter except, some days, one out in the noon sun
+function beeSeason() { const k = seasonK('bees'); if (k > 0.1) return k; const noon = Math.exp(-(((W.dayT - 0.5) / 0.05) ** 2)) * (1 - W.rain) * (W.day % 3 === 0 ? 1 : 0); return Math.max(k, 0.09 * noon); }
 // flowers the bees visit: the wildflowers and turf flowers of the near meadows
 let BEE_FL = null;
 function beeFlowers() {
@@ -10985,7 +10989,7 @@ function beeUpdate(dt) {
   if (HAND_ON && Hand.present && Hand.vis > 0.6 && H.pokeCD <= 0) { const [cx, cy] = hiveW(0, 30); if (Math.abs(Hand.x - cx) < 17 * HIVE_S && Math.abs(Hand.y - cy) < 26 * HIVE_S) beePoke(Hand.x, Hand.y, true); }
   // how many are out, and on the doorstep
   let out = 0, porch = 0; for (const b of BEES) { if (b.st === 'out' || b.st === 'sip') out++; else if (b.st === 'porch') porch++; }
-  const wantOut = Math.round(11 * A), wantPorch = W.night > 0.6 ? 0 : Math.round(3 * Math.max(A, 0.3 * (1 - W.night)) * (1 - W.rain));
+  const wantOut = Math.round(11 * A), wantPorch = W.night > 0.6 ? 0 : Math.round(3 * Math.max(A, 0.3 * (1 - W.night) * Math.min(1, beeSeason() * 3)) * (1 - W.rain)); /* (no one on the doorstep in winter) */
   const home = A < 0.05; // night, or rain: everyone in
   const [dx, dy] = hiveW(HIVE_DOOR[0], HIVE_DOOR[1]);
   H.relT = (H.relT || 0) - dt;
@@ -11111,7 +11115,7 @@ const Bees = { update: beeUpdate, drawHive, draw: drawBees, tap: beeTap, poke: b
 // Bubbles are drawn in screen space at a size clamped for the screen (readable on a phone, never huge when zoomed in),
 // above the head, kept inside the book's window, clear of the edge tabs, of each other and of the animal itself.
 const THINK = { list: [], rec: new Map(), t: 0, gap: 9, dreamT: rnd(25, 60), checkT: 0, log: [], spr: new Map(), errs: 0, off: false };
-const TH_ICONS = ['walnut', 'acorn', 'berry', 'bug', 'drop', 'bath', 'heart', 'nest', 'gape', 'moon', 'sun', 'hand', 'squirrel', 'jay', 'alarm', 'shiny', 'seeds', 'note'];
+const TH_ICONS = ['walnut', 'acorn', 'berry', 'bug', 'drop', 'bath', 'heart', 'nest', 'gape', 'moon', 'sun', 'hand', 'squirrel', 'jay', 'alarm', 'shiny', 'seeds', 'note', 'snow', 'blossom', 'leaf']; /* (the last three: the seasons, for the journal: 15p) */
 const TH_FOOD = { walnut: 'walnut', kernel: 'walnut', berry: 'berry', acorn: 'acorn', beetle: 'bug', moth: 'bug', grub: 'bug', treat: 'bug' };
 const thObjIcon = o => !o || o.removed ? null : o.def && o.def.shiny ? 'shiny' : o.type === 'stick' ? 'nest' : TH_FOOD[o.type] || null;
 const thFav = m => ({ nut: 'walnut', berry: 'berry', worm: 'bug' })[m.P && m.P.favFood] || 'walnut';
@@ -11147,6 +11151,7 @@ function thJay(f) {
   if (d.dirt > 0.65 && W.sunUp && W.rain < 0.3) add('bath', (d.dirt - 0.5) * 0.9, 'dirt ' + d.dirt.toFixed(2));
   if (b.mood.sleepy > 0.55 && W.night > 0.15) add('moon', b.mood.sleepy * 0.6, 'sleepy ' + b.mood.sleepy.toFixed(2));
   if (d.play > 0.8 && e.fear < 0.2) add('shiny', 0.22, 'playful ' + d.play.toFixed(2));
+  seasonWish('jay', m, add); /* the season's wishes: a nut to bury, a twig, the feeder (15p) */
   return L;
 }
 function thSq() {
@@ -11162,6 +11167,7 @@ function thSq() {
   if (d.thirst > 0.55) add('drop', (d.thirst - 0.4) * 1.3, 'thirst ' + d.thirst.toFixed(2));
   if (m.day.bed > 0.2 || d.energy < 0.3) add('moon', 0.35 + m.day.bed * 0.3, 'bedtime ' + m.day.bed.toFixed(2));
   if (m.bird.seen && m.bird.d < 260 && m.rel.val < -0.1) add('jay', 0.35, 'wary of the jay ' + m.rel.val.toFixed(2));
+  seasonWish('sq', m, add); /* (15p) */
   return L;
 }
 function thVis(v) {
@@ -11326,6 +11332,17 @@ function thIcon(g, icon, treat, sk) {
     case 'seeds':
       F('#f4c944', P => { for (let i = 0; i < 11; i++) { const a = i * TAU / 11; E(P, Math.cos(a) * 7.2, Math.sin(a) * 7.2, 3.6, 2, a); } });
       F('#9a6a50', P => thCirc(P, 0, 0, 5)); F('#7a4e3e', P => { thCirc(P, -1.8, -1.2, 0.9); thCirc(P, 1.4, -1.8, 0.9); thCirc(P, 0.2, 1.4, 0.9); thCirc(P, 2.2, 1.2, 0.8); thCirc(P, -2, 1.8, 0.8); }, false); break;
+    case 'snow': // a chunky six-armed paper snowflake
+      F('#a9cdee', P => { for (let i = 0; i < 6; i++) { const a = i * TAU / 6 - PI / 2, c = Math.cos(a), s = Math.sin(a); E(P, c * 5.6, s * 5.6, 5.6, 1.9, a); thCirc(P, c * 10.2, s * 10.2, 1.9); E(P, c * 7.4 - s * 2.4, s * 7.4 + c * 2.4, 2.2, 1.2, a + 1); E(P, c * 7.4 + s * 2.4, s * 7.4 - c * 2.4, 2.2, 1.2, a - 1); } });
+      F('#e8f3fc', P => thCirc(P, 0, 0, 3.4), false); break;
+    case 'blossom': // five pink petals round a gold eye
+      F('#ea8aa3', P => { for (let i = 0; i < 5; i++) { const a = i * TAU / 5 - PI / 2; thCirc(P, Math.cos(a) * 5.8, Math.sin(a) * 5.8, 4.9); } });
+      F('#f6bccb', P => { for (let i = 0; i < 5; i++) { const a = i * TAU / 5 - PI / 2; thCirc(P, Math.cos(a) * 5.4 - 0.8, Math.sin(a) * 5.4 - 0.8, 2.2); } }, false);
+      F('#f2c26a', P => thCirc(P, 0, 0, 3), false); break;
+    case 'leaf': // a turned leaf: a pointed oval with a paler half and a stalk
+      F('#9a5a3a', P => { P.moveTo(5.6, 6); P.quadraticCurveTo(8.6, 8.2, 10.6, 11.2); P.lineTo(9.4, 11.8); P.quadraticCurveTo(7.6, 9, 5, 7); P.closePath(); }, false);
+      F('#e3884a', P => { P.moveTo(-9.6, -9.4); P.quadraticCurveTo(-11, 3.6, 5.6, 6.6); P.quadraticCurveTo(7.4, -8.6, -9.6, -9.4); P.closePath(); });
+      F('#f0aa62', P => { P.moveTo(-9.6, -9.4); P.quadraticCurveTo(-1.4, -6.6, 5.6, 6.6); P.quadraticCurveTo(-9.6, 1.8, -9.6, -9.4); P.closePath(); }, false); break;
     case 'note':
       F('#8a78d0', P => { E(P, -5.4, 6.4, 3.6, 2.7, -0.4); E(P, 5.2, 4.4, 3.6, 2.7, -0.4); P.moveTo(-3, 6.2); P.lineTo(-3, -7); P.lineTo(8.6, -9.4); P.lineTo(8.6, 4.2); P.lineTo(6.8, 4.2); P.lineTo(6.8, -5.6); P.lineTo(-1.2, -4); P.lineTo(-1.2, 6.2); P.closePath(); }); break;
   }
@@ -11409,6 +11426,7 @@ Object.assign(TH_JAY, { recache: 'walnut', pilferJay: 'walnut', stealBack: 'waln
 const FISH = { list: [], next: 12 };
 const FISH_C = [['#f2a679', '#fbd2b0', '#e48b62'], ['#9fcfd0', '#dff1ee', '#7fb7bb'], ['#f4c27a', '#fde5bd', '#e2a557']]; // body, belly, fins: peach, silver-teal, gold
 function fishLeap(x, s) {
+  if (pondIce() > 0.5) return; /* (not through ice: 15p) */ seasonTally('fish.leap'); if (W.dayT > 0.66 && W.dayT < 0.86) seasonTally('fish.leapEve');
   const span = rnd(26, 48) * s, h = rnd(22, 42) * s, dir = chance(0.5) ? 1 : -1, x0 = clamp(x, W.wx0 + 30, W.wx1 - 30 - span), c = pick(FISH_C);
   FISH.list.push({ x0, x1: x0 + span * dir, h, t: 0, dur: 0.55 + h / 90, s: rnd(0.8, 1.15) * s, c, in: false });
   Water.disturb(x0, -26 * s); Water.ripple(x0, 0.7 * s); Snd.splash(x0, W.waterY, 0.22 * s);
@@ -11418,7 +11436,7 @@ function fishLeap(x, s) {
 function fishUpdate(dt) {
   FISH.next -= dt;
   if (FISH.next < 0) { const dusk = smoothstep(0.66, 0.76, W.dayT) * smoothstep(0.86, 0.8, W.dayT), k = (1 - W.night) * 0.7 + dusk * 1.2 + W.night * 0.12;
-    FISH.next = rnd(14, 40) / Math.max(0.15, k); if (W.rain < 0.7 && W.wx1 - W.wx0 > 120) { const x = rnd(W.wx0 + 40, W.wx1 - 90); fishLeap(x, 1); if (chance(0.25)) setTimeout(() => fishLeap(x + rnd(-30, 30), 0.8), rnd(250, 600)); } }
+    FISH.next = rnd(14, 40) / Math.max(0.15, k * seasonK('fish')); /* (cold fish lie low; summer evenings are the best: 15p) */ if (W.rain < 0.7 && W.wx1 - W.wx0 > 120) { const x = rnd(W.wx0 + 40, W.wx1 - 90); fishLeap(x, 1); if (chance(0.25)) setTimeout(() => fishLeap(x + rnd(-30, 30), 0.8), rnd(250, 600)); } }
   for (let i = FISH.list.length - 1; i >= 0; i--) { const f = FISH.list[i]; f.t += dt / f.dur;
     if (f.t >= 1) { Water.disturb(f.x1, 22 * f.s); Water.ripple(f.x1, 0.8 * f.s); Snd.splash(f.x1, W.waterY, 0.18 * f.s);
       for (let k = 0; k < 4; k++) Parts.add({ kind: 'drop', x: f.x1 + rnd(-3, 3), y: W.waterY - 1, vx: rnd(-40, 40), vy: rnd(-110, -50), life: 0.7, r: rnd(0.8, 1.2) });
@@ -11499,12 +11517,15 @@ var chronicle = typeof chronicle === 'function' ? chronicle : t => { if (SEARCH.
 // ECO.mast(kind), ECO.fare(visitorKind, x); and report: ECO.take(kind, x, amt, by). Notable plenty is put into the world as
 // SIG 'food' signals (a walnut drops, a fresh berry crop, the feeder filled, a swarm at dusk, worms after rain). With
 // ?chronicle the notable changes are told as one-line stories; ?noeco turns it all off (the old fixed supplies).
+// Through the year (seasonK, 15p): the warmth caps the insects (none in winter), the bush flowers only in spring and early
+// summer and ripens from late summer, seed heads and sunflower seed fill from July, walnuts and acorns fall only in autumn.
 
 OBJDEF.worm = { r: 3.4, food: 0.18, edible: true, bounce: 0.05, fric: 0.95, mat: 'soft', taste: 'bug', name: 'worm' };
 TH_FOOD.worm = 'bug'; TH_JAY.hawk = 'bug'; TH_VIS.swarm = 'bug'; FEED_TASKS.add('hawk'); /* (thought bubbles: 15k) */
 const ECO_BIN = 400, ECO_NB = Math.ceil(W.w / ECO_BIN);
 const ecoBin = x => clamp(Math.floor(x / ECO_BIN), 0, ECO_NB - 1);
 const ecoHab = x => x < 250 || x > 5950 ? 0.6 : (x > W.wx0 - 60 && x < W.wx1 + 60) ? 1.25 : 1; // what a stretch can carry (the pond: midges)
+const ecoHabS = x => ecoHab(x) * (0.04 + 0.96 * seasonK('insects')); // (and what it carries in this season)
 const ecoHHMM = () => { const m = Math.round(W.dayT * 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 const ecoWho = by => !by ? '?' : typeof by === 'string' ? by : by instanceof Visitor ? by.kind : by === sqMind || by.q ? 'squirrel' : by.b && by.role ? 'jay:' + by.role : relKey(by);
 const ECO = {
@@ -11521,18 +11542,18 @@ const ECO = {
   // how fast things come, relative to the old fixed rates (divides the spawn intervals) and how many may lie about at once
   rate(kind) {
     if (!this.on) return 1;
-    if (kind === 'walnut' || kind === 'acorn') { const m = this.mast(kind); return (0.25 + 1.5 * m * m) * (1 + W.gust * 0.8); }
-    if (kind === 'beetle') return 0.3 + 1.6 * this.act.ground * this.insMean();
-    if (kind === 'moth') return 0.2 + 2 * this.act.moth * this.insMean();
-    if (kind === 'sunseed') return W.night > 0.5 ? 0.12 : (0.3 + 1.1 * this.heat) * (1 - 0.6 * W.rain);
+    if (kind === 'walnut' || kind === 'acorn') { const m = this.mast(kind); return Math.max(0.05, (0.25 + 1.5 * m * m) * (1 + W.gust * 0.8) * 2.2 * seasonK(kind)); } // (they fall in autumn; out of season the cap holds them at none)
+    if (kind === 'beetle') return (0.3 + 1.6 * this.act.ground * this.insMean()) * (0.1 + 0.9 * seasonK('insects'));
+    if (kind === 'moth') return (0.2 + 2 * this.act.moth * this.insMean()) * (0.1 + 0.9 * seasonK('insects'));
+    if (kind === 'sunseed') return Math.max(0.03, (W.night > 0.5 ? 0.12 : (0.3 + 1.1 * this.heat) * (1 - 0.6 * W.rain)) * seasonK('sunseed'));
     return 1;
   },
   cap(kind) {
     if (!this.on) return kind === 'walnut' ? 4 : kind === 'acorn' ? 5 : kind === 'beetle' ? (W.night < 0.5 ? 2 : 0) : 1;
-    if (kind === 'walnut') return Math.round(2 + 4 * this.mast('walnut'));
-    if (kind === 'acorn') return Math.round(2 + 5 * this.mast('acorn'));
-    if (kind === 'beetle') { const k = this.act.ground * this.insMean(); return W.night < 0.5 ? Math.round(0.6 + 3.2 * k) : Math.round(1.6 * k * this.wet); } // (by night, only out on the warm wet ground)
-    if (kind === 'moth') return Math.min(3, Math.round(0.4 + 2.8 * this.act.moth * this.insMean()));
+    if (kind === 'walnut') { const f = seasonK('walnut'); return f < 0.1 ? 0 : Math.round((2 + 4 * this.mast('walnut')) * (0.5 + f)); } // (an autumn under the walnut is littered with them)
+    if (kind === 'acorn') { const f = seasonK('acorn'); return f < 0.1 ? 0 : Math.round((2 + 5 * this.mast('acorn')) * (0.5 + f)); }
+    if (kind === 'beetle') { const k = this.act.ground * this.insMean(), s = seasonK('insects'); return W.night < 0.5 ? Math.round((0.6 + 3.2 * k) * s) : Math.round(1.6 * k * this.wet * s); } // (by night, only out on the warm wet ground; none in winter)
+    if (kind === 'moth') return Math.min(3, Math.round((0.4 + 2.8 * this.act.moth * this.insMean()) * seasonK('insects')));
     return 1;
   },
   insMean() { let s = 0; for (let i = 0; i < ECO_NB; i++) s += this.ins[i]; return s / ECO_NB; },
@@ -11565,7 +11586,7 @@ const ECO = {
       case 'sunseed': for (const s of EAST.sun) if (near(s.x)) n += s.seeds; return n;
       case 'seed': for (const f of FLOWERS) if (f.seed && near(f.x)) n += f.seed; return n;
       case 'water': return near(SCN.bath.x) ? EAST.bath.level : 0;
-      case 'mast': return this.mast(x > 2400 ? 'acorn' : 'walnut');
+      case 'mast': { const k = x > 2400 ? 'acorn' : 'walnut'; return this.mast(k) * seasonK(k); }
       case 'insects': case 'bug': return x === undefined ? this.insMean() * this.act.ground : this.ins[ecoBin(x)] * Math.max(this.act.ground, this.act.fly);
       case 'gnat': case 'swarm': { let k = 0; for (const s of this.swarms) if (near(s.x)) k = Math.max(k, s.k); return k; }
       case 'vole': return x === undefined ? this.vole.reduce((a, b) => a + b, 0) / ECO_NB : this.vole[ecoBin(x)];
@@ -11594,7 +11615,7 @@ const ECO = {
     if (kind === 'sootwing') { const s = this.swarmNear(x, 800); return clamp(this.ins[ecoBin(x)] * this.act.fly * 0.7 + (s ? s.k * 0.5 : 0)); }
     return 0.5;
   },
-  snapshot() { const r = v => +v.toFixed(2); return { heat: r(this.heat), wet: r(this.wet), mastW: r(this.mast('walnut')), mastA: r(this.mast('acorn')), ins: r(this.insMean()), act: [r(this.act.fly), r(this.act.ground), r(this.act.moth)],
+  snapshot() { const r = v => +v.toFixed(2); return { season: SEASON.name, heat: r(this.heat), wet: r(this.wet), mastW: r(this.mast('walnut')), mastA: r(this.mast('acorn')), ins: r(this.insMean()), act: [r(this.act.fly), r(this.act.ground), r(this.act.moth)],
     swarms: this.swarms.map(s => r(s.k)), flowers: this.stock('flowers'), waiting: Bush.anchors.filter(a => !a.berry && a.grow >= 0.55 && !(a.pol >= 1)).length, beeVisits: this.bee.visits,
     seed: r(FLOWERS.reduce((s, f) => s + (f.seed || 0), 0) / Math.max(1, FLOWERS.length)), vole: r(this.stock('vole')), rich: Array.from(this.rich, r) }; },
   emit(about, x, y, s, life, data, story) { SIG.emit('food', x, y, 'eco', { about, s, life, data }); this.ev('sig:' + about); if (story) chronicle('eco: ' + story); },
@@ -11604,14 +11625,15 @@ const ECO = {
 function ecoFruitSet(an, dt) {
   if (an.pol === undefined) an.pol = chance(0.6) ? 1 : 0; // (the first crop was set before the page opened)
   if (!ECO.on || ECO.force.pollen === 1) an.pol = 1;
-  if (an.grow < 0.55) return !ECO.on ? 1 : W.night > 0.5 ? 0.2 : 0.5; // a bud takes a few minutes to open
-  if (an.pol >= 1) return 1.15;
+  const bl = ECO.on ? seasonK('bloom') : 1; // (buds only open, and fruit only sets, in the flowering months)
+  if (an.grow < 0.55) return !ECO.on ? 1 : (W.night > 0.5 ? 0.2 : 0.5) * bl; // a bud takes a few minutes to open
+  if (an.pol >= 1) return 1.15 * Math.max(bl, 0.35); // (fruit already set goes on swelling)
   if (ECO.force.pollen !== 0) an.pol += dt / 5000 * (W.night < 0.5 ? 1 : 0.2); // the wind and stray flies set a few on their own, very slowly
   return 0; // (open, waiting)
 }
 // a ripe berry left on the bush long enough drops into the grass
 function ecoRipe(an, dt) {
-  an.ripeT = (an.ripeT || 0) + dt; if (!ECO.on || an.ripeT < 360 || !chance(dt / 240)) return;
+  an.ripeT = (an.ripeT || 0) + dt; if (!ECO.on || an.ripeT < 360 || !chance(dt / 240 * (1 - 0.85 * Math.max(SEASON.at('autumn'), SEASON.at('winter'))))) return; // (in autumn and winter ripe berries hang on, for whoever comes)
   const o = an.berry; if (!o || o.held) return; o.bush = null; an.berry = null; an.ripeT = 0; o.vx = rnd(-30, 30); o.vy = rnd(-40, -10); o.age = 0; o.rest = false; ECO.ev('berryfall'); const D = ECO.digest.fallen || (ECO.digest.fallen = {}); D['overripe berry'] = (D['overripe berry'] || 0) + 1;
 }
 // ---- the jays: hawking gnats from a swarm, on a warm still evening (or after rain) ----
@@ -11634,7 +11656,7 @@ BEH({ name: 'hawk', lock: 5, score: m => {
 } });
 // what the jays already do is weighed against what there is: forage where the bugs are up, and a laden bush draws more
 { const F = BEHAVIORS.find(B => B.name === 'forage'); if (F) { const S0 = F.score; F.score = m => { const r = S0(m); if (r && ECO.on) r.s *= 0.55 + 0.7 * clamp(ECO.stock('bug', m.b.x)); return r; }; } }
-{ const B = BEHAVIORS.find(B => B.name === 'acorns'); if (B) { const S0 = B.score; B.score = m => { const r = S0(m); if (r && ECO.on) r.s *= 0.5 + ECO.mast('acorn'); return r; }; } } // (a good acorn spell draws them to the oak)
+{ const B = BEHAVIORS.find(B => B.name === 'acorns'); if (B) { const S0 = B.score; B.score = m => { const r = S0(m); if (r && ECO.on) r.s *= 0.5 + ECO.mast('acorn') * Math.max(seasonK('acorn'), 0.3); return r; }; } } // (a good acorn spell draws them to the oak, in the acorn months)
 { const B = BEHAVIORS.find(B => B.name === 'berries'); if (B) { const S0 = B.score; B.score = m => { const r = S0(m); if (r && ECO.on) r.s *= 0.7 + 0.06 * Math.min(10, ECO.stock('berry')); return r; }; } }
 // what they eat is recorded (wrapping the eating itself, so every task that ends in a meal counts)
 { const E0 = Mind.prototype.eatHeld; Mind.prototype.eatHeld = function* () { const o = this.b.held, x = this.b.x; const r = yield* E0.call(this); if (r && o) ECO.take(o.type, x, 1, this); return r; }; }
@@ -11703,7 +11725,7 @@ function drawBushFlowers(ctx) {
 { const D0 = drawEast; drawEast = function (ctx) { D0(ctx); if (ECO.on) drawBushFlowers(ctx); }; }
 // ---- the living stocks ----
 ECO.init = function () {
-  this.inited = true; for (let i = 0; i < ECO_NB; i++) { const x = (i + 0.5) * ECO_BIN; this.ins[i] = ecoHab(x) * rnd(0.75, 0.95); this.soil[i] = rnd(0.7, 1); this.vole[i] = x > W.wx0 - 100 && x < W.wx1 + 100 ? 0.2 : rnd(0.6, 0.9); }
+  this.inited = true; for (let i = 0; i < ECO_NB; i++) { const x = (i + 0.5) * ECO_BIN; this.ins[i] = ecoHabS(x) * rnd(0.75, 0.95); this.soil[i] = rnd(0.7, 1); this.vole[i] = x > W.wx0 - 100 && x < W.wx1 + 100 ? 0.2 : rnd(0.6, 0.9); }
   for (const f of FLOWERS) { f.seed = rnd(0.3, 0.9); f.pol = 0.5; }
   // the gnat swarms: the old four, two more out east, and the midges over the pond; each may grow to 26 specks
   const G = Ambient.gnats, mk = (x, y, pond) => { const g = { x, y, ph: rnd(TAU), pts: [] }; G.push(g); return [g, pond]; };
@@ -11722,7 +11744,7 @@ ECO.update = function (dt) {
 ECO.slow = function (dt) {
   const d = W.dayT, on = this.on;
   // warmth lags the sun (cold at dawn, still warm in the evening); rain cools; the ground stays wet a while after it
-  this.heat = clamp(Math.sin(PI * clamp((d - 0.26) / 0.6))) * (1 - 0.4 * W.rain);
+  this.heat = clamp(Math.sin(PI * clamp((d - 0.26) / 0.6))) * (1 - 0.4 * W.rain) * (0.3 + 0.7 * seasonK('warm')); // (a winter noon is barely warm)
   this.wet = W.rain > 0.15 ? damp(this.wet, 1, 1 / 60, dt) : damp(this.wet, 0, 1 / 500, dt);
   const calm = 1 - smoothstep(0.35, 0.8, W.wind);
   this.act.fly = smoothstep(0.12, 0.6, this.heat) * (1 - 0.9 * W.rain) * calm;
@@ -11730,11 +11752,12 @@ ECO.slow = function (dt) {
   this.act.moth = (smoothstep(0.62, 0.76, d) * smoothstep(0.97, 0.9, d) + 0.9 * W.night) * (0.45 + 0.8 * this.heat) * (1 - W.rain) * (0.5 + 0.5 * calm);
   if (this.force.insects != null) { this.act.fly *= this.force.insects; this.act.ground *= this.force.insects; this.act.moth *= this.force.insects; }
   // populations grow back slowly toward what each stretch can carry (more after rain), the voles and worms slower still
-  for (let i = 0; i < ECO_NB; i++) { const x = (i + 0.5) * ECO_BIN, cap = ecoHab(x) * (0.85 + 0.3 * this.wet);
+  for (let i = 0; i < ECO_NB; i++) { const x = (i + 0.5) * ECO_BIN, hab = ecoHabS(x), cap = hab * (0.85 + 0.3 * this.wet);
     this.ins[i] += (cap - this.ins[i]) * dt / 900; this.soil[i] += (1 - this.soil[i]) * dt / 1800; this.vole[i] += ((x > W.wx0 - 100 && x < W.wx1 + 100 ? 0.2 : 0.9) - this.vole[i]) * dt / 1500;
-    if (!this.thin[i] && this.ins[i] < 0.45 * ecoHab(x)) { this.thin[i] = 1; this.ev('thinned'); const L = Object.entries(this.binBy[i] || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w, n]) => w + ' ' + Math.round(n * 10) / 10).join(', '); chronicle('eco: insects thinned near x=' + Math.round(x) + ' (' + this.ins[i].toFixed(2) + ')' + (L ? ' by ' + L : '') + '; they will come back slowly'); }
-    else if (this.thin[i] && this.ins[i] > 0.75 * ecoHab(x)) { this.thin[i] = 0; this.binBy[i] = {}; this.ev('recovered'); chronicle('eco: insects back near x=' + Math.round(x)); } }
+    if (!this.thin[i] && this.ins[i] < 0.45 * hab && hab > 0.3) { this.thin[i] = 1; this.ev('thinned'); const L = Object.entries(this.binBy[i] || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w, n]) => w + ' ' + Math.round(n * 10) / 10).join(', '); chronicle('eco: insects thinned near x=' + Math.round(x) + ' (' + this.ins[i].toFixed(2) + ')' + (L ? ' by ' + L : '') + '; they will come back slowly'); }
+    else if (this.thin[i] && this.ins[i] > 0.75 * hab) { this.thin[i] = 0; this.binBy[i] = {}; this.ev('recovered'); chronicle('eco: insects back near x=' + Math.round(x)); } }
   if (on) { this.swarmUpdate(dt, calm); this.wormsUp(dt); this.beetlesSlow(); }
+  for (const o of OBJS) if (o.type === 'worm' && !o.held && !o.cached && !o.removed && !this.worms.includes(o)) { if (!(o.life > 0)) o.life = rnd(90, 260); o.sink = o.sink || 0; o.dir = o.dir || 1; this.worms.push(o); } /* (a worm back from a save, or dug up from a cache, crawls and sinks like the rest) */
   this.watchBees(); this.watchBush(); this.watchSeeds(dt); this.watchEast(); this.watchObjs(); this.watchOwl(); this.watchMast();
   if (on) { const ps = this.swarms.find(s => s.pond); if (ps && ps.k > 0.2 && W.rain < 0.7) FISH.next -= dt * 0.9 * Math.min(1.2, ps.k); } // the fish rise more often under the midges
   this.richAcc += dt; if (this.richAcc >= 1) { this.richAcc = 0; this.richUpdate(); }
@@ -11757,7 +11780,7 @@ ECO.swarmUpdate = function (dt, calm) {
 { const T0 = ECO.take; ECO.take = function (kind, x, amt = 1, by = null) { if (kind === 'gnat' || kind === 'midge') { const s = this.swarmNear(x, 160); if (s && s.on) { const w = ecoWho(by); s.tally[w] = (s.tally[w] || 0) + amt; } } return T0.call(this, kind, x, amt, by); }; }
 // worms come up in the rain and on the wet grass after it
 ECO.wormsUp = function (dt) {
-  if (this.wet < 0.3 || !chance(dt * 0.12 * this.wet)) return; if (this.worms.length >= Math.round(1 + 5 * this.wet) || OBJS.length > 118) return;
+  if (this.wet < 0.3 || !chance(dt * 0.12 * this.wet * (1 - seasonK('cold')))) return; /* (none from frozen ground) */ if (this.worms.length >= Math.round(1 + 5 * this.wet) || OBJS.length > 118) return;
   for (let k = 0; k < 5; k++) { const x = meadowX(), i = ecoBin(x); if (isWater(x) || !standable(x, GROUND) || !chance(this.soil[i])) continue;
     const o = spawn('worm', x, groundAt(x) - 3); o.dir = chance(0.5) ? 1 : -1; o.life = rnd(90, 260); o.sink = 0; this.worms.push(o); this.ev('worm:up');
     if (!this.flags.worms) { this.flags.worms = true; this.emit('worms', x, groundAt(x), 0.7, 40, o, 'rain on the meadow: worms come up at x=' + Math.round(x) + ' (wet ' + this.wet.toFixed(2) + ')'); }
@@ -11786,8 +11809,8 @@ ECO.watchBush = function () {
 };
 // meadow seed heads: ripen in warm dry weather (faster where pollinated); stripped by the finches perched on them
 ECO.watchSeeds = function (dt) {
-  const grow = (W.night > 0.5 ? 0.05 : 0.3 + 0.7 * this.heat) * (1 - 0.7 * W.rain) * dt / 500;
-  for (const f of FLOWERS) { if (f.seed === undefined) continue; f.pol = Math.max(0.15, f.pol - dt / 1500); f.seed = Math.min(1, f.seed + grow * (0.3 + 0.7 * Math.min(1, f.pol))); }
+  const grow = (W.night > 0.5 ? 0.05 : 0.3 + 0.7 * this.heat) * (1 - 0.7 * W.rain) * dt / 500 * seasonK('seed'), wane = dt / 6000 * SEASON.at('winter'); // (in winter the last seed is shed and blown away)
+  for (const f of FLOWERS) { if (f.seed === undefined) continue; f.pol = Math.max(0.15, f.pol - dt / 1500); f.seed = clamp(f.seed + grow * (0.3 + 0.7 * Math.min(1, f.pol)) - wane); }
   for (const v of VISITORS) { const f = v.perch && v.perch.flower; if (!f || f.seed === undefined || v.taskName !== 'seeds') continue; const t = Math.min(f.seed, 0.012 * dt / 0.5); if (t > 0) { f.seed -= t; this.take('seed', f.x, t, v); } }
 };
 // the east: feeder and sunflower seed (eaten in the tasks of 15h; here it is only seen going, and credited to who is there)
@@ -11823,7 +11846,7 @@ ECO.watchOwl = function () {
 };
 ECO.watchMast = function () {
   for (const k of ['walnut', 'acorn']) { const m = this.mast(k), p = this.mastState[k], st = m > 0.7 ? 'good' : m < 0.3 ? 'poor' : (p === 'good' && m > 0.56) || (p === 'poor' && m < 0.44) ? p : 'fair'; /* (with a margin, so a spell does not flicker at its edge) */
-    if (p && p !== st) { this.ev('mast:' + k + ':' + st); chronicle('eco: the ' + (k === 'walnut' ? 'walnut' : 'oak') + "'s crop turns " + st + ' (mast ' + m.toFixed(2) + '; the ' + (k === 'walnut' ? 'oak' : 'walnut') + ' is ' + this.mastState[k === 'walnut' ? 'acorn' : 'walnut'] + ')'); }
+    if (p && p !== st && seasonK(k) > 0.3) { this.ev('mast:' + k + ':' + st); chronicle('eco: the ' + (k === 'walnut' ? 'walnut' : 'oak') + "'s crop turns " + st + ' (mast ' + m.toFixed(2) + '; the ' + (k === 'walnut' ? 'oak' : 'walnut') + ' is ' + this.mastState[k === 'walnut' ? 'acorn' : 'walnut'] + ')'); }
     this.mastState[k] = st; }
 };
 // how rich each stretch is, for minds that ask
@@ -12084,6 +12107,8 @@ const JH = {
   worms() { return { k: 'worms', pri: 1, icon: 'bug', text: 'After the rain the worms came up, and the jays went down to the grass for them.' }; },
   hawk(d) { if ((d.n || 0) < 5) return null; return { k: 'hawk', pri: 1, icon: 'bug', text: `${d.who === 'sootwing' ? 'The sootwing' : jName(d.who)} hawked ${d.pond ? 'midges over the pond' : 'gnats'} and caught ${jNum(Math.min(12, d.n))}${d.n > 12 ? ' or more' : ''}.` }; },
   away(d) { return { k: 'away', pri: 3, icon: d.night ? 'moon' : 'sun', text: d.text }; },
+  // the year's turning points (15p), each once a season: first snow, the pond freezing, blossom, the first walnuts, ...
+  season(d) { return d.text && d.key ? { k: 'season:' + d.ev, pri: 3, once: true, first: d.key, icon: d.icon || 'note', text: d.text } : null; },
 };
 // the API: tell the journal something happened (kind: a key of JH)
 function journal(kind, data) {
@@ -12328,6 +12353,176 @@ function jClose() {
   const el = J.el; if (!el.book || !J.open) return; J.open = false; el.book.classList.remove('on'); el.btn.setAttribute('aria-expanded', 'false');
   setTimeout(() => { if (!J.open) el.book.style.display = 'none'; }, 260);
   try { if (J.focus && J.focus.focus) J.focus.focus({ preventScroll: true }); } catch (e) { }
+}
+
+// ===== 15p_season_life.js =====
+// ---------- the year in the animals' lives: what the season does to food, drives and habits ----------
+// Nothing here is a seasonal routine. The season (SEASON, 04b) only moves the things the animals already respond to:
+//  - the food: how warm it is (so how many insects fly, how busy the bees are), what is flowering, ripening or falling
+//    (blossom in spring, berries and seed heads from late summer, walnuts and acorns in autumn, little but the feeder and
+//    the caches in late winter), and whether the pond is open (Water.ice, set by the weather, 07d);
+//  - the drives: the urge to hoard that rises through the autumn, the breeding urge from late winter to midsummer, the
+//    cold that makes them hungrier, fluffs their feathers and sends them to roost and den early;
+//  - who comes: a winter flock of goldcaps, the sootwing only from spring to early autumn, fewer parties in deep winter
+//    and more on the spring passage; the owl more often, longer and louder in winter, its courting season.
+// The minds then do as they always do with what there is, so the year shows in what they choose: the autumn caching
+// rush, the winter feeder and cache retrieval, nest building only in the breeding season, bees home all winter, no fish
+// leaping under ice, the most leaping on summer evenings. The journal notes the year's turning points once each season.
+//   seasonK(kind)   a seasonal factor (see SLIFE.calc); cheap (cached until the season moves)
+//   pondIce()       how frozen the pond is (0..1), read defensively from the weather
+//   SLIFE.tally     counts of what the animals did (for the ?chronicle tallies and tests)
+const pondIce = () => (typeof Water !== 'undefined' && Water.ice) || 0;
+// 1 inside [a, b] of the year (positions as SEASON.p, wrapping at 4), easing to 0 over e beyond each end
+function seasonBand(p, a, b, e) {
+  const d = (x, y) => { const v = Math.abs(x - y) % 4; return Math.min(v, 4 - v); };
+  const inside = a <= b ? p >= a && p <= b : p >= a || p <= b; if (inside) return 1;
+  return smoothstep(e, 0, Math.min(d(p, a), d(p, b)));
+}
+const SLIFE = {
+  k: {}, key: null, tally: {}, t: 0, acc: 0, primed: false, hooked: false, ev: {}, iceMax: 0, cacheDay: { d: -1, n: 0 }, feedDay: { d: -1, n: 0, who: [] }, hootN: { d: -1, n: 0 },
+  // the factors, from the position in the year (p) and the season weights (w)
+  calc() {
+    const p = SEASON.p, w = SEASON.w, K = this.k;
+    const warm = 0.5 - 0.5 * Math.cos(TAU * (p - 0.1) / 4); /* (lags the light a little: mid April cooler than mid October) */
+    K.warm = warm;
+    K.cold = 1 - smoothstep(0.05, 0.5, warm); // midwinter 1, December about 0.6, spring and autumn little
+    K.insects = smoothstep(0.08, 0.85, warm) * (1 - 0.25 * w.autumn); // none in winter, some in spring, most in summer
+    K.bees = smoothstep(0.12, 0.7, warm) * (1 - 0.55 * w.autumn); // the hive is busiest in summer, quieter in autumn, home all winter
+    K.bloom = seasonBand(p, 0.75, 2.2, 0.3); // the bush (and the meadow) flower from April into July
+    K.ripen = seasonBand(p, 1.8, 3.4, 0.3); // berries ripen from late July into November
+    K.seed = seasonBand(p, 1.6, 3.5, 0.35); // seed heads fill from July to November
+    K.sunseed = seasonBand(p, 1.95, 3.3, 0.3); // the sunflowers' seed ripens from July to October
+    K.walnut = Math.max(seasonBand(p, 2.6, 3.4, 0.25), 0.25 * seasonBand(p, 1.85, 2.6, 0.2)); // walnuts fall in September and October (a few early windfalls in high summer; none in spring)
+    K.acorn = seasonBand(p, 2.7, 3.45, 0.25); // acorns from late September to November
+    K.hoard = 0.15 + 0.85 * seasonBand(p, 2.55, 3.45, 0.4) + 0.1 * w.winter; // the urge to store food: a rush in autumn
+    K.breed = seasonBand(p, 0.55, 2.25, 0.2); // new nests from March to early August only
+    K.courtBand = seasonBand(p, 0.3, 1.6, 0.3); K.court = Math.max(K.courtBand, 0.6 * K.breed); // courtship from late winter, strongest in spring
+    K.play = 1 + 0.6 * w.spring + 0.15 * w.summer - 0.3 * w.winter; // young-of-the-year energy in spring, less in the cold
+    K.visits = 0.55 * w.winter + 1.35 * w.spring + 1 * w.summer + 1.1 * w.autumn; // fewer parties in deep winter; the spring passage
+    K.goldcap = 1.7 * w.winter + 0.9 * w.spring + 0.8 * w.summer + 1.1 * w.autumn; // a winter flock at the feeder
+    K.emberwren = 0.85 * w.winter + 1.1 * w.spring + 1 * w.summer + 1.1 * w.autumn;
+    K.sootwing = seasonBand(p, 0.95, 2.6, 0.25); // a summer visitor: back in late April, gone by late September
+    K.owl = 1 + 0.9 * w.winter + 0.3 * w.autumn - 0.45 * w.summer; // owls court and call in winter
+    K.feeder = 1 + 1.4 * K.cold; // the feeder's pull in the cold
+    K.fish = 0.15 + 0.85 * smoothstep(0.1, 0.8, warm); // cold fish lie low
+  },
+  update(dt) {
+    if (this.key !== SEASON.key) { this.key = SEASON.key; this.calc(); }
+    this.t += dt; this.acc += dt; if (this.acc < 1) return; const h = this.acc; this.acc = 0;
+    if (!this.hooked) this.hook();
+    if (!this.primed && ECO.inited) this.prime();
+    this.sample(h); this.watchYear();
+    if (window.__az && !window.__az.SLIFE) window.__az.SLIFE = SLIFE;
+  },
+  inc(k, n = 1) { this.tally[k] = (this.tally[k] || 0) + n; },
+  // hooks that need the booted world (World_onCache is set in boot)
+  hook() {
+    this.hooked = true;
+    if (typeof World_onCache === 'function') { const f0 = World_onCache; World_onCache = (who, o, x) => { f0(who, o, x); if (who === 'bird' || who === 'sq') { SLIFE.inc('cache.' + (who === 'bird' ? 'jay' : 'sq')); SLIFE.inc('cache.' + who + '.' + (o && o.type)); SLIFE.cacheToday(); } }; }
+  },
+  // the meadow as the season left it: what is on the bush, the seed heads and the sunflowers when the page opens
+  prime() {
+    this.primed = true; const K = this.k, w = SEASON.w;
+    for (const an of Bush.anchors) { const o = an.berry;
+      if (w.spring > 0.5) { if (o) { removeObj(o); an.berry = null; } an.grow = rnd(0.2, 0.7); } // in flower and in bud, no fruit yet
+      else if (w.winter > 0.5) { if (o && chance(0.7)) { removeObj(o); an.berry = null; } else if (o) o.ripe = 1; an.grow = 0; } // a few dried berries hang on
+      else if (w.autumn > 0.5) { if (!o && chance(0.7)) { const b = spawn('berry', an.x, an.y); b.bush = an; b.ripe = 1; an.berry = b; } else if (o) o.ripe = 1; if (!an.berry) an.grow = 0; } } // (laden with ripe fruit, the flowers long over)
+    for (const f of FLOWERS) if (f.seed !== undefined) f.seed = clamp(f.seed * (0.15 + 0.85 * K.seed) + (w.winter > 0.5 ? rnd(0, 0.15) : 0));
+    for (const s of EAST.sun) s.seeds = Math.round(s.max * clamp(0.1 + 0.9 * K.sunseed) * (w.winter > 0.5 ? rnd(0, 0.25) : w.spring > 0.5 ? 0 : rnd(0.7, 1)));
+    for (let i = 0; i < ECO_NB; i++) ECO.ins[i] *= 0.04 + 0.96 * K.insects;
+    ECO.ripeMin = null; /* (the bush as primed is its starting crop, not a fresh one) */
+    chronicle('season: ' + SEASON.name + ' (p ' + SEASON.p.toFixed(2) + '): insects ' + K.insects.toFixed(2) + ', bloom ' + K.bloom.toFixed(2) + ', ripen ' + K.ripen.toFixed(2) + ', walnut fall ' + K.walnut.toFixed(2) + ', hoard ' + K.hoard.toFixed(2) + ', breed ' + K.breed.toFixed(2) + ', cold ' + K.cold.toFixed(2));
+  },
+  // once a second: what is about (for the tallies)
+  sample(dt) {
+    if (typeof BEES !== 'undefined') { let out = 0; for (const b of BEES) if (b.st === 'out' || b.st === 'sip') out++; this.inc('bee.out', out * dt); this.tally['bee.max'] = Math.max(this.tally['bee.max'] || 0, out); }
+    this.inc('sec', dt); if (W.night < 0.5) { this.inc('daySec', dt); if (SQ && SQ.loc && SQ.loc.k === 'd') this.inc('sq.denDay', dt); }
+    if (typeof OWL !== 'undefined' && OWL.here) this.inc('owl.sec', dt);
+    for (const v of VISITORS) this.inc('visSec.' + v.kind, dt);
+  },
+  fed(who) { const d = W.day; if (this.feedDay.d !== d) this.feedDay = { d, n: 0, who: [] }; this.feedDay.n++; if (!this.feedDay.who.includes(who)) this.feedDay.who.push(who); },
+  cacheToday() { const d = W.day; if (this.cacheDay.d !== d) this.cacheDay = { d, n: 0 }; this.cacheDay.n++; },
+  // the year's turning points, for the journal: each written once per season (the key carries the season's year)
+  yearKey() { const d = new Date(), y = d.getFullYear(); return SEASON.name[0] + (SEASON.name === 'winter' && d.getMonth() < 6 ? y - 1 : y); },
+  note(ev, icon, text) { const key = 'yr:' + ev + ':' + this.yearKey(); if (this.ev[key]) return; this.ev[key] = 1; chronicle('season: ' + ev + ' (' + SEASON.name + ')'); if (typeof journal === 'function') journal('season', { ev, key, icon, text }); },
+  watchYear() {
+    if (typeof J === 'undefined' || !J.ready) return; const w = SEASON.w, K = this.k, nm = SEASON.name;
+    const OPEN = { winter: ['snow', 'Winter in the meadow. The days are short; the jays keep close to the feeder and the squirrel comes out late and goes in early.'],
+      spring: ['blossom', 'Spring. The jays are pairing up again, the bees are out, and the berry bush is coming into bud.'],
+      summer: ['sun', 'High summer: long light evenings, gnats over the pond and the fish rising to them.'],
+      autumn: ['leaf', 'Autumn. Walnuts and acorns are coming down, and everyone is burying food for the winter.'] };
+    if (SEASON.at(nm) > 0.7) this.note('season', OPEN[nm][0], OPEN[nm][1]);
+    const snowing = W.rain * (typeof W.snow === 'number' ? W.snow : w.winter > 0.6 ? 1 : 0) > 0.3; /* (W.snow: the share of the wet that falls as snow, 04_world) */
+    if (snowing && w.winter > 0.5) this.note('snow', 'snow', 'The first snow of the winter. The jays sat it out fluffed up in the walnut, round as apples.');
+    const ice = pondIce(); this.iceMax = Math.max(this.iceMax, ice);
+    if (ice > 0.8) this.note('ice', 'snow', 'The pond has frozen over. No fish rise now; the birds drink at the birdbath, or where the spring keeps a little water open.');
+    if (this.iceMax > 0.8 && ice < 0.1 && w.winter < 0.5) this.note('thaw', 'drop', 'The ice on the pond has gone. The fish are rising again.');
+    if (K.bloom > 0.6 && w.spring > 0.5 && ECO.bee.bush > 0 && Bush.anchors.filter(a => !a.berry && a.grow >= 0.45).length >= 6) this.note('blossom', 'blossom', 'The berry bush is in flower, and the bees have found it.');
+    if (w.spring > 0.5 && (this.tally['bee.max'] || 0) >= 3) this.note('bees', 'sun', 'The bees are out of the hive again, working the meadow flowers.');
+    if (K.courtBand > 0.5 && (this.tally['jay.court'] || 0) > 0) this.note('court', 'heart', 'The jay has begun courting his mate again: bobbing, bell calls and morsels of food. The year is turning.');
+    if (K.breed > 0.5 && FAM.nest && FAM.nest.stage === 'build' && FAM.nest.sticks >= 3) this.note('build', 'nest', 'Twigs are going up into the trees: the jays are building.');
+    if (K.walnut > 0.3 && SEASON.p > 2.4 && SEASON.p < 3.25 && ECO.log.ev['drop:walnut'] > 0) this.note('walnut', 'walnut', 'The first walnuts of the year are coming down; you can hear them land.');
+    if (K.hoard > 0.6 && this.cacheDay.n >= 8) this.note('hoard', 'acorn', 'Nuts and acorns are being buried all over the meadow: the jays and the squirrel are laying up for the winter.');
+    if (K.cold > 0.5 && this.feedDay.d === W.day && this.feedDay.n >= 10) { const L = this.feedDay.who; this.note('feeder', 'seeds', 'On a cold day the feeder was the busiest place in the meadow' + (L.length > 1 ? ': ' + L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1] + ' all came for the seed.' : '.')); }
+    if (K.sootwing > 0.5 && w.spring > 0.5 && (this.tally['arrive.sootwing'] || 0) > 0) this.note('sootwing', 'sootwing', 'The first sootwing of the year is back, hawking from the high branches.');
+    if (w.winter > 0.5 && (this.tally['arrive.big.goldcap'] || 0) > 0) this.note('goldflock', 'goldcap', 'A winter flock of goldcaps came through: a twittering little band, all at once.');
+    if (w.winter > 0.5 && this.hootN.n >= 3) this.note('owl', 'moon', 'The owl calls night after night now. Winter is when owls court.');
+  },
+};
+function seasonK(kind) { if (SLIFE.key !== SEASON.key) { SLIFE.key = SEASON.key; SLIFE.calc(); } return SLIFE.k[kind] ?? 1; }
+// counts kept for the tallies (other files report here); an owl's hoot bouts are also counted night by night
+function seasonTally(k, n = 1) { SLIFE.inc(k, n); if (k === 'owl.hoot') { const d = W.dayT >= 0.5 ? W.day : W.day - 1; if (SLIFE.hootN.d !== d) SLIFE.hootN = { d, n: 0 }; SLIFE.hootN.n++; } }
+// ---- the visitors' roster: who comes, in what numbers, through the year ----
+{ const W0 = {}, F0 = {}; for (const k of Object.keys(VSPEC)) { W0[k] = VSPEC[k].weight; F0[k] = VSPEC[k].flock.slice(); }
+  SEASON.on(() => { for (const k of Object.keys(VSPEC)) { VSPEC[k].weight = W0[k] * Math.max(0, seasonK(k)); VSPEC[k].flock = F0[k].slice(); }
+    if (SEASON.at('winter') > 0.5) VSPEC.goldcap.flock = [3, 6]; /* (finches go about in bigger flocks in winter) */ }); }
+{ const U0 = Visits.update; Visits.update = function (dt) { if (VISITORS.length < 5) this.next -= dt * vActivity() * (1 - W.rain) * (seasonK('visits') - 1); return U0.call(this, dt); }; } // (more, or fewer, parties)
+{ const A0 = Visits.arrive; Visits.arrive = function (kind) { if (!(VSPEC[kind] && VSPEC[kind].weight > 0)) { kind = weightedPick(Object.keys(VSPEC), k => VSPEC[k].weight); if (!kind) return; } /* (none out of season) */
+  const n0 = VISITORS.length; A0.call(this, kind); const n = VISITORS.length - n0; if (n > 0) { const k = VISITORS[n0].kind; SLIFE.inc('arrive.' + k); SLIFE.inc('arriveN.' + k, n); if (n >= 4) SLIFE.inc('arrive.big.' + k); } }; }
+// ---- the jays ----
+// what they do, counted (and the feeder visits for the journal)
+{ const S0 = Mind.prototype.startTask; Mind.prototype.startTask = function (name, gen, pri) { const r = S0.call(this, name, gen, pri); if (r !== false) { SLIFE.inc('jay.' + name); if (name === 'feeder') SLIFE.fed('the jays'); if (name === 'sleep' && W.dayT > 0.6 && W.dayT < 0.95) { SLIFE.inc('roost.n'); SLIFE.inc('roost.dayT', W.dayT); } } return r; }; }
+{ const S0 = SqMind.prototype.startTask; SqMind.prototype.startTask = function (name, gen, pri) { const r = S0.call(this, name, gen, pri); if (r !== false) { SLIFE.inc('sq.' + name); if (name === 'feeder') SLIFE.fed('the squirrel'); } return r; }; }
+{ const S0 = Visitor.prototype.start; Visitor.prototype.start = function (name, gen) { SLIFE.inc('vis.' + name); if (name === 'feeder') SLIFE.fed(typeof jPl === 'function' ? 'the ' + jPl(this.kind) : 'the small birds'); return S0.call(this, name, gen); }; }
+// the cold: hungrier (and less thirsty), and fluffed up against it
+{ const D0 = Mind.prototype.updateDrives; Mind.prototype.updateDrives = function (dt) { D0.call(this, dt); const c = seasonK('cold'); if (c > 0.01) { const d = this.d, sl = this.b.sleeping > 0.5 ? 0.2 : 1; d.hunger = clamp(d.hunger + dt / 420 * 0.3 * c * sl); d.thirst = clamp(d.thirst - dt / 800 * 0.4 * c * sl); } }; }
+{ const M0 = Mind.prototype.mapMood; Mind.prototype.mapMood = function () { M0.call(this); const c = seasonK('cold'); if (c > 0.01) { const m = this.b.mood; m.cold = clamp(m.cold + c * (0.5 - 0.2 * (W.sunUp ? W.sunEl : 0)) * (1 - m.fear)); } }; } // (the body's fluff follows mood.cold: 10_birdmotor)
+// what the season does to the jays' choices: a multiplier on each behaviour's own score (null still means "not now")
+const SEASON_BEH = {
+  feeder: m => seasonK('feeder'),
+  bathe: m => pondIce() > 0.5 ? 0 : 1 - 0.8 * seasonK('cold'), // (no bathing in an icy pond; little in the cold anyway)
+  drink: m => pondIce() > 0.5 ? 0.5 : 1, // (only the spring's corner is open then, and the birdbath is the easier water: 15h bathdrink)
+  bathbathe: m => 1 - 0.7 * seasonK('cold'),
+  forage: m => 1 - 0.55 * seasonK('cold'), // (hard ground)
+  anting: m => seasonK('insects'), dustbathe: m => 0.3 + 0.7 * seasonK('warm'),
+  court: m => 0.06 + 0.94 * seasonK('court'),
+  feedMate: m => nestActive() ? 1 : 0.25 + 0.75 * seasonK('court'),
+  allopreen: m => 0.7 + 0.3 * seasonK('court'),
+  acorns: m => { const k = seasonK('acorn'), lying = OBJS.some(q => q.type === 'acorn' && hasFood(q) && !q.inWater); return !lying && k < 0.15 ? 0 : (0.25 + 0.75 * Math.max(k, lying ? 0.6 : 0)) * (0.6 + 0.5 * seasonK('hoard')); }, // (none to pluck from the oak out of season)
+  cache: m => 0.6 + 0.9 * seasonK('hoard'),
+  retrieve: m => 1 + 0.7 * seasonK('cold'),
+  play: m => seasonK('play'), playtoss: m => seasonK('play'),
+  sunbathe: m => 1 + 0.4 * seasonK('cold'), // (a winter sun is worth sitting in)
+};
+for (const B of BEHAVIORS) { const f = SEASON_BEH[B.name]; if (!f) continue; const S0 = B.score; B.score = m => { const r = S0(m); if (r) { const k = f(m); if (!(k > 0)) return null; r.s *= k; } return r; }; }
+// in the cold they go to roost a little before the light goes
+{ const B = BEHAVIORS.find(B => B.name === 'sleep'); if (B) { const S0 = B.score; B.score = m => { const r = S0(m), c = seasonK('cold'); if (c < 0.2 || W.dayT < 0.7 || W.dayT > 0.9) return r; const s = (r ? r.s : 0) + c * 0.45 * smoothstep(0.7, 0.78, W.dayT); return s > 0.3 ? { s, arg: r && r.arg } : r; }; } }
+// ---- the squirrel ----
+const SEASON_SQB = { feeder: m => 1 + 0.6 * (seasonK('feeder') - 1), play: m => seasonK('play'), fencerun: m => seasonK('play'), retrieve: m => 1 + 0.8 * seasonK('cold'), sploot: m => 1 - seasonK('cold') };
+for (const B of SQB) { const f = SEASON_SQB[B.name]; if (!f) continue; const S0 = B.score; B.score = m => { const r = S0(m); if (r) { const k = f(m); if (!(k > 0)) return null; r.s *= k; } return r; }; }
+// ---- the world: each step, with the rest of the shared layer ----
+{ const U0 = worldMindUpdate; worldMindUpdate = function (dt) { U0(dt); SLIFE.update(dt); }; }
+// ---- what the season puts in their heads (thought bubbles, 15k): a nut to bury in autumn, a twig in spring, the feeder in winter ----
+function seasonWish(kind, m, add) {
+  seasonK('warm'); const K = SLIFE.k;
+  if (kind === 'jay') { const d = m.d;
+    if (K.hoard > 0.6 && d.hunger < 0.45 && m.role !== 'juv') add(chance(0.5) ? 'acorn' : 'walnut', 0.22 + 0.25 * K.hoard, 'autumn: a nut to bury');
+    if (K.court > 0.5 && m.isParent && m.isParent() && !nestActive() && FAM.bond > 0.35 && K.breed > 0.3) add('nest', 0.3 + 0.2 * K.breed, 'breeding season: a twig for a nest');
+    if (K.cold > 0.5 && d.hunger > 0.35 && EAST.feeder.seeds > 2) add('seeds', 0.2 + 0.45 * d.hunger, 'winter: the feeder');
+  } else if (kind === 'sq') { const d = m.d;
+    if (K.hoard > 0.6 && d.hoard > 0.5) add('walnut', 0.25 + 0.3 * d.hoard, 'autumn: nuts to bury');
+    if (K.cold > 0.5 && d.hunger > 0.45 && m.mem.caches.length) add('walnut', 0.2 + 0.4 * d.hunger, 'winter: a cache to dig up');
+  }
 }
 
 // ===== 16_main.js =====

@@ -9,7 +9,7 @@
 // Bubbles are drawn in screen space at a size clamped for the screen (readable on a phone, never huge when zoomed in),
 // above the head, kept inside the book's window, clear of the edge tabs, of each other and of the animal itself.
 const THINK = { list: [], rec: new Map(), t: 0, gap: 9, dreamT: rnd(25, 60), checkT: 0, log: [], spr: new Map(), errs: 0, off: false };
-const TH_ICONS = ['walnut', 'acorn', 'berry', 'bug', 'drop', 'bath', 'heart', 'nest', 'gape', 'moon', 'sun', 'hand', 'squirrel', 'jay', 'alarm', 'shiny', 'seeds', 'note'];
+const TH_ICONS = ['walnut', 'acorn', 'berry', 'bug', 'drop', 'bath', 'heart', 'nest', 'gape', 'moon', 'sun', 'hand', 'squirrel', 'jay', 'alarm', 'shiny', 'seeds', 'note', 'snow', 'blossom', 'leaf']; /* (the last three: the seasons, for the journal: 15p) */
 const TH_FOOD = { walnut: 'walnut', kernel: 'walnut', berry: 'berry', acorn: 'acorn', beetle: 'bug', moth: 'bug', grub: 'bug', treat: 'bug' };
 const thObjIcon = o => !o || o.removed ? null : o.def && o.def.shiny ? 'shiny' : o.type === 'stick' ? 'nest' : TH_FOOD[o.type] || null;
 const thFav = m => ({ nut: 'walnut', berry: 'berry', worm: 'bug' })[m.P && m.P.favFood] || 'walnut';
@@ -45,6 +45,7 @@ function thJay(f) {
   if (d.dirt > 0.65 && W.sunUp && W.rain < 0.3) add('bath', (d.dirt - 0.5) * 0.9, 'dirt ' + d.dirt.toFixed(2));
   if (b.mood.sleepy > 0.55 && W.night > 0.15) add('moon', b.mood.sleepy * 0.6, 'sleepy ' + b.mood.sleepy.toFixed(2));
   if (d.play > 0.8 && e.fear < 0.2) add('shiny', 0.22, 'playful ' + d.play.toFixed(2));
+  seasonWish('jay', m, add); /* the season's wishes: a nut to bury, a twig, the feeder (15p) */
   return L;
 }
 function thSq() {
@@ -60,6 +61,7 @@ function thSq() {
   if (d.thirst > 0.55) add('drop', (d.thirst - 0.4) * 1.3, 'thirst ' + d.thirst.toFixed(2));
   if (m.day.bed > 0.2 || d.energy < 0.3) add('moon', 0.35 + m.day.bed * 0.3, 'bedtime ' + m.day.bed.toFixed(2));
   if (m.bird.seen && m.bird.d < 260 && m.rel.val < -0.1) add('jay', 0.35, 'wary of the jay ' + m.rel.val.toFixed(2));
+  seasonWish('sq', m, add); /* (15p) */
   return L;
 }
 function thVis(v) {
@@ -224,6 +226,17 @@ function thIcon(g, icon, treat, sk) {
     case 'seeds':
       F('#f4c944', P => { for (let i = 0; i < 11; i++) { const a = i * TAU / 11; E(P, Math.cos(a) * 7.2, Math.sin(a) * 7.2, 3.6, 2, a); } });
       F('#9a6a50', P => thCirc(P, 0, 0, 5)); F('#7a4e3e', P => { thCirc(P, -1.8, -1.2, 0.9); thCirc(P, 1.4, -1.8, 0.9); thCirc(P, 0.2, 1.4, 0.9); thCirc(P, 2.2, 1.2, 0.8); thCirc(P, -2, 1.8, 0.8); }, false); break;
+    case 'snow': // a chunky six-armed paper snowflake
+      F('#a9cdee', P => { for (let i = 0; i < 6; i++) { const a = i * TAU / 6 - PI / 2, c = Math.cos(a), s = Math.sin(a); E(P, c * 5.6, s * 5.6, 5.6, 1.9, a); thCirc(P, c * 10.2, s * 10.2, 1.9); E(P, c * 7.4 - s * 2.4, s * 7.4 + c * 2.4, 2.2, 1.2, a + 1); E(P, c * 7.4 + s * 2.4, s * 7.4 - c * 2.4, 2.2, 1.2, a - 1); } });
+      F('#e8f3fc', P => thCirc(P, 0, 0, 3.4), false); break;
+    case 'blossom': // five pink petals round a gold eye
+      F('#ea8aa3', P => { for (let i = 0; i < 5; i++) { const a = i * TAU / 5 - PI / 2; thCirc(P, Math.cos(a) * 5.8, Math.sin(a) * 5.8, 4.9); } });
+      F('#f6bccb', P => { for (let i = 0; i < 5; i++) { const a = i * TAU / 5 - PI / 2; thCirc(P, Math.cos(a) * 5.4 - 0.8, Math.sin(a) * 5.4 - 0.8, 2.2); } }, false);
+      F('#f2c26a', P => thCirc(P, 0, 0, 3), false); break;
+    case 'leaf': // a turned leaf: a pointed oval with a paler half and a stalk
+      F('#9a5a3a', P => { P.moveTo(5.6, 6); P.quadraticCurveTo(8.6, 8.2, 10.6, 11.2); P.lineTo(9.4, 11.8); P.quadraticCurveTo(7.6, 9, 5, 7); P.closePath(); }, false);
+      F('#e3884a', P => { P.moveTo(-9.6, -9.4); P.quadraticCurveTo(-11, 3.6, 5.6, 6.6); P.quadraticCurveTo(7.4, -8.6, -9.6, -9.4); P.closePath(); });
+      F('#f0aa62', P => { P.moveTo(-9.6, -9.4); P.quadraticCurveTo(-1.4, -6.6, 5.6, 6.6); P.quadraticCurveTo(-9.6, 1.8, -9.6, -9.4); P.closePath(); }, false); break;
     case 'note':
       F('#8a78d0', P => { E(P, -5.4, 6.4, 3.6, 2.7, -0.4); E(P, 5.2, 4.4, 3.6, 2.7, -0.4); P.moveTo(-3, 6.2); P.lineTo(-3, -7); P.lineTo(8.6, -9.4); P.lineTo(8.6, 4.2); P.lineTo(6.8, 4.2); P.lineTo(6.8, -5.6); P.lineTo(-1.2, -4); P.lineTo(-1.2, 6.2); P.closePath(); }); break;
   }

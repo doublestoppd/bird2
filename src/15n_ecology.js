@@ -19,12 +19,15 @@
 // ECO.mast(kind), ECO.fare(visitorKind, x); and report: ECO.take(kind, x, amt, by). Notable plenty is put into the world as
 // SIG 'food' signals (a walnut drops, a fresh berry crop, the feeder filled, a swarm at dusk, worms after rain). With
 // ?chronicle the notable changes are told as one-line stories; ?noeco turns it all off (the old fixed supplies).
+// Through the year (seasonK, 15p): the warmth caps the insects (none in winter), the bush flowers only in spring and early
+// summer and ripens from late summer, seed heads and sunflower seed fill from July, walnuts and acorns fall only in autumn.
 
 OBJDEF.worm = { r: 3.4, food: 0.18, edible: true, bounce: 0.05, fric: 0.95, mat: 'soft', taste: 'bug', name: 'worm' };
 TH_FOOD.worm = 'bug'; TH_JAY.hawk = 'bug'; TH_VIS.swarm = 'bug'; FEED_TASKS.add('hawk'); /* (thought bubbles: 15k) */
 const ECO_BIN = 400, ECO_NB = Math.ceil(W.w / ECO_BIN);
 const ecoBin = x => clamp(Math.floor(x / ECO_BIN), 0, ECO_NB - 1);
 const ecoHab = x => x < 250 || x > 5950 ? 0.6 : (x > W.wx0 - 60 && x < W.wx1 + 60) ? 1.25 : 1; // what a stretch can carry (the pond: midges)
+const ecoHabS = x => ecoHab(x) * (0.04 + 0.96 * seasonK('insects')); // (and what it carries in this season)
 const ecoHHMM = () => { const m = Math.round(W.dayT * 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 const ecoWho = by => !by ? '?' : typeof by === 'string' ? by : by instanceof Visitor ? by.kind : by === sqMind || by.q ? 'squirrel' : by.b && by.role ? 'jay:' + by.role : relKey(by);
 const ECO = {
@@ -41,18 +44,18 @@ const ECO = {
   // how fast things come, relative to the old fixed rates (divides the spawn intervals) and how many may lie about at once
   rate(kind) {
     if (!this.on) return 1;
-    if (kind === 'walnut' || kind === 'acorn') { const m = this.mast(kind); return (0.25 + 1.5 * m * m) * (1 + W.gust * 0.8); }
-    if (kind === 'beetle') return 0.3 + 1.6 * this.act.ground * this.insMean();
-    if (kind === 'moth') return 0.2 + 2 * this.act.moth * this.insMean();
-    if (kind === 'sunseed') return W.night > 0.5 ? 0.12 : (0.3 + 1.1 * this.heat) * (1 - 0.6 * W.rain);
+    if (kind === 'walnut' || kind === 'acorn') { const m = this.mast(kind); return Math.max(0.05, (0.25 + 1.5 * m * m) * (1 + W.gust * 0.8) * 2.2 * seasonK(kind)); } // (they fall in autumn; out of season the cap holds them at none)
+    if (kind === 'beetle') return (0.3 + 1.6 * this.act.ground * this.insMean()) * (0.1 + 0.9 * seasonK('insects'));
+    if (kind === 'moth') return (0.2 + 2 * this.act.moth * this.insMean()) * (0.1 + 0.9 * seasonK('insects'));
+    if (kind === 'sunseed') return Math.max(0.03, (W.night > 0.5 ? 0.12 : (0.3 + 1.1 * this.heat) * (1 - 0.6 * W.rain)) * seasonK('sunseed'));
     return 1;
   },
   cap(kind) {
     if (!this.on) return kind === 'walnut' ? 4 : kind === 'acorn' ? 5 : kind === 'beetle' ? (W.night < 0.5 ? 2 : 0) : 1;
-    if (kind === 'walnut') return Math.round(2 + 4 * this.mast('walnut'));
-    if (kind === 'acorn') return Math.round(2 + 5 * this.mast('acorn'));
-    if (kind === 'beetle') { const k = this.act.ground * this.insMean(); return W.night < 0.5 ? Math.round(0.6 + 3.2 * k) : Math.round(1.6 * k * this.wet); } // (by night, only out on the warm wet ground)
-    if (kind === 'moth') return Math.min(3, Math.round(0.4 + 2.8 * this.act.moth * this.insMean()));
+    if (kind === 'walnut') { const f = seasonK('walnut'); return f < 0.1 ? 0 : Math.round((2 + 4 * this.mast('walnut')) * (0.5 + f)); } // (an autumn under the walnut is littered with them)
+    if (kind === 'acorn') { const f = seasonK('acorn'); return f < 0.1 ? 0 : Math.round((2 + 5 * this.mast('acorn')) * (0.5 + f)); }
+    if (kind === 'beetle') { const k = this.act.ground * this.insMean(), s = seasonK('insects'); return W.night < 0.5 ? Math.round((0.6 + 3.2 * k) * s) : Math.round(1.6 * k * this.wet * s); } // (by night, only out on the warm wet ground; none in winter)
+    if (kind === 'moth') return Math.min(3, Math.round((0.4 + 2.8 * this.act.moth * this.insMean()) * seasonK('insects')));
     return 1;
   },
   insMean() { let s = 0; for (let i = 0; i < ECO_NB; i++) s += this.ins[i]; return s / ECO_NB; },
@@ -85,7 +88,7 @@ const ECO = {
       case 'sunseed': for (const s of EAST.sun) if (near(s.x)) n += s.seeds; return n;
       case 'seed': for (const f of FLOWERS) if (f.seed && near(f.x)) n += f.seed; return n;
       case 'water': return near(SCN.bath.x) ? EAST.bath.level : 0;
-      case 'mast': return this.mast(x > 2400 ? 'acorn' : 'walnut');
+      case 'mast': { const k = x > 2400 ? 'acorn' : 'walnut'; return this.mast(k) * seasonK(k); }
       case 'insects': case 'bug': return x === undefined ? this.insMean() * this.act.ground : this.ins[ecoBin(x)] * Math.max(this.act.ground, this.act.fly);
       case 'gnat': case 'swarm': { let k = 0; for (const s of this.swarms) if (near(s.x)) k = Math.max(k, s.k); return k; }
       case 'vole': return x === undefined ? this.vole.reduce((a, b) => a + b, 0) / ECO_NB : this.vole[ecoBin(x)];
@@ -114,7 +117,7 @@ const ECO = {
     if (kind === 'sootwing') { const s = this.swarmNear(x, 800); return clamp(this.ins[ecoBin(x)] * this.act.fly * 0.7 + (s ? s.k * 0.5 : 0)); }
     return 0.5;
   },
-  snapshot() { const r = v => +v.toFixed(2); return { heat: r(this.heat), wet: r(this.wet), mastW: r(this.mast('walnut')), mastA: r(this.mast('acorn')), ins: r(this.insMean()), act: [r(this.act.fly), r(this.act.ground), r(this.act.moth)],
+  snapshot() { const r = v => +v.toFixed(2); return { season: SEASON.name, heat: r(this.heat), wet: r(this.wet), mastW: r(this.mast('walnut')), mastA: r(this.mast('acorn')), ins: r(this.insMean()), act: [r(this.act.fly), r(this.act.ground), r(this.act.moth)],
     swarms: this.swarms.map(s => r(s.k)), flowers: this.stock('flowers'), waiting: Bush.anchors.filter(a => !a.berry && a.grow >= 0.55 && !(a.pol >= 1)).length, beeVisits: this.bee.visits,
     seed: r(FLOWERS.reduce((s, f) => s + (f.seed || 0), 0) / Math.max(1, FLOWERS.length)), vole: r(this.stock('vole')), rich: Array.from(this.rich, r) }; },
   emit(about, x, y, s, life, data, story) { SIG.emit('food', x, y, 'eco', { about, s, life, data }); this.ev('sig:' + about); if (story) chronicle('eco: ' + story); },
@@ -124,14 +127,15 @@ const ECO = {
 function ecoFruitSet(an, dt) {
   if (an.pol === undefined) an.pol = chance(0.6) ? 1 : 0; // (the first crop was set before the page opened)
   if (!ECO.on || ECO.force.pollen === 1) an.pol = 1;
-  if (an.grow < 0.55) return !ECO.on ? 1 : W.night > 0.5 ? 0.2 : 0.5; // a bud takes a few minutes to open
-  if (an.pol >= 1) return 1.15;
+  const bl = ECO.on ? seasonK('bloom') : 1; // (buds only open, and fruit only sets, in the flowering months)
+  if (an.grow < 0.55) return !ECO.on ? 1 : (W.night > 0.5 ? 0.2 : 0.5) * bl; // a bud takes a few minutes to open
+  if (an.pol >= 1) return 1.15 * Math.max(bl, 0.35); // (fruit already set goes on swelling)
   if (ECO.force.pollen !== 0) an.pol += dt / 5000 * (W.night < 0.5 ? 1 : 0.2); // the wind and stray flies set a few on their own, very slowly
   return 0; // (open, waiting)
 }
 // a ripe berry left on the bush long enough drops into the grass
 function ecoRipe(an, dt) {
-  an.ripeT = (an.ripeT || 0) + dt; if (!ECO.on || an.ripeT < 360 || !chance(dt / 240)) return;
+  an.ripeT = (an.ripeT || 0) + dt; if (!ECO.on || an.ripeT < 360 || !chance(dt / 240 * (1 - 0.85 * Math.max(SEASON.at('autumn'), SEASON.at('winter'))))) return; // (in autumn and winter ripe berries hang on, for whoever comes)
   const o = an.berry; if (!o || o.held) return; o.bush = null; an.berry = null; an.ripeT = 0; o.vx = rnd(-30, 30); o.vy = rnd(-40, -10); o.age = 0; o.rest = false; ECO.ev('berryfall'); const D = ECO.digest.fallen || (ECO.digest.fallen = {}); D['overripe berry'] = (D['overripe berry'] || 0) + 1;
 }
 // ---- the jays: hawking gnats from a swarm, on a warm still evening (or after rain) ----
@@ -154,7 +158,7 @@ BEH({ name: 'hawk', lock: 5, score: m => {
 } });
 // what the jays already do is weighed against what there is: forage where the bugs are up, and a laden bush draws more
 { const F = BEHAVIORS.find(B => B.name === 'forage'); if (F) { const S0 = F.score; F.score = m => { const r = S0(m); if (r && ECO.on) r.s *= 0.55 + 0.7 * clamp(ECO.stock('bug', m.b.x)); return r; }; } }
-{ const B = BEHAVIORS.find(B => B.name === 'acorns'); if (B) { const S0 = B.score; B.score = m => { const r = S0(m); if (r && ECO.on) r.s *= 0.5 + ECO.mast('acorn'); return r; }; } } // (a good acorn spell draws them to the oak)
+{ const B = BEHAVIORS.find(B => B.name === 'acorns'); if (B) { const S0 = B.score; B.score = m => { const r = S0(m); if (r && ECO.on) r.s *= 0.5 + ECO.mast('acorn') * Math.max(seasonK('acorn'), 0.3); return r; }; } } // (a good acorn spell draws them to the oak, in the acorn months)
 { const B = BEHAVIORS.find(B => B.name === 'berries'); if (B) { const S0 = B.score; B.score = m => { const r = S0(m); if (r && ECO.on) r.s *= 0.7 + 0.06 * Math.min(10, ECO.stock('berry')); return r; }; } }
 // what they eat is recorded (wrapping the eating itself, so every task that ends in a meal counts)
 { const E0 = Mind.prototype.eatHeld; Mind.prototype.eatHeld = function* () { const o = this.b.held, x = this.b.x; const r = yield* E0.call(this); if (r && o) ECO.take(o.type, x, 1, this); return r; }; }
@@ -223,7 +227,7 @@ function drawBushFlowers(ctx) {
 { const D0 = drawEast; drawEast = function (ctx) { D0(ctx); if (ECO.on) drawBushFlowers(ctx); }; }
 // ---- the living stocks ----
 ECO.init = function () {
-  this.inited = true; for (let i = 0; i < ECO_NB; i++) { const x = (i + 0.5) * ECO_BIN; this.ins[i] = ecoHab(x) * rnd(0.75, 0.95); this.soil[i] = rnd(0.7, 1); this.vole[i] = x > W.wx0 - 100 && x < W.wx1 + 100 ? 0.2 : rnd(0.6, 0.9); }
+  this.inited = true; for (let i = 0; i < ECO_NB; i++) { const x = (i + 0.5) * ECO_BIN; this.ins[i] = ecoHabS(x) * rnd(0.75, 0.95); this.soil[i] = rnd(0.7, 1); this.vole[i] = x > W.wx0 - 100 && x < W.wx1 + 100 ? 0.2 : rnd(0.6, 0.9); }
   for (const f of FLOWERS) { f.seed = rnd(0.3, 0.9); f.pol = 0.5; }
   // the gnat swarms: the old four, two more out east, and the midges over the pond; each may grow to 26 specks
   const G = Ambient.gnats, mk = (x, y, pond) => { const g = { x, y, ph: rnd(TAU), pts: [] }; G.push(g); return [g, pond]; };
@@ -242,7 +246,7 @@ ECO.update = function (dt) {
 ECO.slow = function (dt) {
   const d = W.dayT, on = this.on;
   // warmth lags the sun (cold at dawn, still warm in the evening); rain cools; the ground stays wet a while after it
-  this.heat = clamp(Math.sin(PI * clamp((d - 0.26) / 0.6))) * (1 - 0.4 * W.rain);
+  this.heat = clamp(Math.sin(PI * clamp((d - 0.26) / 0.6))) * (1 - 0.4 * W.rain) * (0.3 + 0.7 * seasonK('warm')); // (a winter noon is barely warm)
   this.wet = W.rain > 0.15 ? damp(this.wet, 1, 1 / 60, dt) : damp(this.wet, 0, 1 / 500, dt);
   const calm = 1 - smoothstep(0.35, 0.8, W.wind);
   this.act.fly = smoothstep(0.12, 0.6, this.heat) * (1 - 0.9 * W.rain) * calm;
@@ -250,11 +254,12 @@ ECO.slow = function (dt) {
   this.act.moth = (smoothstep(0.62, 0.76, d) * smoothstep(0.97, 0.9, d) + 0.9 * W.night) * (0.45 + 0.8 * this.heat) * (1 - W.rain) * (0.5 + 0.5 * calm);
   if (this.force.insects != null) { this.act.fly *= this.force.insects; this.act.ground *= this.force.insects; this.act.moth *= this.force.insects; }
   // populations grow back slowly toward what each stretch can carry (more after rain), the voles and worms slower still
-  for (let i = 0; i < ECO_NB; i++) { const x = (i + 0.5) * ECO_BIN, cap = ecoHab(x) * (0.85 + 0.3 * this.wet);
+  for (let i = 0; i < ECO_NB; i++) { const x = (i + 0.5) * ECO_BIN, hab = ecoHabS(x), cap = hab * (0.85 + 0.3 * this.wet);
     this.ins[i] += (cap - this.ins[i]) * dt / 900; this.soil[i] += (1 - this.soil[i]) * dt / 1800; this.vole[i] += ((x > W.wx0 - 100 && x < W.wx1 + 100 ? 0.2 : 0.9) - this.vole[i]) * dt / 1500;
-    if (!this.thin[i] && this.ins[i] < 0.45 * ecoHab(x)) { this.thin[i] = 1; this.ev('thinned'); const L = Object.entries(this.binBy[i] || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w, n]) => w + ' ' + Math.round(n * 10) / 10).join(', '); chronicle('eco: insects thinned near x=' + Math.round(x) + ' (' + this.ins[i].toFixed(2) + ')' + (L ? ' by ' + L : '') + '; they will come back slowly'); }
-    else if (this.thin[i] && this.ins[i] > 0.75 * ecoHab(x)) { this.thin[i] = 0; this.binBy[i] = {}; this.ev('recovered'); chronicle('eco: insects back near x=' + Math.round(x)); } }
+    if (!this.thin[i] && this.ins[i] < 0.45 * hab && hab > 0.3) { this.thin[i] = 1; this.ev('thinned'); const L = Object.entries(this.binBy[i] || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w, n]) => w + ' ' + Math.round(n * 10) / 10).join(', '); chronicle('eco: insects thinned near x=' + Math.round(x) + ' (' + this.ins[i].toFixed(2) + ')' + (L ? ' by ' + L : '') + '; they will come back slowly'); }
+    else if (this.thin[i] && this.ins[i] > 0.75 * hab) { this.thin[i] = 0; this.binBy[i] = {}; this.ev('recovered'); chronicle('eco: insects back near x=' + Math.round(x)); } }
   if (on) { this.swarmUpdate(dt, calm); this.wormsUp(dt); this.beetlesSlow(); }
+  for (const o of OBJS) if (o.type === 'worm' && !o.held && !o.cached && !o.removed && !this.worms.includes(o)) { if (!(o.life > 0)) o.life = rnd(90, 260); o.sink = o.sink || 0; o.dir = o.dir || 1; this.worms.push(o); } /* (a worm back from a save, or dug up from a cache, crawls and sinks like the rest) */
   this.watchBees(); this.watchBush(); this.watchSeeds(dt); this.watchEast(); this.watchObjs(); this.watchOwl(); this.watchMast();
   if (on) { const ps = this.swarms.find(s => s.pond); if (ps && ps.k > 0.2 && W.rain < 0.7) FISH.next -= dt * 0.9 * Math.min(1.2, ps.k); } // the fish rise more often under the midges
   this.richAcc += dt; if (this.richAcc >= 1) { this.richAcc = 0; this.richUpdate(); }
@@ -277,7 +282,7 @@ ECO.swarmUpdate = function (dt, calm) {
 { const T0 = ECO.take; ECO.take = function (kind, x, amt = 1, by = null) { if (kind === 'gnat' || kind === 'midge') { const s = this.swarmNear(x, 160); if (s && s.on) { const w = ecoWho(by); s.tally[w] = (s.tally[w] || 0) + amt; } } return T0.call(this, kind, x, amt, by); }; }
 // worms come up in the rain and on the wet grass after it
 ECO.wormsUp = function (dt) {
-  if (this.wet < 0.3 || !chance(dt * 0.12 * this.wet)) return; if (this.worms.length >= Math.round(1 + 5 * this.wet) || OBJS.length > 118) return;
+  if (this.wet < 0.3 || !chance(dt * 0.12 * this.wet * (1 - seasonK('cold')))) return; /* (none from frozen ground) */ if (this.worms.length >= Math.round(1 + 5 * this.wet) || OBJS.length > 118) return;
   for (let k = 0; k < 5; k++) { const x = meadowX(), i = ecoBin(x); if (isWater(x) || !standable(x, GROUND) || !chance(this.soil[i])) continue;
     const o = spawn('worm', x, groundAt(x) - 3); o.dir = chance(0.5) ? 1 : -1; o.life = rnd(90, 260); o.sink = 0; this.worms.push(o); this.ev('worm:up');
     if (!this.flags.worms) { this.flags.worms = true; this.emit('worms', x, groundAt(x), 0.7, 40, o, 'rain on the meadow: worms come up at x=' + Math.round(x) + ' (wet ' + this.wet.toFixed(2) + ')'); }
@@ -306,8 +311,8 @@ ECO.watchBush = function () {
 };
 // meadow seed heads: ripen in warm dry weather (faster where pollinated); stripped by the finches perched on them
 ECO.watchSeeds = function (dt) {
-  const grow = (W.night > 0.5 ? 0.05 : 0.3 + 0.7 * this.heat) * (1 - 0.7 * W.rain) * dt / 500;
-  for (const f of FLOWERS) { if (f.seed === undefined) continue; f.pol = Math.max(0.15, f.pol - dt / 1500); f.seed = Math.min(1, f.seed + grow * (0.3 + 0.7 * Math.min(1, f.pol))); }
+  const grow = (W.night > 0.5 ? 0.05 : 0.3 + 0.7 * this.heat) * (1 - 0.7 * W.rain) * dt / 500 * seasonK('seed'), wane = dt / 6000 * SEASON.at('winter'); // (in winter the last seed is shed and blown away)
+  for (const f of FLOWERS) { if (f.seed === undefined) continue; f.pol = Math.max(0.15, f.pol - dt / 1500); f.seed = clamp(f.seed + grow * (0.3 + 0.7 * Math.min(1, f.pol)) - wane); }
   for (const v of VISITORS) { const f = v.perch && v.perch.flower; if (!f || f.seed === undefined || v.taskName !== 'seeds') continue; const t = Math.min(f.seed, 0.012 * dt / 0.5); if (t > 0) { f.seed -= t; this.take('seed', f.x, t, v); } }
 };
 // the east: feeder and sunflower seed (eaten in the tasks of 15h; here it is only seen going, and credited to who is there)
@@ -343,7 +348,7 @@ ECO.watchOwl = function () {
 };
 ECO.watchMast = function () {
   for (const k of ['walnut', 'acorn']) { const m = this.mast(k), p = this.mastState[k], st = m > 0.7 ? 'good' : m < 0.3 ? 'poor' : (p === 'good' && m > 0.56) || (p === 'poor' && m < 0.44) ? p : 'fair'; /* (with a margin, so a spell does not flicker at its edge) */
-    if (p && p !== st) { this.ev('mast:' + k + ':' + st); chronicle('eco: the ' + (k === 'walnut' ? 'walnut' : 'oak') + "'s crop turns " + st + ' (mast ' + m.toFixed(2) + '; the ' + (k === 'walnut' ? 'oak' : 'walnut') + ' is ' + this.mastState[k === 'walnut' ? 'acorn' : 'walnut'] + ')'); }
+    if (p && p !== st && seasonK(k) > 0.3) { this.ev('mast:' + k + ':' + st); chronicle('eco: the ' + (k === 'walnut' ? 'walnut' : 'oak') + "'s crop turns " + st + ' (mast ' + m.toFixed(2) + '; the ' + (k === 'walnut' ? 'oak' : 'walnut') + ' is ' + this.mastState[k === 'walnut' ? 'acorn' : 'walnut'] + ')'); }
     this.mastState[k] = st; }
 };
 // how rich each stretch is, for minds that ask

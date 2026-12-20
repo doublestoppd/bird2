@@ -5,6 +5,7 @@
 const FISH = { list: [], next: 12 };
 const FISH_C = [['#f2a679', '#fbd2b0', '#e48b62'], ['#9fcfd0', '#dff1ee', '#7fb7bb'], ['#f4c27a', '#fde5bd', '#e2a557']]; // body, belly, fins: peach, silver-teal, gold
 function fishLeap(x, s) {
+  if (pondIce() > 0.5) return; /* (not through ice: 15p) */ seasonTally('fish.leap'); if (W.dayT > 0.66 && W.dayT < 0.86) seasonTally('fish.leapEve');
   const span = rnd(26, 48) * s, h = rnd(22, 42) * s, dir = chance(0.5) ? 1 : -1, x0 = clamp(x, W.wx0 + 30, W.wx1 - 30 - span), c = pick(FISH_C);
   FISH.list.push({ x0, x1: x0 + span * dir, h, t: 0, dur: 0.55 + h / 90, s: rnd(0.8, 1.15) * s, c, in: false });
   Water.disturb(x0, -26 * s); Water.ripple(x0, 0.7 * s); Snd.splash(x0, W.waterY, 0.22 * s);
@@ -14,7 +15,7 @@ function fishLeap(x, s) {
 function fishUpdate(dt) {
   FISH.next -= dt;
   if (FISH.next < 0) { const dusk = smoothstep(0.66, 0.76, W.dayT) * smoothstep(0.86, 0.8, W.dayT), k = (1 - W.night) * 0.7 + dusk * 1.2 + W.night * 0.12;
-    FISH.next = rnd(14, 40) / Math.max(0.15, k); if (W.rain < 0.7 && W.wx1 - W.wx0 > 120) { const x = rnd(W.wx0 + 40, W.wx1 - 90); fishLeap(x, 1); if (chance(0.25)) setTimeout(() => fishLeap(x + rnd(-30, 30), 0.8), rnd(250, 600)); } }
+    FISH.next = rnd(14, 40) / Math.max(0.15, k * seasonK('fish')); /* (cold fish lie low; summer evenings are the best: 15p) */ if (W.rain < 0.7 && W.wx1 - W.wx0 > 120) { const x = rnd(W.wx0 + 40, W.wx1 - 90); fishLeap(x, 1); if (chance(0.25)) setTimeout(() => fishLeap(x + rnd(-30, 30), 0.8), rnd(250, 600)); } }
   for (let i = FISH.list.length - 1; i >= 0; i--) { const f = FISH.list[i]; f.t += dt / f.dur;
     if (f.t >= 1) { Water.disturb(f.x1, 22 * f.s); Water.ripple(f.x1, 0.8 * f.s); Snd.splash(f.x1, W.waterY, 0.18 * f.s);
       for (let k = 0; k < 4; k++) Parts.add({ kind: 'drop', x: f.x1 + rnd(-3, 3), y: W.waterY - 1, vx: rnd(-40, 40), vy: rnd(-110, -50), life: 0.7, r: rnd(0.8, 1.2) });
