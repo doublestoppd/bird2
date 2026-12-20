@@ -9910,7 +9910,7 @@ const ECO = {
   ins: new Float32Array(ECO_NB), soil: new Float32Array(ECO_NB), vole: new Float32Array(ECO_NB), rich: new Float32Array(ECO_NB), thin: new Uint8Array(ECO_NB),
   swarms: [], worms: [], seenObj: new Set(), force: {}, flags: {},
   bee: { visits: 0, bush: 0, set: 0, since: 0 }, feeder: { prev: null, by: {} }, sunPrev: null, ripeMin: null, cropT: -999, mastState: {},
-  log: { take: {}, ev: {} }, digest: {}, fareBest: {}, lastKnow: new Map(), owlSeen: null,
+  log: { take: {}, ev: {} }, digest: {}, binBy: {}, fareBest: {}, lastKnow: new Map(), owlSeen: null,
   // ---- the clock of the trees: a slow mast rhythm (days) with a shorter swell (hours), the oak out of step with the walnut ----
   day() { return W.realTime ? Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440 : W.day + W.dayT + this.d0; },
   mast(kind) { if (this.force[kind] != null) return this.force[kind]; const d = this.day(), ph = kind === 'acorn' ? 2.3 : 0;
@@ -9945,6 +9945,7 @@ const ECO = {
     if (!(isFinite(x) && amt > 0)) return; const who = ecoWho(by), L = this.log.take[kind] || (this.log.take[kind] = {}); L[who] = (L[who] || 0) + amt;
     const D = this.digest[kind] || (this.digest[kind] = {}); D[who] = (D[who] || 0) + amt;
     const i = ecoBin(x);
+    if (/^(beetle|moth|grub|gnat|midge)$/.test(kind)) { const B = this.binBy[i] || (this.binBy[i] = {}); B[who] = (B[who] || 0) + amt; } /* (who has been taking the insects of this stretch) */
     if (kind === 'beetle' || kind === 'moth' || kind === 'grub') this.ins[i] = Math.max(0, this.ins[i] - 0.07 * amt);
     else if (kind === 'gnat' || kind === 'midge') this.ins[i] = Math.max(0, this.ins[i] - 0.025 * amt);
     else if (kind === 'worm') this.soil[i] = Math.max(0, this.soil[i] - 0.08 * amt);
@@ -10128,15 +10129,14 @@ ECO.slow = function (dt) {
   // populations grow back slowly toward what each stretch can carry (more after rain), the voles and worms slower still
   for (let i = 0; i < ECO_NB; i++) { const x = (i + 0.5) * ECO_BIN, cap = ecoHab(x) * (0.85 + 0.3 * this.wet);
     this.ins[i] += (cap - this.ins[i]) * dt / 900; this.soil[i] += (1 - this.soil[i]) * dt / 1800; this.vole[i] += ((x > W.wx0 - 100 && x < W.wx1 + 100 ? 0.2 : 0.9) - this.vole[i]) * dt / 1500;
-    if (!this.thin[i] && this.ins[i] < 0.45 * ecoHab(x)) { this.thin[i] = 1; this.ev('thinned'); chronicle('eco: insects thinned near x=' + Math.round(x) + ' (' + this.ins[i].toFixed(2) + ') by ' + this.topEaters(['beetle', 'moth', 'gnat', 'midge', 'grub']) + '; they will come back slowly'); }
-    else if (this.thin[i] && this.ins[i] > 0.75 * ecoHab(x)) { this.thin[i] = 0; this.ev('recovered'); chronicle('eco: insects back near x=' + Math.round(x)); } }
+    if (!this.thin[i] && this.ins[i] < 0.45 * ecoHab(x)) { this.thin[i] = 1; this.ev('thinned'); const L = Object.entries(this.binBy[i] || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w, n]) => w + ' ' + Math.round(n * 10) / 10).join(', '); chronicle('eco: insects thinned near x=' + Math.round(x) + ' (' + this.ins[i].toFixed(2) + ')' + (L ? ' by ' + L : '') + '; they will come back slowly'); }
+    else if (this.thin[i] && this.ins[i] > 0.75 * ecoHab(x)) { this.thin[i] = 0; this.binBy[i] = {}; this.ev('recovered'); chronicle('eco: insects back near x=' + Math.round(x)); } }
   if (on) { this.swarmUpdate(dt, calm); this.wormsUp(dt); this.beetlesSlow(); }
   this.watchBees(); this.watchBush(); this.watchSeeds(dt); this.watchEast(); this.watchObjs(); this.watchOwl(); this.watchMast();
   if (on) { const ps = this.swarms.find(s => s.pond); if (ps && ps.k > 0.2 && W.rain < 0.7) FISH.next -= dt * 0.9 * Math.min(1.2, ps.k); } // the fish rise more often under the midges
   this.richAcc += dt; if (this.richAcc >= 1) { this.richAcc = 0; this.richUpdate(); }
   this.digestT -= dt; if (this.digestT < 0) { this.digestT = 180; this.tellDigest(); }
 };
-ECO.topEaters = function (kinds) { const T = {}; for (const k of kinds) for (const [w, n] of Object.entries(this.digest[k] || {})) T[w] = (T[w] || 0) + n; const L = Object.entries(T).sort((a, b) => b[1] - a[1]).slice(0, 3); return L.length ? L.map(([w, n]) => w + ' ' + Math.round(n)).join(', ') : 'nothing in particular'; };
 ECO.tellDigest = function () { const parts = []; for (const [k, D] of Object.entries(this.digest)) { const L = Object.entries(D).sort((a, b) => b[1] - a[1]); const tot = L.reduce((s, [, n]) => s + n, 0); if (tot >= 1) parts.push(k + ' ' + Math.round(tot) + ' (' + L.slice(0, 3).map(([w, n]) => w + ' ' + Math.round(n * 10) / 10).join(', ') + ')'); }
   if (parts.length) chronicle('eco: eaten ' + ecoHHMM() + ' last 3 min: ' + parts.join('; ')); this.digest = {}; };
 // swarms: their strength from the insects there, the warmth, the stillness, the hour (thickest on a warm still evening) and the wet
@@ -10179,7 +10179,7 @@ ECO.watchBush = function () {
     a.ecoB = o && o.ripe >= 1 ? o : null; }
   this.ripeMin = Math.min(this.ripeMin ?? ripe, ripe); /* (a fresh crop: eight or more newly ripe since the bush was last at its barest) */
   if (ripe - this.ripeMin >= 8 && W.t > 20 && W.t - this.cropT > 240) { this.cropT = W.t; this.ripeMin = ripe; this.ev('crop'); this.emit('berries', SCN.bush.x, SCN.bush.y - 80, Math.min(1, ripe / 10), 60, null,
-    'a fresh berry crop: ' + ripe + ' ripe on the bush (' + this.bee.bush + ' bee visits round it set ' + this.bee.set + ' flowers since ' + (this.bee.since ? 't=' + Math.round(this.bee.since) + 's' : 'the start') + ')'); this.bee.bush = 0; this.bee.set = 0; this.bee.since = W.t; }
+    'a fresh berry crop: ' + ripe + ' ripe on the bush (since ' + (this.bee.since ? 't=' + Math.round(this.bee.since) + 's' : 'the start') + ': ' + this.bee.bush + ' bee visits round it, ' + this.bee.set + ' flowers set)'); this.bee.bush = 0; this.bee.set = 0; this.bee.since = W.t; }
 };
 // meadow seed heads: ripen in warm dry weather (faster where pollinated); stripped by the finches perched on them
 ECO.watchSeeds = function (dt) {
