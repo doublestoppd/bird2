@@ -195,7 +195,7 @@ const Snd = {
     this.verbIn.connect(vlp); vlp.connect(this.verb); const vg = ctx.createGain(); vg.gain.value = 0.55; this.verb.connect(vg); vg.connect(this.master);
     // buses
     this.sfx = ctx.createGain(); this.sfx.gain.value = 1; this.sfx.connect(this.master);
-    this.amb = ctx.createGain(); this.amb.gain.value = 0.0; this.amb.connect(this.master); this.amb.gain.setTargetAtTime(1.8, ctx.currentTime + 0.5, 2.5);
+    this.amb = ctx.createGain(); this.amb.gain.value = 0.0; this.amb.connect(this.master); this.amb.gain.setTargetAtTime(1.35, ctx.currentTime + 0.5, 2.5);
     // buffers
     // noise beds: a few seconds each, of different lengths so their repeats never line up, crossfaded so the loop point is seamless
     const sr = ctx.sampleRate;
@@ -221,7 +221,7 @@ const Snd = {
     setTimeout(() => this.startMusic(), 1200); // after the first frames, so decoding never stalls the start
   },
   // the music: a quiet loop under everything, low enough that the birds and the ambience carry over it
-  MUSIC_VOL: 0.06,
+  MUSIC_VOL: 0.085,
   startMusic() {
     if (this.musicSrc || typeof MUSIC_B64 === 'undefined' || /[?&]nomusic\b/.test(location.search)) return;
     const ctx = this.ctx; this.musicSrc = 'loading';
