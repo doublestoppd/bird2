@@ -172,10 +172,16 @@ function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
   // the cut edge: an even ring of the silhouette all round it (four diagonal copies while it is thin, eight once it is
   // thick enough for the gaps between four to show, past 4 px); it grows with the zoom up to 2.5, like the scenery's cut edges
-  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk)), n = 4; /* (four copies, the edge capped at a few pixels: eight full-size copies of every animal each frame cost too much on a phone) */
+  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk));
+  // the cut edge (four diagonal copies of the silhouette) and the piece itself are put together off the page, so the
+  // page takes one draw per animal (with its shadow), not six
+  const R = Math.ceil(r) + 1, TW = W + 2 * R, TH = H + 2 * R;
+  if (!PUP.t || PUP.t.width < TW || PUP.t.height < TH) { if (PUP.t) PUP.t.width = PUP.t.height = 0; PUP.t = makeCanvas(Math.max(TW, PUP.c.width + 2 * R + 8), Math.max(TH, PUP.c.height + 2 * R + 8)); }
+  const t = PUP.t, tg = t.getContext('2d'); tg.setTransform(1, 0, 0, 1, 0, 0); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, TW + 2, TH + 2);
+  for (let i = 0; i < 4; i++) { const a = (i + 0.5) * TAU / 4; tg.drawImage(s, 0, 0, W, H, R + Math.cos(a) * r, R + Math.sin(a) * r, W, H); }
+  tg.drawImage(c, 0, 0, W, H, R, R, W, H);
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  for (let i = 0; i < n; i++) { const a = (i + 0.5) * TAU / n; ctx.drawImage(s, 0, 0, W, H, X + Math.cos(a) * r, Y + Math.sin(a) * r, W, H); }
   ctx.shadowColor = 'rgba(84,52,76,0.26)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 2 * zk; ctx.shadowOffsetY = 4 * zk; // the shadow
-  ctx.drawImage(c, 0, 0, W, H, X, Y, W, H);
+  ctx.drawImage(t, 0, 0, TW, TH, X - R, Y - R, TW, TH);
   ctx.restore();
 }
