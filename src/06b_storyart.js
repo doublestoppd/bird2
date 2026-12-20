@@ -56,6 +56,9 @@ function sbStone(g, pts, o = {}) {
   if (o.moss) { const m = new Path2D(); o.moss.forEach(([x, y, rx, ry]) => { m.moveTo(x + rx, y); m.ellipse(x, y, rx, ry, 0, 0, TAU); }); pfill(g, m, PAL.moss, 0.25); }
   g.restore();
 }
+// ---- pebbles: a flat oval and a paler cap, two tones and no more ----
+function sbPebble(g, x, rx, ry) { const y = groundAt(x) - ry * 0.45, P = new Path2D(); P.ellipse(x, y, rx * 1.05, ry * 0.8, 0, 0, TAU); pfill(g, P, PAL.stone, 0.35);
+  const C = new Path2D(); C.ellipse(x - rx * 0.22, y - ry * 0.24, rx * 0.6, ry * 0.4, -0.15, 0, TAU); g.fillStyle = PAL.stoneLit; g.fill(C); }
 // ---- turf: a few little paper tufts, three blades each ----
 function sbTurf(g, x0, x1, rows, yAt, skip) {
   const [d, sp, ph, th] = rows[0], S = sp * 6, P = new Path2D();
@@ -83,7 +86,15 @@ function sbFern(g, x, y, len, ang, seed = 0, col = '#4e9a86', col2 = '#86c6a4') 
   turf = (g, a, b, r, y, s) => STORY.on ? sbTurf(g, a, b, r, y, s) : T0(g, a, b, r, y, s);
   fern = (g, x, y, l, a, s, c, c2) => STORY.on ? sbFern(g, x, y, l, a, s) : F0(g, x, y, l, a, s, c, c2);
   crestRim = (...a) => STORY.on ? 0 : C0(...a);
+  const PB0 = pebble; pebble = (g, x, rx, ry) => STORY.on ? sbPebble(g, x, rx, ry) : PB0(g, x, rx, ry);
 }
+
+// ---- the walnut's front clumps ----
+// The swaying sprays drawn in front of the animals (FSPR, 07_dynamic.js) are, in the storybook, just a few clumps that
+// wrap the walnut's two lowest limb tips: [x, y, rx, ry, template]
+const WALNUT_FRONT = [[300, 728, 48, 36, 2], [1078, 736, 50, 36, 0]];
+{ const I0 = initFoliageSprites; initFoliageSprites = function () { if (!STORY.on) return I0();
+  WALNUT_FRONT.forEach(([x, y, rx, ry, t], i) => { rx *= 1.15; ry *= 0.8; const f = { x, y, rx, ry, t, w: rx * 2 + 30, h: ry * 2 + 30, ph: i * 1.9 % TAU, b: 0 }; cutSpray(f, 2); FSPR.push(f); }); }; }
 
 // ---- the ground: turf over soil cut away in strata, each stratum a sheet overlapping the one below ----
 const SB_STRATA = [[150, '#b47f86'], [96, '#cd927f'], [54, '#e0a684'], [22, '#ecbf95']]; // [depth below the turf, colour], deepest first
@@ -108,79 +119,108 @@ function sbGround(g, r) {
 { const D0 = drawGroundTile; drawGroundTile = (g, r) => STORY.on ? sbGround(g, r) : D0(g, r); }
 
 // ---- the props, as paper ----
+const SB_WOOD = { end: '#f4d9b9', ring: '#e4b996', core: '#f8e4c8' }; // cut and broken wood, pale inside the bark
 function sbStump(g) {
   const s = SCN.stump, x = s.x, w = s.w, gy = groundAt(x) + 1.5, top = s.top, P = new Path2D();
   P.moveTo(x - w / 2, top); P.lineTo(x - w / 2 - 6, gy); P.quadraticCurveTo(x, gy + 1.5, x + w / 2 + 7, gy); P.lineTo(x + w / 2, top); P.closePath();
   pfill(g, P, PAL.bark); g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fillRect(x - w / 2 - 8, top, w * 0.22 + 8, gy - top + 4); g.fillStyle = PAL.barkLit; g.fillRect(x + w * 0.18, top, w * 0.5, gy - top + 4); g.restore();
-  const T = new Path2D(); T.ellipse(x, top + 2, w / 2, 6, 0, 0, TAU); pfill(g, T, '#f2d3b2', 0.4);
-  g.strokeStyle = 'rgba(205,150,126,0.7)'; g.lineWidth = 1; for (const k of [0.33, 0.66]) { g.beginPath(); g.ellipse(x + 1, top + 2, w / 2 * k, 6 * k, 0, 0, TAU); g.stroke(); }
+  // the cut top: three flat sheets of pale wood, the rings as a darker sheet with a paler heart set off centre
+  const T = new Path2D(); T.ellipse(x, top + 2, w / 2, 6, 0, 0, TAU); pfill(g, T, SB_WOOD.end, 0.4);
+  const R = new Path2D(); R.ellipse(x + 2, top + 2.2, w * 0.3, 3.7, 0, 0, TAU); g.fillStyle = SB_WOOD.ring; g.fill(R);
+  const C = new Path2D(); C.ellipse(x + 4, top + 2.2, w * 0.13, 1.7, 0, 0, TAU); g.fillStyle = SB_WOOD.core; g.fill(C);
 }
 function sbLog(g) {
-  const l = SCN.log, top = x => logTop(x), bot = x => groundAt(x) + 1.5, P = new Path2D();
-  P.moveTo(l.x0, bot(l.x0)); P.lineTo(l.x0 - 4, top(l.x0 + 14) + 10); P.lineTo(l.x0 + 6, top(l.x0 + 14) - 4); P.lineTo(l.x0 + 14, top(l.x0 + 14));
-  for (let x = l.x0 + 14; x <= l.x1 - 6; x += 10) P.lineTo(x, top(x));
-  P.lineTo(l.x1, top(l.x1 - 6) + 4); P.lineTo(l.x1 + 4, bot(l.x1) - 10); P.lineTo(l.x1, bot(l.x1)); for (let x = l.x1; x >= l.x0; x -= 10) P.lineTo(x, bot(x)); P.closePath();
+  const l = SCN.log, top = x => logTop(x), bot = x => groundAt(x) + 1.5, P = new Path2D(), x0 = l.x0, t0 = top(x0 + 14), h0 = bot(x0) - t0;
+  // the west end is broken off: a few chunky teeth, not a ragged tear
+  P.moveTo(x0 + 3, bot(x0)); P.lineTo(x0 - 3, t0 + h0 * 0.68); P.lineTo(x0 + 4, t0 + h0 * 0.5); P.lineTo(x0 - 2, t0 + h0 * 0.3); P.lineTo(x0 + 6, t0 + 2); P.lineTo(x0 + 14, t0);
+  for (let x = x0 + 14; x <= l.x1 - 6; x += 10) P.lineTo(x, top(x));
+  P.lineTo(l.x1, top(l.x1 - 6) + 4); P.lineTo(l.x1 + 4, bot(l.x1) - 10); P.lineTo(l.x1, bot(l.x1)); for (let x = l.x1; x >= x0; x -= 10) P.lineTo(x, bot(x)); P.closePath();
   pfill(g, P, PAL.bark); g.save(); g.clip(P);
-  const strip = (f0, f1, col) => { const q = new Path2D(); for (let x = l.x0 - 6; x <= l.x1 + 6; x += 8) { const t = top(clamp(x, l.x0 + 14, l.x1 - 6)), y = lerp(t, bot(x), f0); x === l.x0 - 6 ? q.moveTo(x, y) : q.lineTo(x, y); }
-    for (let x = l.x1 + 6; x >= l.x0 - 6; x -= 8) { const t = top(clamp(x, l.x0 + 14, l.x1 - 6)); q.lineTo(x, lerp(t, bot(x), f1)); } q.closePath(); g.fillStyle = col; g.fill(q); };
-  strip(-0.1, 0.24, PAL.barkLit); strip(0.68, 1.1, PAL.barkDk);
+  const strip = (f0, f1, col) => { const q = new Path2D(); for (let x = x0 - 6; x <= l.x1 + 6; x += 8) { const t = top(clamp(x, x0 + 14, l.x1 - 6)), y = lerp(t, bot(x), f0); x === x0 - 6 ? q.moveTo(x, y) : q.lineTo(x, y); }
+    for (let x = l.x1 + 6; x >= x0 - 6; x -= 8) { const t = top(clamp(x, x0 + 14, l.x1 - 6)); q.lineTo(x, lerp(t, bot(x), f1)); } q.closePath(); g.fillStyle = col; g.fill(q); };
+  // a clear sunlit strip along the top and a shaded one beneath, so the log reads as a round thing even from afar
+  strip(-0.1, 0.3, '#e7bb9e'); strip(0.66, 1.1, PAL.barkDk);
   const M = new Path2D(); LOG_MOSS.forEach(([x, w, h]) => { M.moveTo(x + w, top(x) + 3); M.ellipse(x, top(x) + 3, w, h * 0.8, 0, 0, TAU); }); pfill(g, M, PAL.moss, 0.3);
   g.restore();
-  const ex = l.x1 - 2, ey = (top(l.x1 - 6) + bot(l.x1)) / 2, ry = (bot(l.x1) - top(l.x1 - 6)) / 2, E = new Path2D(); E.ellipse(ex, ey, 9, ry, 0, 0, TAU); pfill(g, E, '#f2d3b2', 0.5);
-  g.strokeStyle = 'rgba(205,150,126,0.7)'; g.lineWidth = 1; g.beginPath(); g.ellipse(ex + 1, ey, 4.5, ry * 0.5, 0, 0, TAU); g.stroke();
+  // the broken end: a sliver of pale inner wood with two splinters standing proud
+  const S = new Path2D(); S.moveTo(x0 + 4, bot(x0) - 2); S.lineTo(x0 - 1, t0 + h0 * 0.68); S.lineTo(x0 + 6, t0 + h0 * 0.5); S.lineTo(x0 + 1, t0 + h0 * 0.3); S.lineTo(x0 + 8, t0 + 3);
+  S.lineTo(x0 + 22, t0 + 5); S.lineTo(x0 + 12, t0 + h0 * 0.3); S.lineTo(x0 + 17, t0 + h0 * 0.52); S.lineTo(x0 + 10, t0 + h0 * 0.62); S.lineTo(x0 + 12, bot(x0) - 4); S.closePath(); pfill(g, S, SB_WOOD.end, 0.5);
+  // the sawn east end: end grain as flat sheets
+  const ex = l.x1 - 2, ey = (top(l.x1 - 6) + bot(l.x1)) / 2, ry = (bot(l.x1) - top(l.x1 - 6)) / 2, E = new Path2D(); E.ellipse(ex, ey, 9, ry, 0, 0, TAU); pfill(g, E, SB_WOOD.end, 0.5);
+  const ER = new Path2D(); ER.ellipse(ex + 1, ey + 1, 5.4, ry * 0.58, 0, 0, TAU); g.fillStyle = SB_WOOD.ring; g.fill(ER);
+  const EC = new Path2D(); EC.ellipse(ex + 1.6, ey + 2, 2.2, ry * 0.22, 0, 0, TAU); g.fillStyle = SB_WOOD.core; g.fill(EC);
   const F = new Path2D(); for (const [fx, fo] of [[2830, 30], [2846, 22], [3060, 26]]) { const fy = top(fx) + fo; F.moveTo(fx + 13, fy); F.ellipse(fx, fy, 13, 5, -0.1, 0, PI, true); F.closePath(); } pfill(g, F, '#f7e2c2', 0.5);
-  const S = new Path2D(), C = new Path2D(); for (const mx of [2790, 2803, 3120, 3172]) { const my = groundAt(mx); S.rect(mx - 1.4, my - 10, 2.8, 10); C.moveTo(mx + 7, my - 10); C.ellipse(mx, my - 10, 7, 5.5, 0, 0, PI, true); C.closePath(); }
-  pfill(g, S, '#fbf0e2', 0.3); pfill(g, C, '#ee8f88', 0.5);
+  const St = new Path2D(), C = new Path2D(); for (const mx of [2790, 2803, 3120, 3172]) { const my = groundAt(mx); St.rect(mx - 1.4, my - 10, 2.8, 10); C.moveTo(mx + 7, my - 10); C.ellipse(mx, my - 10, 7, 5.5, 0, 0, PI, true); C.closePath(); }
+  pfill(g, St, '#fbf0e2', 0.3); pfill(g, C, '#ee8f88', 0.5);
   g.fillStyle = '#fff4ea'; for (const mx of [2790, 2803, 3120, 3172]) { const my = groundAt(mx); g.beginPath(); g.arc(mx - 2, my - 12.5, 1.1, 0, TAU); g.arc(mx + 2.5, my - 11.8, 0.9, 0, TAU); g.fill(); }
 }
 function sbPost(g) {
   const x = SCN.post.x, top = SCN.post.top, gy = groundAt(x) + 1.5, P = new Path2D();
-  P.moveTo(x - 12, top + 3); P.lineTo(x - 14, gy); P.lineTo(x + 13, gy); P.lineTo(x + 12, top + 3); P.lineTo(x, top - 1); P.closePath();
-  pfill(g, P, '#c99a84'); g.save(); g.clip(P); g.fillStyle = '#e6b9a0'; g.fillRect(x + 2, top - 4, 14, gy - top + 8); g.fillStyle = '#a97a7c'; g.fillRect(x - 16, top - 4, 6, gy - top + 8); g.restore();
+  P.moveTo(x - 11, top + 6); P.lineTo(x - 13, gy); P.lineTo(x + 12, gy); P.lineTo(x + 11, top + 6); P.closePath();
+  pfill(g, P, '#c99a84'); g.save(); g.clip(P); g.fillStyle = '#e8bea5'; g.fillRect(x + 3, top, 12, gy - top + 4); g.fillStyle = '#a97a7c'; g.fillRect(x - 16, top, 7, gy - top + 4); g.restore();
+  // the cap: a weathered block a little wider than the post, its sunlit top a paler sheet (the perch is its top)
+  const C = new Path2D(); C.moveTo(x - 14, top + 9); C.lineTo(x - 14, top + 1.5); C.quadraticCurveTo(x - 14, top - 1, x - 10, top - 1); C.lineTo(x + 11, top - 1); C.quadraticCurveTo(x + 14, top - 1, x + 14, top + 1.5); C.lineTo(x + 14, top + 9); C.closePath();
+  pfill(g, C, '#b98572', 0.6);
+  const T = new Path2D(); T.moveTo(x - 13, top + 2.5); T.lineTo(x - 13, top + 1.2); T.quadraticCurveTo(x - 13, top - 0.2, x - 10, top - 0.2); T.lineTo(x + 11, top - 0.2); T.quadraticCurveTo(x + 13, top - 0.2, x + 13, top + 1.2); T.lineTo(x + 13, top + 3.5); T.closePath(); g.fillStyle = '#edc9b0'; g.fill(T);
 }
 { const S0 = drawStump, L0 = drawLog, P0 = drawPost; drawStump = g => STORY.on ? sbStump(g) : S0(g); drawLog = g => STORY.on ? sbLog(g) : L0(g); drawPost = g => STORY.on ? sbPost(g) : P0(g); }
 
 // ---- the background, as layers of card ----
 const smooth = (K, every) => K.filter((_, i) => i % every === 0 || i === K.length - 1);
-const SB_RUIN_C = { base: '#f3e0d2', lit: '#fdf2e8', dk: '#d0aaa8', turf: '#9cc9b4' };
 const sbBand = (r, f, step = 6) => { const P = new Path2D(); P.moveTo(r.x0 - 40, 1800); for (let x = r.x0 - 40; x <= r.x1 + 40; x += step) P.lineTo(x, f(x)); P.lineTo(r.x1 + 40, f(r.x1 + 40)); P.lineTo(r.x1 + 40, 1800); P.closePath(); return P; };
+// The bands step down in value toward the viewer (lilac range, rose foothills, two teal ridges, the deep treeline) and
+// then up again for the sunlit meadow: at night the land is washed indigo and loses most of its contrast, so the steps
+// are wide enough by day that each layer still reads as its own sheet in the dark.
+const SB_BAND = { mtn: '#dfcdea', mtnLit: '#f0e5f3', foot: '#e2afbd', fringe: '#5e9a8a', ridge: '#80b9a7', ridgeF: '#70ab98',
+  fir: '#3b7d74', firLit: '#5a9a8c', tree: '#4f9485', treeLit: '#76b49f', bloom: '#d09ea6', bloomLit: '#e4bdbc', meadowF: '#c6e7ad', meadowM: '#afdc97', meadowN: '#cdeba0' };
+// the far range: one lilac sheet, and on each peak one paler sheet cut along its sunlit (left) flank, from the summit
+// down to the foot of the range, its inner edge a gentle curve
 BG.hills.storyFn = function (g, r) {
-  const B = baseY(0.06), back = smooth(MTN_BACK, 2).map(([x, h]) => [x, B - h * 0.92]);
+  const B = baseY(0.06), Y = h => B - h * 0.92, back = smooth(MTN_BACK, 2).map(([x, h]) => [x, Y(h)]);
   const P = new Path2D(); P.moveTo(-1800, 1800); P.lineTo(-1800, back[0][1]); pathOpen(P, back, 0.4, false); P.lineTo(2100, back[back.length - 1][1]); P.lineTo(2100, 1800); P.closePath();
-  pfill(g, P, '#d0b0dc');
-  g.save(); g.clip(P); g.fillStyle = '#e8d2ec'; for (const f of MTN_FACETS) { const q = new Path2D(); pathClosed(q, f.map(([x, h]) => [x, B - h * 0.92]), 0.6); g.fill(q); } g.restore();
+  pfill(g, P, SB_BAND.mtn);
+  g.save(); g.clip(P); const L = new Path2D();
+  let prev = 0; for (const f of MTN_FACETS) { const [sx, sh] = f[0], vi = MTN_BACK.findIndex(k => k[0] === sx); let v = vi; // the valley: the lowest point since the last summit
+    for (let i = prev; i < vi; i++) if (MTN_BACK[i][1] < MTN_BACK[v][1]) v = i; prev = vi;
+    const flank = MTN_BACK.slice(v, vi + 1).map(([x, h]) => [x, Y(h)]).reverse(), [vx, vy] = flank[flank.length - 1], span = sx - vx, foot = B + 30;
+    L.moveTo(sx, Y(sh)); for (const [x, y] of flank) L.lineTo(x, y); L.lineTo(vx + span * 0.3, foot); L.lineTo(sx - span * 0.08, foot);
+    L.quadraticCurveTo(sx + span * 0.12, (Y(sh) + foot) * 0.5, sx, Y(sh)); L.closePath(); }
+  g.fillStyle = SB_BAND.mtnLit; g.fill(L); g.restore();
   const front = smooth(MTN_FRONT, 1).map(([x, h]) => [x, B + 8 - h]); const F = new Path2D(); F.moveTo(-1800, 1800); F.lineTo(-1800, front[0][1]); pathOpen(F, front, 1, false); F.lineTo(2150, front[front.length - 1][1]); F.lineTo(2150, 1800); F.closePath();
-  pfill(g, F, '#cf9fc4'); /* the foothills: a deeper rose-mauve, so they read as land, not as the sky's pink band */
+  pfill(g, F, SB_BAND.foot); /* the foothills: a deeper rose-mauve, so they read as land, not as the sky's pink band */
 };
+// two teal ridges, a fringe of little crowns along the back one; no ruins (too small to read)
 BG.ridge.storyFn = function (g, r) {
   const B = baseY(0.15), hb = x => knotY(RIDGE_BACK, x);
   const fr = new Path2D(); for (let x0 = Math.floor((r.x0 - 80) / 52) * 52; x0 < r.x1 + 80; x0 += 52) for (const [dx, h] of FRINGE) { const x = x0 + dx, rr = h * 0.75; fr.moveTo(x + rr, B - hb(x) - h * 0.3); fr.arc(x, B - hb(x) - h * 0.3, rr, 0, TAU); }
-  pfill(g, fr, '#86c4ae', 0.6);
-  pfill(g, sbBand(r, x => B - hb(x), 8), '#a8d9c4');
-  withShadow(g, 0.5, () => { for (const [k, x, sc, row] of RIDGE_RUINS) if (!row && x > r.x0 - 60 && x < r.x1 + 60) ruin(g, k, x, B - hb(x) + 1, sc, SB_RUIN_C); });
-  pfill(g, sbBand(r, x => B + 10 - knotY(RIDGE_FRONT, x), 8), '#96cfb6');
-  withShadow(g, 0.5, () => { for (const [k, x, sc, row] of RIDGE_RUINS) if (row && x > r.x0 - 60 && x < r.x1 + 60) ruin(g, k, x, B + 10 - knotY(RIDGE_FRONT, x) + 1, sc, SB_RUIN_C); });
+  pfill(g, fr, SB_BAND.fringe, 0.6);
+  pfill(g, sbBand(r, x => B - hb(x), 8), SB_BAND.ridge);
+  pfill(g, sbBand(r, x => B + 10 - knotY(RIDGE_FRONT, x), 8), SB_BAND.ridgeF);
 };
+// the far treeline: fewer, bigger crowns standing shoulder to shoulder on the meadow's edge (no stick trunks), heights
+// varied, each with one small lit sheet set off toward the light; now and then a fir, a poplar, or a tree in blossom
+const SB_FOREST_H = [1, 0.8, 1.18, 0.9, 1.25, 0.78, 1.08, 0.95, 1.2, 0.85, 1.12, 0.76, 1.02];
 BG.forest.storyFn = function (g, r) {
   const B = baseY(0.3);
   for (const row of [0, 1]) {
     const by = B + row * 6, hs = row ? 1 : 0.86, off = row ? 0 : 270, hk = row ? 0 : 0.28;
-    const Pd = new Path2D(), Pl = new Path2D(), Pt = new Path2D(), Fd = new Path2D(), Fl = new Path2D(), Bd = new Path2D(), Bl = new Path2D();
+    const Pd = new Path2D(), Pl = new Path2D(), Fd = new Path2D(), Fl = new Path2D(), Bd = new Path2D(), Bl = new Path2D();
     for (const [si, sx, sc] of FOREST_RUN) { const x0 = sx + off; if (x0 + 560 < r.x0 - 40 || x0 > r.x1 + 40) continue;
-      FOREST_SEG[si].forEach(([dx, h0, rr, kind], ti) => { const x = x0 + dx; if (x < r.x0 - 30 || x > r.x1 + 30) return;
-        const ty = by - hillY('f', x), h = h0 * sc * hs, R = rr * (0.9 + sc * 0.1) * hs;
-        if (kind === 1) { const top = ty - h; Fd.moveTo(x, top); Fd.lineTo(x + R * 0.75, ty - h * 0.08); Fd.lineTo(x - R * 0.75, ty - h * 0.08); Fd.closePath(); Fl.moveTo(x, top); Fl.lineTo(x + R * 0.75, ty - h * 0.08); Fl.lineTo(x + R * 0.1, ty - h * 0.08); Fl.closePath(); Pt.rect(x - 1, ty - h * 0.1, 2, h * 0.1 + 1); return; }
-        const bl = (ti * 7 + si * 3 + row) % 6 === 0, D = bl ? Bd : Pd, L = bl ? Bl : Pl;
-        if (kind === 2) { D.moveTo(x + R * 0.5, ty - h * 0.55); D.ellipse(x, ty - h * 0.55, R * 0.5, h * 0.48, 0, 0, TAU); L.moveTo(x - R * 0.15 + R * 0.24, ty - h * 0.68); L.ellipse(x - R * 0.15, ty - h * 0.68, R * 0.24, h * 0.26, 0, 0, TAU); Pt.rect(x - 1, ty - h * 0.12, 2, h * 0.12 + 1); return; }
-        const cy = ty - h + R; Pt.rect(x - 1.2, cy, 2.4, ty - cy + 1); D.moveTo(x + R, cy); D.arc(x, cy, R, 0, TAU); L.moveTo(x - R * 0.12 + R * 0.52, cy - R * 0.28); L.arc(x - R * 0.12, cy - R * 0.28, R * 0.52, 0, TAU);
+      FOREST_SEG[si].forEach(([dx, h0, rr, kind], ti) => { if ((ti * 3 + si + row) % 5 > 1) return; // two in five
+        const x = x0 + dx; if (x < r.x0 - 50 || x > r.x1 + 50) return;
+        const hv = SB_FOREST_H[(ti + si * 5 + row * 3) % SB_FOREST_H.length], ty = by - hillY('f', x) + 4, h = h0 * sc * hs * hv * 1.15, R = rr * 1.45 * hs * (0.85 + hv * 0.15);
+        if (kind === 1) { const top = ty - h * 1.1; Fd.moveTo(x, top); Fd.quadraticCurveTo(x + R * 0.5, ty - h * 0.5, x + R * 0.8, ty); Fd.lineTo(x - R * 0.8, ty); Fd.quadraticCurveTo(x - R * 0.5, ty - h * 0.5, x, top); Fd.closePath();
+          Fl.moveTo(x, top); Fl.quadraticCurveTo(x - R * 0.5, ty - h * 0.5, x - R * 0.8, ty); Fl.lineTo(x - R * 0.3, ty); Fl.quadraticCurveTo(x - R * 0.2, ty - h * 0.5, x, top); Fl.closePath(); return; }
+        const bl = (ti + si * 2 + row) % 13 === 0, D = bl ? Bd : Pd, L = bl ? Bl : Pl;
+        const rx = kind === 2 ? R * 0.55 : R, ry = kind === 2 ? h * 0.55 : Math.max(R * 0.9, h * 0.5), cy = ty - ry + 2;
+        D.moveTo(x + rx, cy); D.ellipse(x, cy, rx, ry, 0, 0, TAU);
+        const lr = Math.min(rx, ry) * 0.35, lx = x - rx * 0.38, ly = cy - ry * 0.42; L.moveTo(lx + lr, ly); L.ellipse(lx, ly, lr, lr * (kind === 2 ? 1.5 : 0.9), 0, 0, TAU);
       }); }
-    g.fillStyle = sbHz('#a9787a', hk); g.fill(Pt);
-    pfill(g, Fd, sbHz('#4f9488', hk), 0.6); g.fillStyle = sbHz('#6fae9f', hk); g.fill(Fl);
-    pfill(g, Pd, sbHz('#76b89c', hk), 0.6); pfill(g, Pl, sbHz('#a2d2b1', hk), 0.3);
-    pfill(g, Bd, sbHz('#efb0b4', hk), 0.6); pfill(g, Bl, sbHz('#f8d2cd', hk), 0.3);
+    pfill(g, Fd, sbHz(SB_BAND.fir, hk), 0.6); g.fillStyle = sbHz(SB_BAND.firLit, hk); g.fill(Fl);
+    pfill(g, Pd, sbHz(SB_BAND.tree, hk), 0.6); g.fillStyle = sbHz(SB_BAND.treeLit, hk); g.fill(Pl);
+    pfill(g, Bd, sbHz(SB_BAND.bloom, hk), 0.6); g.fillStyle = sbHz(SB_BAND.bloomLit, hk); g.fill(Bl);
   }
-  pfill(g, sbBand(r, x => B + 6 - hillY('f', x) * 0.85, 8), '#b5e0a0');
-  withShadow(g, 0.5, () => { for (const [k, x, sc] of FOREST_RUINS) if (x > r.x0 - 60 && x < r.x1 + 60) ruin(g, k, x, B + 6 - hillY('f', x) * 0.85 + 1.5, sc, SB_RUIN_C); });
+  pfill(g, sbBand(r, x => B + 6 - hillY('f', x) * 0.85, 8), SB_BAND.meadowF);
 };
 // the middle-distance trees: most mint or teal, some in pink blossom, some in peach
 const SB_TREE_C = [
@@ -190,24 +230,39 @@ const SB_TREE_C = [
   { dk: '#4f9488', mid: '#6aab98', lit: '#8cc2a6', sun: '#b0d8b4', trunk: '#a9787a' },
 ];
 const SB_TREE_PICK = [0, 1, 3, 0, 2, 0, 3, 1, 0, 2, 3, 0];
+// their crowns, as paper: four to six lobes in three sizes, the biggest off centre, never two equal lobes on top
+// (lobes [dx, dy, r, tone], origin at the foot of the trunk; the trunks are the illustration's own)
+const SB_MOTIF = {
+  oakA: [[14, -104, 40, 2], [-30, -90, 27, 1], [-12, -132, 21, 2], [46, -80, 22, 1], [-52, -72, 15, 0]],
+  oakB: [[-10, -128, 37, 2], [26, -104, 27, 1], [-40, -102, 21, 1], [30, -148, 17, 2], [6, -88, 20, 0]],
+  oakC: [[-18, -86, 36, 2], [30, -80, 28, 1], [62, -62, 17, 1], [-56, -64, 20, 0], [12, -112, 19, 2]],
+  pop: [[0, -98, 19, 2], [-5, -72, 15, 1], [5, -128, 13, 2], [-2, -150, 8, 1]],
+  shrub: [[-8, -16, 21, 2], [18, -12, 14, 1], [-30, -10, 12, 1], [8, -32, 11, 2]],
+};
 BG.mid.storyFn = function (g, r) {
   const B = baseY(0.55); let banded = false;
-  const band = () => { banded = true; pfill(g, sbBand(r, x => B + 2 - hillY('m', x)), '#bde59c'); };
+  const band = () => { banded = true; pfill(g, sbBand(r, x => B + 2 - hillY('m', x)), SB_BAND.meadowM); };
   MIDT.forEach(([mk, x, s, flip, back], i) => {
     if (!back && !banded) band(); if (x < r.x0 - 160 || x > r.x1 + 160) return;
     const BB = B - hillY('m', x) + (back ? 9 : 2), C0 = SB_TREE_C[SB_TREE_PICK[((i + Math.round(x / 97)) % 12 + 12) % 12]];
     const C = back ? { dk: sbHz(C0.dk, 0.22), mid: sbHz(C0.mid, 0.22), lit: sbHz(C0.lit, 0.22), sun: sbHz(C0.sun, 0.22), trunk: sbHz(C0.trunk, 0.22) } : C0;
-    withShadow(g, 0.7, () => motifTree(g, TREE_MOTIF[mk], x, BB + 2, s, flip, C, 0));
+    const m = TREE_MOTIF[mk], L = SB_MOTIF[mk];
+    withShadow(g, 0.7, () => motifTree(g, L ? Object.assign({}, m, { lobes: L }) : m, x, BB + 2, s, flip, C, 0));
   });
   if (!banded) band();
 };
+// the hedgerow's shrubs: lopsided clumps, one big lobe off to one side ([u, v, r, tone] in units of the shrub's size)
+const SB_SHRUB_T = [
+  [[-0.55, -0.32, 0.6, 1], [0.28, -0.56, 0.86, 2], [1.0, -0.24, 0.42, 1], [-0.2, -1.02, 0.36, 2]],
+  [[-0.72, -0.28, 0.5, 1], [0.02, -0.6, 0.8, 2], [0.76, -0.34, 0.58, 1], [0.44, -1.08, 0.34, 2]],
+  [[-0.82, -0.24, 0.44, 0], [-0.2, -0.56, 0.76, 2], [0.6, -0.4, 0.56, 1], [1.06, -0.2, 0.32, 1], [-0.58, -0.98, 0.32, 2]]];
 BG.near.storyFn = function (g, r) {
   const B = baseY(0.8), yAt = x => B + 2 - hillY('n', x);
-  pfill(g, sbBand(r, yAt), '#cdeba0');
+  pfill(g, sbBand(r, yAt), SB_BAND.meadowN);
   const C = { dk: '#5fa98f', mid: '#7cbf9c', lit: '#a0d4aa', sun: '#c2e5ba' }, T = new Path2D();
   for (const [x, kind, sz, tp] of NEART) {
     if (x < r.x0 - 120 || x > r.x1 + 120) continue; const by = yAt(x);
-    if (kind === 's') { g.save(); g.beginPath(); g.rect(x - sz * 2.5, by - sz * 3.5, sz * 5, sz * 3.5 + 2.5); g.clip(); sbLeafMass(g, SHRUB_T[tp].map(([u, v, k, t]) => [x + u * sz, by + 2 + v * sz, k * sz, t]), C); g.restore(); }
+    if (kind === 's') { g.save(); g.beginPath(); g.rect(x - sz * 2.5, by - sz * 3.5, sz * 5, sz * 3.5 + 2.5); g.clip(); sbLeafMass(g, SB_SHRUB_T[tp].map(([u, v, k, t]) => [x + u * sz, by + 2 + v * sz, k * sz, t]), C); g.restore(); }
     else for (const [dx, h, a] of GCLUMP.slice(0, 6)) { const bx = x + dx * sz * 0.8, hh = h * sz * 0.6, tx = bx + Math.sin(a) * hh; T.moveTo(bx - 1.6, by + 2); T.lineTo(tx, by + 2 - hh); T.lineTo(bx + 1.6, by + 2); T.closePath(); }
   }
   pfill(g, T, '#97cf8e', 0.3);

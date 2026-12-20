@@ -482,30 +482,25 @@ function fogBand(ctx, p, a) {
 }
 
 // ---------- main static layer ----------
-// the walnut's crown: clusters of leaf masses gathered at the ends of its limbs, leaving sky gaps
-// where the sunbeams (GAPS) come through. Each cluster is shaded on its own so they read as separate sprays.
+// the walnut's crown: a few big cloud-clump pads sitting on the limbs, each built of overlapping lobes (tone 0 = only the
+// shaded sheet, 1 = the middle sheet over it, 2 = the lit sheet on top). Sizes vary and the biggest are off centre, so
+// the dome is never symmetric. Every limb tip ends inside a pad.
+const WPAD = (cx, cy, R, L) => L.map(([u, v, k, t]) => [cx + u * R, cy + v * R, k * R, t]);
 const CANOPY = [
-  [[598, 262, 36, 2], [566, 286, 30, 1]],
-  [[650, 268, 46, 2], [712, 240, 52, 3], [770, 262, 44, 2], [690, 300, 40, 1], [748, 300, 38, 1], [610, 295, 34, 1]],
-  [[520, 350, 44, 2], [566, 318, 46, 3], [608, 346, 36, 2], [540, 388, 34, 1], [486, 380, 30, 1]],
-  [[790, 322, 46, 3], [846, 338, 44, 2], [880, 372, 36, 2], [812, 372, 34, 1], [760, 352, 30, 1]],
-  [[900, 392, 34, 2], [934, 410, 28, 3]],
-  [[612, 412, 40, 1], [662, 400, 38, 2], [630, 450, 30, 1]],
-  [[410, 452, 40, 2], [456, 428, 42, 3], [500, 452, 34, 2], [430, 490, 32, 1], [470, 492, 28, 1], [380, 480, 28, 1]],
-  [[870, 430, 40, 3], [915, 452, 38, 2], [950, 486, 32, 2], [880, 476, 30, 1], [840, 458, 26, 1]],
-  [[548, 492, 30, 1], [566, 530, 24, 1]],
-  [[740, 512, 30, 2], [752, 546, 18, 1]],
-  [[330, 568, 36, 2], [372, 552, 34, 3], [398, 588, 28, 2], [318, 608, 28, 1], [340, 622, 22, 1]],
-  [[985, 568, 36, 3], [1030, 580, 34, 2], [1060, 612, 26, 2], [960, 600, 24, 1]],
-  [[450, 640, 30, 2], [486, 628, 26, 2], [420, 660, 26, 1]],
-  [[770, 640, 30, 2], [812, 660, 28, 3], [840, 690, 22, 1], [750, 674, 22, 1]],
-  [[276, 682, 30, 2], [304, 664, 26, 3], [262, 716, 22, 1], [312, 708, 22, 1]],
-  [[1066, 684, 30, 3], [1092, 700, 26, 2], [1048, 712, 22, 1], [1100, 728, 18, 1]]];
-// the crown's shaded interior, behind the sprays; it fills the crown but keeps clear of the sunbeam gaps
-const CANOPY_BACK = [[640, 252, 50, 1], [760, 250, 50, 1], [700, 330, 70, 1], [580, 360, 56, 1], [820, 350, 56, 1], [638, 458, 40, 0], [470, 440, 48, 1], [900, 440, 46, 1],
-  [405, 545, 46, 0], [990, 540, 44, 1], [560, 560, 46, 0], [850, 560, 46, 0], [700, 560, 40, 0], [330, 650, 40, 0], [1060, 660, 38, 0], [480, 640, 44, 0], [800, 650, 44, 0],
-  [620, 630, 40, 0], [280, 700, 30, 0], [1090, 710, 30, 0], [1060, 640, 36, 0], [950, 600, 38, 0], [1000, 680, 34, 0], [920, 640, 34, 0],
-  [880, 600, 34, 0], [960, 420, 36, 1], [1000, 480, 32, 0], [360, 470, 32, 0], [300, 560, 30, 0]];
+  WPAD(560, 350, 112, [[0, 0, 1, 2], [-0.62, 0.42, 0.66, 1], [0.66, 0.28, 0.72, 1], [0.12, 0.62, 0.6, 0], [-0.5, -0.36, 0.5, 2], [0.86, 0.66, 0.42, 0]]), // top left, the biggest
+  WPAD(786, 298, 84, [[0, 0, 1, 2], [0.72, 0.34, 0.62, 1], [-0.58, 0.46, 0.58, 1], [0.2, 0.6, 0.56, 0], [0.42, -0.4, 0.5, 2], [-0.98, 0.5, 0.48, 1]]), // crown top, right of the leader
+  WPAD(926, 452, 100, [[0, 0, 1, 2], [-0.66, 0.36, 0.6, 1], [0.6, 0.5, 0.64, 1], [-0.1, 0.62, 0.58, 0], [-0.44, -0.46, 0.46, 2], [0.7, -0.12, 0.5, 1]]), // right shoulder
+  WPAD(398, 494, 86, [[0, 0, 1, 2], [-0.6, 0.4, 0.62, 1], [0.66, 0.42, 0.56, 1], [0.1, 0.64, 0.5, 0], [0.4, -0.42, 0.5, 2]]), // left shoulder
+  WPAD(662, 514, 96, [[0, 0, 1, 2], [-0.56, 0.38, 0.66, 1], [0.62, 0.34, 0.6, 1], [0.08, 0.56, 0.6, 0], [0.92, -0.5, 0.56, 1]]), // the middle, behind the trunk
+  WPAD(828, 626, 84, [[0, 0, 1, 1], [0.6, 0.36, 0.6, 1], [-0.64, 0.3, 0.56, 0], [0.12, 0.52, 0.62, 0], [-0.3, -0.42, 0.5, 2]]), // under the right shoulder, round the nest
+  WPAD(512, 634, 80, [[0, 0, 1, 1], [-0.58, 0.32, 0.62, 1], [0.6, 0.4, 0.54, 0], [-0.1, 0.5, 0.6, 0]]), // under the left shoulder
+  WPAD(1034, 650, 74, [[0, -0.74, 1, 2], [0.46, 0.86, 0.94, 1], [-0.42, 0.16, 0.82, 1], [0.6, 0.06, 0.7, 2], [-0.2, 1.06, 0.6, 0]]), // the right flank, over two limb tips
+  WPAD(328, 652, 70, [[0, -0.74, 1, 2], [-0.44, 0.88, 0.96, 1], [0.5, 0.2, 0.84, 1], [-0.62, 0.0, 0.66, 2], [0.24, 1.08, 0.58, 0]])]; // the left flank, over two limb tips
+// the backing card: one dark sheet behind the whole crown (the pads' lobes, a little dilated, plus a filler or two for
+// the shaded hollows), so nothing of the meadow shows through between the pads
+const CANOPY_BACK = [[672, 640, 60, 0], [760, 410, 50, 0]];
+// and the card's core: a smooth outline through the pads' middles (clockwise, like the lobes, so it unions with them)
+const CANOPY_CORE = [[560, 350], [786, 298], [926, 452], [1034, 596], [1066, 712], [828, 690], [672, 690], [512, 690], [300, 714], [328, 600], [398, 494]];
 const CANOPY_BACK_C = { dk: '#192b17', mid: '#253f20', lit: '#36552a', sun: '#4d6c33', hi: '#5f7c3a' };
 const CANOPY_C = { dk: '#22381e', mid: '#36542a', lit: '#557731', sun: '#7c9640', hi: '#a3ad57' };
 const CANOPY_BOX = CANOPY.map(c => { let a = 1e9, b = -1e9, d = 1e9, e = -1e9; for (const [x, y, r] of c) { a = Math.min(a, x - r - 12); b = Math.max(b, x + r + 12); d = Math.min(d, y - r - 12); e = Math.max(e, y + r + 12); } return [a, d, b, e]; });
@@ -581,7 +576,8 @@ function drawGroundTile(g, r) {
 // interior and the trunk; the sprays are cached as separate sprites drawn each frame with their own sway, and the
 // rigid limbs (the bird's perches) sit in their own tile layer drawn between them.
 function drawTreeBack(g, r) {
-  if (r.y0 < 760) leafMass(g, CANOPY_BACK, CANOPY_BACK_C, { n: 10, leaf: 8.5 });
+  if (r.y0 < 800) { if (STORY.on) { const P = new Path2D(); pathClosed(P, CANOPY_CORE, 0.8); for (const [x, y, rr] of [...CANOPY.flat(), ...CANOPY_BACK]) { const k = rr * 1.12; P.moveTo(x + k, y); P.ellipse(x, y, k, k * 0.88, 0, 0, TAU); } pfill(g, P, CANOPY_BACK_C.dk, 0.7); }
+    else leafMass(g, CANOPY_BACK, CANOPY_BACK_C, { n: 10, leaf: 8.5 }); }
   drawTrunk(g);
 }
 function drawTrunk(g) {
@@ -589,12 +585,16 @@ function drawTrunk(g) {
   g.fillStyle = STORY.on ? '#6e4658' : '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill(); // knot hollow
   g.strokeStyle = STORY.on ? '#dcaa90' : 'rgba(160,130,95,0.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(653, 905, 11, 16, 0.05, 0, TAU); g.stroke();
 }
-const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1060],
+const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1112],
   draw(g, r) {
-    g.save(); g.beginPath(); g.rect(r.x0, r.y0, r.x1 - r.x0, Math.min(r.y1, 1060) - r.y0); g.clip(); // the trunk's foot stays in the static layer, under the soil line
+    // the trunk's foot stays in the static layer, under the soil line: this layer's trunk stops at the ground, so its
+    // lower edge (and the shadow it casts) is the ground line itself, not a seam across the bark
+    g.save(); g.beginPath(); g.moveTo(r.x0 - 2, r.y0 - 2); g.lineTo(r.x1 + 2, r.y0 - 2); for (let x = r.x1 + 2; x >= r.x0 - 6; x -= 4) g.lineTo(x, Math.min(r.y1 + 2, groundAt(x) + 1)); g.closePath(); g.clip();
     const limbs = TREE.limbs;
-    for (let i = 1; i < limbs.length; i++) barkFill(g, limbs[i].pts, limbs[i].w, i, 1);
-    for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = STORY.on ? PAL.bark : '#4e3f33'; g.fill(); }
+    for (let i = 1; i < limbs.length; i++) { const l = limbs[i];
+      if (STORY.on && !l.perch && i > 1) { barkFill(g, l.pts.slice(0, -1), l.w.slice(0, -2).concat([3]), i, 1); continue; } // the leader (no perch) ends inside the crown, not poking past it
+      barkFill(g, l.pts, l.w, i, 1); }
+    if (!STORY.on) for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); } // (the storybook has no bare twigs)
     drawTrunk(g); g.restore();
   } });
 // leaves along one twig, and a small mass at its tip
@@ -617,9 +617,9 @@ const CROWN = { spr: [], cache: new Map(), px: 0, renders: 0 };
 {
   const core = [660, 560];
   CANOPY.forEach((c, i) => { const b = CANOPY_BOX[i], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-    CROWN.spr.push({ id: 'm' + i, front: false, box: [b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4], piv: [lerp(cx, core[0], 0.45), lerp(cy, core[1], 0.45)], amp: 1, ph: i * 1.7, f: 1.15 + (i % 4) * 0.17, j: 0, jv: 0, draw: g => leafMass(g, c, CANOPY_C, { n: 10, leaf: 9 }) }); });
+    CROWN.spr.push({ id: 'm' + i, front: false, box: [b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4], piv: [lerp(cx, core[0], 0.45), lerp(cy, core[1], 0.45)], amp: 0.75, ph: i * 1.7, f: 1.15 + (i % 4) * 0.17, j: 0, jv: 0, draw: g => leafMass(g, c, CANOPY_C, { n: 10, leaf: 9 }) }); });
   TREE.twigs.forEach((t, i) => { let a = 1e9, b = -1e9, d = 1e9, e = -1e9; for (const [x, y] of t.pts) { a = Math.min(a, x); b = Math.max(b, x); d = Math.min(d, y); e = Math.max(e, y); }
-    CROWN.spr.push({ id: 't' + i, front: true, box: [a - 24, d - 24, b + 24, e + 24], piv: t.pts[0], amp: 2.3, ph: i * 2.3 + 0.5, f: 1.8 + (i % 3) * 0.23, j: 0, jv: 0, draw: g => drawSpray(g, t) }); });
+    CROWN.spr.push({ id: 't' + i, front: true, legacy: true, box: [a - 24, d - 24, b + 24, e + 24], piv: t.pts[0], amp: 2.3, ph: i * 2.3 + 0.5, f: 1.8 + (i % 3) * 0.23, j: 0, jv: 0, draw: g => drawSpray(g, t) }); });
 }
 function crownSprite(sp, res) {
   const key = sp.id + ',' + res; let e = CROWN.cache.get(key);
@@ -640,10 +640,10 @@ function jostleCrown(x, y, s) {
 // the crown is composited (back sprays, limbs, front sprays) into one buffer covering it on screen. The buffer is
 // rebuilt when the camera moves, when a tile or sprite is still loading, and otherwise every second or third frame
 // (the sway is slow), so most frames cost a single blit.
-const CROWN_BOX = [228, 168, 1172, 1062];
+const CROWN_BOX = [228, 168, 1172, 1112];
 let crownC = null, crownG = null, crownKey = '', crownN = 0, crownPend = false;
 function drawCrown(ctx) {
-  const v = View, cv = ctx.canvas; if (v.cx - v.hw > 1180 || v.cx + v.hw < 220 || v.cy - v.hh > 1070) return;
+  const v = View, cv = ctx.canvas; if (v.cx - v.hw > 1180 || v.cx + v.hw < 220 || v.cy - v.hh > 1120) return;
   const t = W.t, w = windAt(660), gu = W.gust, dt = W.fdt || 0.016;
   for (const sp of CROWN.spr) { // springs for knocks: a landing bird, or wingbeats brushing through
     const [x0, y0, x1, y1] = sp.box;
@@ -664,7 +664,7 @@ function drawCrown(ctx) {
     const pass = (front) => {
       g.setTransform(1, 0, 0, 1, -bx0, -by0);
       for (const sp of CROWN.spr) {
-        if (sp.front !== front) continue; const [x0, y0, x1, y1] = sp.box;
+        if (sp.front !== front || (sp.legacy && STORY.on)) continue; const [x0, y0, x1, y1] = sp.box; // (the storybook drops the twig sprays)
         if (x1 < v.cx - v.hw - 10 || x0 > v.cx + v.hw + 10 || y1 < v.cy - v.hh - 10 || y0 > v.cy + v.hh + 10) continue;
         // wind sway: a slow lean plus a quicker flutter, each spray on its own rhythm, plus any knock
         const a = sp.amp * ((0.006 + 0.028 * w) * Math.sin(t * sp.f + sp.ph) + 0.008 * w * Math.sin(t * sp.f * 2.7 + sp.ph * 1.3) + 0.018 * gu * Math.sin(t * 3.1 + sp.ph * 2) + 0.012 * w) + sp.j;
@@ -714,7 +714,9 @@ const BUSH_C = { dk: '#1f3520', mid: '#2f5229', lit: '#4c7834', sun: '#7ea044', 
 function drawBushBody(g) {
   const b = SCN.bush;
   g.strokeStyle = STORY.on ? PAL.bark : '#4a3a2a'; g.lineWidth = 3; g.lineCap = 'round';
-  for (const s of BUSH_STEMS) { g.beginPath(); g.moveTo(b.x + s[0][0], b.y + s[0][1]); g.quadraticCurveTo(b.x + s[1][0], b.y + s[1][1], b.x + s[2][0], b.y + s[2][1]); g.stroke(); }
+  for (const s of BUSH_STEMS) { g.beginPath();
+    if (STORY.on) { const q = []; for (let i = 0; i <= 6; i++) { const t = i / 6, u = 1 - t; q.push([b.x + u * u * s[0][0] + 2 * u * t * s[1][0] + t * t * s[2][0], b.y + u * u * s[0][1] + 2 * u * t * s[1][1] + t * t * s[2][1]]); } taperPath(g, q, 5, 2); g.fillStyle = PAL.bark; g.fill(); continue; } // (paper stems: cut, not drawn)
+    g.moveTo(b.x + s[0][0], b.y + s[0][1]); g.quadraticCurveTo(b.x + s[1][0], b.y + s[1][1], b.x + s[2][0], b.y + s[2][1]); g.stroke(); }
   leafMass(g, BUSH_LOBES.map(([dx, dy, r, t]) => [b.x + dx, b.y + dy, r, t]), BUSH_C, { n: 10, leaf: 7.5 });
 }
 // the anvil stone
