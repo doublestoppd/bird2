@@ -26,7 +26,7 @@ function sbSkyCols(t) {
 const SBSKY = { c: null, key: '', cx: 0, top: 0, mx: 0 };
 const SB_ARCS = 7;
 function sbSky(ctx, hy) {
-  const v = View, s = Math.min(2, v.dpr), sw = v.sw, sh = v.sh;
+  const v = View, s = Math.min(3, v.dpr), sw = v.sw, sh = v.sh;
   let [top, mid, bot] = sbSkyCols(W.dayT);
   if (W.rain > 0.02) { const gr = [176, 178, 196], k = W.rain * 0.55; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); }
   const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
@@ -42,7 +42,7 @@ function sbSky(ctx, hy) {
     g.fillStyle = rgbStr(top); g.fillRect(0, 0, w / s, h / s);
     // the buffer's horizon is at row Hc; the dome's centre sits dc below it
     const cx = sx + mx, cy = Hc + dc;
-    g.shadowColor = 'rgba(90,64,110,0.2)'; g.shadowBlur = 9 * s; g.shadowOffsetY = 2 * s;
+    g.shadowColor = 'rgba(90,64,110,0.14)'; g.shadowBlur = 0; g.shadowOffsetY = 4 * s; // each arc lies on the one behind, with a crisp shadow
     for (let i = SB_ARCS - 1; i >= 0; i--) {
       const u = i / SB_ARCS, col = u < 0.5 ? mixRgb(bot, mid, u * 2) : mixRgb(mid, top, (u - 0.5) * 2);
       g.fillStyle = rgbStr(col); g.beginPath(); g.arc(cx, cy, R0 + (R1 - R0) * Math.pow(i / (SB_ARCS - 1), 1.15), 0, TAU); g.fill();
@@ -50,7 +50,7 @@ function sbSky(ctx, hy) {
     SBSKY.cx = sx; SBSKY.top = Hc; SBSKY.mx = mx;
   }
   // set the buffer so its horizon lies on the horizon, shifted for the small drift of the sun since it was cut
-  ctx.drawImage(SBSKY.c, sx - SBSKY.cx - SBSKY.mx, hy - SBSKY.top, SBSKY.c.width / s, SBSKY.c.height / s);
+  { const D = v.dpr, dx = Math.round((sx - SBSKY.cx - SBSKY.mx) * D) / D, dy = Math.round((hy - SBSKY.top) * D) / D; ctx.drawImage(SBSKY.c, dx, dy, SBSKY.c.width / s, SBSKY.c.height / s); } // on whole device pixels: a plain copy, no resampling
   const zk = Math.min(1.6, layerZoom(0)); // the sun and moon are at infinity: they don't grow as you move in
   // stars
   if (W.night > 0.05) {
@@ -63,7 +63,7 @@ function sbSky(ctx, hy) {
     }
     ctx.globalAlpha = 1;
   }
-  ctx.save(); ctx.shadowColor = 'rgba(110,70,90,0.28)'; ctx.shadowBlur = 8 * v.dpr; ctx.shadowOffsetY = 2.5 * v.dpr;
+  ctx.save(); ctx.shadowColor = 'rgba(110,70,90,0.2)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 1.5 * v.dpr; ctx.shadowOffsetY = 3 * v.dpr;
   // the sun: a paper disc on a paler halo
   if (sunUp) {
     const y = hy - Math.sin(clamp(sp.u) * PI) * hy * 0.85 + 20, k = 1 - W.rain * 0.8; W.sunScreen = [sx, y];
@@ -82,15 +82,15 @@ function sbSky(ctx, hy) {
   ctx.restore();
 }
 // the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, flat along the bottom
-function makePaperCloud(puffs, night, tint) {
-  const w = 640, h = 220, base = 150, c = makeCanvas(w, h), g = c.getContext('2d');
+function makePaperCloud(puffs, night, tint, q = 1) { // q: the scale it is cut at (it is cached at the size it is shown)
+  const w = 640, h = 220, base = 150, c = makeCanvas(Math.ceil(w * q), Math.ceil(h * q)), g = c.getContext('2d');
   const sheet = (x, col, dx, dy, k, cut) => { x.save(); x.beginPath(); x.rect(-50, -50, w + 100, base + 50 + cut); x.clip(); x.fillStyle = col; x.beginPath();
     for (const [px, py, r] of puffs) { x.moveTo(px + dx + r * k, py + dy); x.arc(px + dx, py + dy, r * k, 0, TAU); } x.fill(); x.restore(); };
-  const draw = (x, m, sh) => { x.setTransform(1, 0, 0, 1, m, m);
+  const draw = (x, m, sh) => { x.setTransform(q, 0, 0, q, m * q, m * q);
     sheet(x, tint ? (night ? tint.nback : tint.back) : night ? '#8783b6' : '#f5d9e2', 14, -10, 0.98, -6);
-    if (sh) { x.shadowColor = 'rgba(110,90,140,0.3)'; x.shadowBlur = 8; x.shadowOffsetY = 3; }
+    if (sh) { x.shadowColor = 'rgba(110,90,140,0.2)'; x.shadowBlur = 0; x.shadowOffsetX = 2 * q; x.shadowOffsetY = 4 * q; }
     sheet(x, tint ? (night ? tint.nfront : tint.front) : night ? '#b3b0d4' : '#fffaf2', 0, 0, 0.86, 4); x.shadowColor = 'rgba(0,0,0,0)'; };
-  draw(g, 0, true); storyCut(c, 1, (x, m) => draw(x, m, false), 0, 0, CUT_CLOUD); return c;
+  draw(g, 0, true); storyCut(c, q, (x, m) => draw(x, m, false), 0, 0, CUT_CLOUD); return c;
 }
 // ---------- the book: the scene seen through a pop-up page ----------
 // Three sheets of card frame the window, each cut a little wider than the one behind, so their edges step inward like
@@ -111,13 +111,13 @@ function drawBookFrame(ctx) {
       if (scallop) { const n = Math.max(3, Math.round((x1 - x0 - r * 2) / 22)), bw = (x1 - x0 - r * 2) / n; for (let i = 0; i < n; i++) { const a = x0 + r + i * bw; P.quadraticCurveTo(a + bw / 2, y0 + t * 1.3, a + bw, y0); } }
       else P.lineTo(x1 - r, y0);
       P.quadraticCurveTo(x1, y0, x1, y0 + r); P.lineTo(x1, y1); P.closePath();
-      g.save(); g.shadowColor = 'rgba(90,50,70,0.32)'; g.shadowBlur = 8 * d; g.shadowOffsetY = 2 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
+      g.save(); g.shadowColor = 'rgba(90,50,70,0.22)'; g.shadowBlur = 0; g.shadowOffsetX = 1.5 * d; g.shadowOffsetY = 3 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
     };
     sheet(t * 3, '#eeaeb2'); sheet(t * 2, '#f5c8ae'); sheet(t, BOOK_EDGE.top, true);
     // the open pages: two leaves curving down into the gutter, their edges showing as fine lines
     const cx = SW / 2, yTop = x => { const k = Math.abs(x - cx) / cx; return SH - pb * (0.55 + 0.45 * Math.sin(PI * Math.min(1, k) * 0.9 + 0.1)) + Math.max(0, 0.06 - k) * pb * 4; };
     const P = new Path2D(); P.moveTo(-10, SH + 10); for (let x = -10; x <= SW + 10; x += 6) P.lineTo(x, yTop(x)); P.lineTo(SW + 10, SH + 10); P.closePath();
-    g.save(); g.shadowColor = 'rgba(90,50,70,0.3)'; g.shadowBlur = 10 * d; g.shadowOffsetY = -1 * d; g.fillStyle = BOOK_EDGE.bot; g.fill(P); g.restore();
+    g.save(); g.shadowColor = 'rgba(90,50,70,0.22)'; g.shadowBlur = 0; g.shadowOffsetY = -3 * d; g.fillStyle = BOOK_EDGE.bot; g.fill(P); g.restore();
     g.strokeStyle = 'rgba(214,158,150,0.55)'; g.lineWidth = 0.8;
     for (const dy of [pb * 0.18, pb * 0.34, pb * 0.5]) { g.beginPath(); for (let x = 0; x <= SW; x += 6) { const y = yTop(x) + dy; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
     g.strokeStyle = 'rgba(190,130,130,0.5)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(cx, yTop(cx)); g.lineTo(cx, SH); g.stroke();

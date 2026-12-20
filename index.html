@@ -447,12 +447,13 @@ const Snd = {
   ambience(dt, env) { // env: {wind, gust, rain, night, waterX, waterY, dayT}
     if (!this.ok) return; const t = this.t();
     const wind = env.wind;
-    this.windLP.frequency.setTargetAtTime(220 + 520 * wind, t, 0.3);
-    this.windG.gain.setTargetAtTime(0.012 + 0.064 * wind * wind, t, 0.4); // a soft bed: the birds and the music sit over it
-    this.leafG.gain.setTargetAtTime(0.005 + 0.05 * Math.pow(wind, 1.6) * (0.6 + 0.4 * Math.sin(t * 0.7)), t, 0.25);
+    const wk = Math.min(wind, 1.2); // (gusts in rain push the wind past 1.5: the sound rises gently and stops rising, rather than swelling)
+    this.windLP.frequency.setTargetAtTime(220 + 240 * wk, t, 0.6);
+    this.windG.gain.setTargetAtTime(0.012 + 0.016 * wk, t, 0.8); // a soft bed: the birds and the music sit over it
+    this.leafG.gain.setTargetAtTime(0.004 + 0.014 * wk * (0.7 + 0.3 * Math.sin(t * 0.7)), t, 0.5);
     this.leafBP.frequency.setTargetAtTime(3200 + 1800 * wind, t, 0.5);
     if (this.leafPan) this.leafPan.pan.setTargetAtTime(Math.sin(t * 0.13) * 0.5, t, 0.5);
-    this.rainG.gain.setTargetAtTime(env.rain * 0.18, t, 0.8);
+    this.rainG.gain.setTargetAtTime(env.rain * 0.08, t, 1.2);
     const ws = this.spatial(env.waterX, env.waterY);
     this.waterG.gain.setTargetAtTime(0.012 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
     // trickle bubbles: sparse, soft and low, so the spring is heard without nagging
@@ -892,22 +893,29 @@ function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS)
 let tileBudget = 0, tilePending = false;
 // phones get a smaller share of canvas memory for cached tiles (iOS caps the total)
 const TILE_MEM = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 0.55 : 1;
+// Tiles are rendered at exactly the scale they are shown at and copied to the screen pixel for pixel: no resampling,
+// so nothing goes soft, and a plain copy is the cheapest draw there is. While a zoom is in progress (and for a moment
+// after) a tile already cut at another scale stands in, scaled; once the zoom settles, the exact ones are cut, one a frame.
+const ZOOM = { z: 0, t: 0 }; // when the zoom last changed
+const tileRes = (r, max) => Math.min(max, Math.round(r * 1000) / 1000);
 class TileLayer {
   constructor(o) {
     this.p = o.p; this.py = o.py === undefined ? o.p : o.py; this.drawFn = o.draw; this.resMul = o.resMul || 1; this.maxRes = o.maxRes || 2; this.T = o.T || 400;
-    this.yoff = -W.cy0 * (1 - this.py); this.b = o.bounds; this.cache = new Map(); this.maxTiles = o.maxTiles || 28; this.maxPx = o.maxPx || 12e6; this.boxes = o.boxes || null;
+    this.yoff = -W.cy0 * (1 - this.py); this.b = o.bounds; this.cache = new Map(); this.n = 0; this.px = 0; this.maxTiles = o.maxTiles || 28; this.maxPx = o.maxPx || 12e6; this.boxes = o.boxes || null;
   }
-  key(tx, ty, r) { return tx + ',' + ty + ',' + r; }
   empty(tx, ty) {
     if (!this.boxes) return false; const T = this.T, x0 = tx * T, y0 = ty * T - this.yoff, x1 = x0 + T, y1 = y0 + T;
     for (const b of this.boxes) if (b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0) return false; return true;
   }
   render(tx, ty, res) {
-    const T = this.T, px = Math.round(T * res), k = px / T, c = makeCanvas(px, px), g = c.getContext('2d');
-    this.drawInto(g, tx, ty, k, 0);
-    // the storybook look: the tile is a piece of printed card (fibres, a pale cut edge, a shadow on what's behind)
-    if (STORY.on) storyCut(c, k, (sg, m) => this.drawInto(sg, tx, ty, k, m), tx * T, ty * T - this.yoff, this.cut);
-    return c;
+    const T = this.T, px = Math.round(T * res), k = res;
+    if (!STORY.on) { const c = makeCanvas(px + 1, px + 1); this.drawInto(c.getContext('2d'), tx, ty, k, 0); c.mp = 0; c.px = px + 1; return c; }
+    // the storybook: the tile is a piece of printed card (fibres, a pale cut edge, a shadow on what's behind). It is drawn
+    // once, with a margin all round so its edges are right at the tile's border, then given its edge and shadow, and the
+    // middle is kept (a pixel over, so neighbouring tiles always meet).
+    const cut = this.cut || CUT, mp = Math.ceil(cut.margin * k), m = mp / k, big = makeCanvas(px + 2 * mp + 1, px + 2 * mp + 1);
+    this.drawInto(big.getContext('2d'), tx, ty, k, m); storyCut(big, k, null, tx * T - m, ty * T - this.yoff - m, cut);
+    big.mp = mp; big.px = px + 1; return big; // kept whole; only its middle is ever drawn
   }
   drawInto(g, tx, ty, k, m) { // the tile's content, with a margin of m world units all round (for the cut-out's edges)
     const T = this.T; g.setTransform(k, 0, 0, k, m * k, m * k); g.translate(-tx * T, -ty * T + this.yoff);
@@ -916,51 +924,55 @@ class TileLayer {
     const fn = STORY.on && this.storyFn ? this.storyFn : this.drawFn; // the storybook has its own art for some layers
     fn.call(this, STORY.on ? storyCtx(g) : g, rect); // printed
   }
+  // the cached cuts of tile (tx, ty), and the one closest in scale to res
+  get(tx, ty) { return this.cache.get(tx + ',' + ty); }
+  add(tx, ty, res) { const c = this.render(tx, ty, res), e = { c, r: res, last: View.frame }, key = tx + ',' + ty; let L = this.cache.get(key); if (!L) this.cache.set(key, L = []);
+    const old = L.findIndex(f => f.r === res); if (old >= 0) { this.px -= L[old].c.width * L[old].c.height; L[old].c.width = L[old].c.height = 0; L.splice(old, 1); }
+    L.push(e); this.n++; this.px += c.width * c.height; this.evict(); return e; }
   draw(ctx, scale = 1) {
     const v = View, p = this.p, T = this.T, z = layerZoom(p), d = v.dpr * scale, hw = v.sw / 2 / z, hh = v.sh / 2 / z;
-    const res = quantRes(z * v.dpr * this.resMul, this.maxRes);
+    const res = tileRes(z * d * this.resMul, this.maxRes), settling = performance.now() - ZOOM.t < 220;
     const lcx = v.cx * p, lcy = v.cy * this.py; // layer-space centre
     const lx0 = lcx - hw, lx1 = lcx + hw, ly0 = lcy - hh, ly1 = lcy + hh;
     const b = this.b; const bx0 = b[0], bx1 = b[2], by0 = b[1] + this.yoff, by1 = b[3] + this.yoff;
     const tx0 = Math.floor(Math.max(lx0, bx0) / T), tx1 = Math.floor(Math.min(lx1, bx1 - 0.01) / T);
     const ty0 = Math.floor(Math.max(ly0, by0) / T), ty1 = Math.floor(Math.min(ly1, by1 - 0.01) / T);
     ctx.setTransform(1, 0, 0, 1, -(this.offX || 0), -(this.offY || 0)); // offset: drawing into a buffer that starts there
-    const ox = v.sw / 2 - lcx * z, oy = v.sh / 2 - lcy * z;
+    const ox = v.sw / 2 - lcx * z, oy = v.sh / 2 - lcy * z, exactScale = Math.abs(res - z * d) < 0.002;
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       if (this.empty(tx, ty)) continue;
-      const k = this.key(tx, ty, res); let e = this.cache.get(k);
+      const L = this.get(tx, ty); let e = L && L.find(f => f.r === res);
       if (!e) {
-        let fb = null;
-        if (tileBudget <= 0) { for (const r of RES_STEPS) { const f = this.cache.get(this.key(tx, ty, r)); if (f && (!fb || Math.abs(r - res) < Math.abs(fb.r - res))) fb = f; } }
-        if (fb) { e = fb; tilePending = true; } else { tileBudget--; e = { c: this.render(tx, ty, res), r: res, last: View.frame }; this.cache.set(k, e); this.evict(); }
+        let fb = null; if (L) for (const f of L) if (!fb || Math.abs(f.r - res) < Math.abs(fb.r - res)) fb = f;
+        if (fb && (tileBudget <= 0 || settling)) { e = fb; tilePending = true; } else { tileBudget--; e = this.add(tx, ty, res); }
       }
       e.last = v.frame;
-      const X0 = Math.round((ox + tx * T * z) * d), X1 = Math.round((ox + (tx + 1) * T * z) * d);
-      const Y0 = Math.round((oy + ty * T * z) * d), Y1 = Math.round((oy + (ty + 1) * T * z) * d);
-      ctx.drawImage(e.c, X0, Y0, X1 - X0, Y1 - Y0);
+      const X0 = Math.round((ox + tx * T * z) * d), Y0 = Math.round((oy + ty * T * z) * d);
+      const c = e.c, mp = c.mp, n = c.px;
+      if (e.r === res && exactScale) ctx.drawImage(c, mp, mp, n, n, X0, Y0, n, n); // a plain copy
+      else { const X1 = Math.round((ox + (tx + 1) * T * z) * d), s = (X1 - X0) / (T * e.r); ctx.drawImage(c, mp, mp, n, n, X0, Y0, n * s, n * s); }
     }
   }
-  prefetch(margin) { // warm one nearby tile per call
-    if (tileBudget <= 0) return; const v = View, T = this.T, z = layerZoom(this.p), res = quantRes(z * v.dpr * this.resMul, this.maxRes), hw = v.sw / 2 / z, hh = v.sh / 2 / z;
+  prefetch(margin) { // warm one nearby tile per call (not while a zoom is settling)
+    if (tileBudget <= 0 || performance.now() - ZOOM.t < 400) return; const v = View, T = this.T, z = layerZoom(this.p), res = tileRes(z * v.dpr * this.resMul, this.maxRes), hw = v.sw / 2 / z, hh = v.sh / 2 / z;
     margin /= Math.max(1, z); // zoomed in, the same screen margin is less world
-    let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height; const tp = Math.round(T * res) ** 2;
-    if (px + tp > this.maxPx * TILE_MEM * 0.8 || this.cache.size >= this.maxTiles - 2) return; // never prefetch into eviction
+    const tp = Math.round(T * res) ** 2;
+    if (this.px + tp > this.maxPx * TILE_MEM * 0.8 || this.n >= this.maxTiles - 2) return; // never prefetch into eviction
     const lcx = v.cx * this.p, lcy = v.cy * this.py; const b = this.b;
     const tx0 = Math.floor(Math.max(lcx - hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + hw + margin, b[2] - 0.01) / T);
     const ty0 = Math.floor(Math.max(lcy - hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + hh + margin, b[3] + this.yoff - 0.01) / T);
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
-      if (this.empty(tx, ty)) continue; const k = this.key(tx, ty, res); if (this.cache.has(k)) continue;
-      tileBudget--; this.cache.set(k, { c: this.render(tx, ty, res), r: res, last: v.frame }); this.evict(); return;
+      if (this.empty(tx, ty)) continue; const L = this.get(tx, ty); if (L && L.some(f => f.r === res)) continue;
+      tileBudget--; this.add(tx, ty, res); return;
     }
   }
-  evict() { // LRU, bounded by tile count and by total pixels (memory on phones)
-    let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height;
-    const maxPx = this.maxPx * TILE_MEM; if (this.cache.size <= this.maxTiles && px <= maxPx) return;
-    const arr = [...this.cache.entries()].sort((a, b) => a[1].last - b[1].last);
-    while ((this.cache.size > this.maxTiles || px > maxPx) && arr.length > 1) { const [k, e] = arr.shift(); if (e.last === View.frame) break; px -= e.c.width * e.c.height; this.cache.delete(k); e.c.width = e.c.height = 0; } // zero the size so the memory goes back at once
+  evict() { // LRU, bounded by tile count and by total pixels (memory on phones); a tile in use this frame is never dropped
+    const maxPx = this.maxPx * TILE_MEM; if (this.n <= this.maxTiles && this.px <= maxPx) return;
+    const all = []; for (const [k, L] of this.cache) for (const e of L) all.push([k, e]); all.sort((a, b) => a[1].last - b[1].last);
+    for (const [k, e] of all) { if (this.n <= this.maxTiles && this.px <= maxPx) break; if (e.last === View.frame) break;
+      const L = this.cache.get(k), i = L.indexOf(e); L.splice(i, 1); if (!L.length) this.cache.delete(k); this.n--; this.px -= e.c.width * e.c.height; e.c.width = e.c.height = 0; } // zero the size so the memory goes back at once
   }
-
-  flush() { for (const e of this.cache.values()) e.c.width = e.c.height = 0; this.cache.clear(); }
+  flush() { for (const L of this.cache.values()) for (const e of L) e.c.width = e.c.height = 0; this.cache.clear(); this.n = 0; this.px = 0; }
 }
 // sets ctx transform for drawing world-space (p = parallax factor)
 function worldXform(ctx, p = 1) {
@@ -1041,8 +1053,9 @@ function pastelStr(s) {
   if (PASTEL.size > 6000) PASTEL.clear(); PASTEL.set(s, v); return v;
 }
 // wrap a 2D context so whatever is drawn through it comes out printed (o.pastel: in the animals' paper colours too)
-function storyCtx(g, o) {
-  let path = new Path2D(), fillG = null, strokeG = null; const pa = !!(o && o.pastel);
+function storyCtx(g, o) { // (one wrapper per context and kind, made once: wrapping every frame was a steady source of garbage)
+  const pa = !!(o && o.pastel), key = pa ? '_scP' : '_scN'; if (g[key]) return g[key];
+  let path = new Path2D(), fillG = null, strokeG = null;
   const own = {
     createLinearGradient(x0, y0, x1, y1) { return new PrintGrad('lin', [x0, y0, x1, y1], pa); },
     createRadialGradient(x0, y0, r0, x1, y1, r1) { return new PrintGrad('rad', [x0, y0, r0, x1, y1, r1], pa); },
@@ -1066,7 +1079,7 @@ function storyCtx(g, o) {
     },
   };
   const bound = {};
-  return new Proxy(g, {
+  return g[key] = new Proxy(g, {
     get(t, k) { if (k === 'fillStyle') return fillG || t.fillStyle; if (k === 'strokeStyle') return strokeG || t.strokeStyle;
       if (Object.prototype.hasOwnProperty.call(own, k)) return own[k]; const v = t[k]; return typeof v === 'function' ? (bound[k] || (bound[k] = v.bind(t))) : v; },
     set(t, k, v) {
@@ -1078,14 +1091,14 @@ function storyCtx(g, o) {
   });
 }
 // ---- 2. card: paper fibres, a pale cut edge, a soft shadow on the layer behind ----
-// Every sheet of card casts a soft, warm shadow round its edge onto whatever stands behind it: that halo is what makes
+// Every sheet of card casts a crisp, warm shadow (offset, never blurred) onto whatever stands behind it: that is what makes
 // stacked layers read as paper at different depths. pfill fills a shape as such a sheet; the shadow scales with the
 // current transform, so it looks the same at any zoom and in any cached tile.
-const SB_SHADOW = 'rgba(104,64,88,0.3)';
+const SB_SHADOW = 'rgba(104,64,88,0.22)';
 const PF = { off: false }; // off while a piece's bare silhouette is drawn (its shadow comes later, from storyCut)
 function shadowOn(g, d = 1, col = SB_SHADOW) {
   if (PF.off) return; const m = g.getTransform(), k = Math.hypot(m.a, m.b) || 1;
-  g.shadowColor = col; g.shadowBlur = 7 * k * d; g.shadowOffsetX = 0.6 * k * d; g.shadowOffsetY = 2.2 * k * d;
+  g.shadowColor = col; g.shadowBlur = 0; g.shadowOffsetX = 1.2 * k * d; g.shadowOffsetY = 2.6 * k * d; // a crisp, hard-edged shadow, as printed: no blur
 }
 function pfill(g, P, col, d = 1, rule) { g.save(); shadowOn(g, d); g.fillStyle = col; if (rule) g.fill(P, rule); else g.fill(P); g.restore(); }
 function withShadow(g, d, fn) { g.save(); shadowOn(g, d); fn(); g.restore(); }
@@ -1100,27 +1113,32 @@ function fibrePattern(g) { // a sheet of card: fine, faint mottling and a few fi
   }
   return g.createPattern(FIBRE, 'repeat');
 }
-const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(96,58,84,0.32)', blur: 9, sx: 0.8, sy: 2.6, margin: 22 };
-const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', blur: 7, sy: 2.2, sh: 'rgba(60,70,80,0.3)', margin: 18 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.28)', blur: 10, sy: 4, margin: 22 };
-// c: a printed piece already drawn; k: canvas px per world unit; drawM(g, m) draws the same piece again with a margin
-// of m world units all round; (wx, wy): the piece's world origin, so the fibres stay put across tiles
+const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(96,58,84,0.22)', sx: 1.6, sy: 3.4, margin: 12 };
+const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', sx: 1.4, sy: 2.8, sh: 'rgba(60,70,80,0.2)', margin: 10 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.2)', sx: 2.5, sy: 5, margin: 14 };
+// The cut edge and shadow of a printed piece c (k: canvas px per world unit; (wx, wy): its world origin, so the fibres
+// stay put across tiles). The piece's silhouette is c's own alpha, so c must be drawn with a margin of at least
+// cut.margin world units round whatever part of it is kept (the tile layers draw a margin and keep the middle). For a
+// sprite drawn edge to edge, drawM(g, m) draws it again with such a margin, and its silhouette is taken from that.
 function storyCut(c, k, drawM, wx, wy, cut = CUT) {
-  const g = c.getContext('2d'), W = c.width, H = c.height, mp = Math.round(cut.margin * k);
+  const g = c.getContext('2d'), W = c.width, H = c.height, mp = drawM ? Math.round(cut.margin * k) : 0;
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
   // fibres on the printed surface
   g.globalCompositeOperation = 'source-atop'; const pat = fibrePattern(g), fs = Math.max(0.6, k * 0.8);
   g.translate(-wx * k % (256 * fs), -wy * k % (256 * fs)); g.scale(fs, fs); g.fillStyle = pat; g.fillRect(0, 0, W / fs + 512, H / fs + 512);
   g.setTransform(1, 0, 0, 1, 0, 0);
-  // the piece's bare silhouette (no shadows of its own), with a margin so edges near the tile border come out right
-  const s = makeCanvas(W + mp * 2, H + mp * 2), sg = s.getContext('2d'); PF.off = true; try { drawM(sg, cut.margin); } finally { PF.off = false; }
-  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-in';
-  // the cut edge: a pale line where the card's top edge catches the light
-  sg.fillStyle = cut.rim; sg.fillRect(0, 0, s.width, s.height);
-  g.globalCompositeOperation = 'destination-over'; g.drawImage(s, -mp, -mp - Math.max(0.75, cut.rimW * k));
-  // and its soft shadow on what stands behind (drawn far off and thrown back, so only the shadow lands)
-  sg.fillStyle = '#000'; sg.fillRect(0, 0, s.width, s.height);
-  const OFF = W + H + mp * 4 + 200; g.shadowColor = cut.sh; g.shadowBlur = cut.blur * k; g.shadowOffsetX = cut.sx * k + OFF; g.shadowOffsetY = cut.sy * k;
-  g.drawImage(s, -mp - OFF, -mp);
+  if (!drawM) { // the piece's silhouette is its own alpha: draw it onto itself, far off, so only its shadow (the silhouette, in one colour) lands
+    const OFF = W + H + 100; g.globalCompositeOperation = 'destination-over'; g.shadowBlur = 0;
+    g.shadowColor = cut.rim; g.shadowOffsetX = OFF; g.shadowOffsetY = -Math.max(0.75, cut.rimW * k); g.drawImage(c, -OFF, 0);
+    g.shadowColor = cut.sh; g.shadowOffsetX = OFF + cut.sx * k; g.shadowOffsetY = cut.sy * k; g.drawImage(c, -OFF, 0);
+    g.restore(); return;
+  }
+  const s = makeCanvas(W + mp * 2, H + mp * 2), sg = s.getContext('2d');
+  if (drawM) { PF.off = true; try { drawM(sg, cut.margin); } finally { PF.off = false; } sg.setTransform(1, 0, 0, 1, 0, 0); } else sg.drawImage(c, 0, 0);
+  sg.globalCompositeOperation = 'source-in';
+  // the cut edge: a pale line where the card's top edge catches the light; then its crisp shadow on what stands behind
+  g.globalCompositeOperation = 'destination-over';
+  sg.fillStyle = cut.rim; sg.fillRect(0, 0, s.width, s.height); g.drawImage(s, -mp, -mp - Math.max(0.75, cut.rimW * k));
+  sg.fillStyle = cut.sh; sg.fillRect(0, 0, s.width, s.height); g.drawImage(s, -mp + cut.sx * k, -mp + cut.sy * k);
   g.restore(); s.width = s.height = 0;
 }
 // ---- 3. puppets: an animal drawn off the page, then set on it with a cut edge and a shadow ----
@@ -1128,21 +1146,22 @@ const PUP = { c: null, s: null }, PUP_O = { pastel: true };
 // pieces of a puppet cut as separate sheets (a wing over the body, the head over the neck) cast a soft shadow on the
 // sheet beneath: paperSh(g, d) before such a fill, paperSh(g, 0) after
 function paperSh(g, d) { if (!STORY.on) return; if (d) shadowOn(g, d, 'rgba(70,46,80,0.3)'); else { g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetX = g.shadowOffsetY = 0; } }
+// Each frame an animal is drawn off the page at full resolution, then set on it: a pale cut edge (its silhouette, offset a
+// little each way, behind it) and a crisp shadow, offset down and to the right.
 function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   const v = View, k = v.z * v.dpr, W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
   if (W < 4 || H < 4 || W > 2400 || H > 2400) { fn(storyCtx(ctx, PUP_O)); return; }
   if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { PUP.c = makeCanvas(Math.max(W, PUP.c ? PUP.c.width : 0), Math.max(H, PUP.c ? PUP.c.height : 0)); PUP.s = makeCanvas(PUP.c.width, PUP.c.height); }
   const c = PUP.c, g = c.getContext('2d'), s = PUP.s, sg = s.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W + 2, H + 2);
-  g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O));
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = fibrePattern(g); g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+  g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O)); g.setTransform(1, 0, 0, 1, 0, 0);
   sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0);
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
-  const X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * v.dpr * Math.min(1.6, v.z));
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const ga = ctx.globalAlpha;
-  for (const [a, b] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, -r * 1.3], [0, r * 1.3]]) ctx.drawImage(s, 0, 0, W, H, X + a, Y + b, W, H); // the cut edge
-  const zk = v.dpr * Math.min(1.6, v.z); ctx.shadowColor = 'rgba(84,52,76,0.34)'; ctx.shadowOffsetX = 1.5 * zk; ctx.shadowOffsetY = 4 * zk; ctx.shadowBlur = 7 * zk;
-  ctx.globalAlpha = ga; ctx.drawImage(c, 0, 0, W, H, X, Y, W, H);
+  const X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * v.dpr * Math.min(1.6, v.z)), zk = v.dpr * Math.min(1.6, v.z);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (const [a, b] of [[-r, -r * 0.8], [r, -r * 0.8], [0, -r * 1.3], [0, r]]) ctx.drawImage(s, 0, 0, W, H, X + a, Y + b, W, H); // the cut edge
+  ctx.shadowColor = 'rgba(84,52,76,0.26)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 2 * zk; ctx.shadowOffsetY = 4 * zk; // the shadow
+  ctx.drawImage(c, 0, 0, W, H, X, Y, W, H);
   ctx.restore();
 }
 
@@ -1382,7 +1401,7 @@ const MTN_FACETS = [ // sunlit flanks: down the right slope from each summit, ba
 const MTN_FRONT = [[-1700, 34], [-1600, 30], [-1450, 46], [-1300, 38], [-1150, 52], [-1000, 40], [-850, 30], [-700, 44], [-560, 58], [-420, 46], [-280, 34], [-140, 44], [0, 56],
   [140, 46], [280, 36], [420, 48], [560, 62], [700, 50], [840, 38], [980, 46], [1120, 58], [1260, 48], [1400, 36], [1540, 44], [1680, 54], [1820, 42], [1950, 36], [2050, 40]];
 { const p = 0.06, B = baseY(p);
-  BG.hills = new TileLayer({ p, resMul: 0.45, maxRes: 0.8, T: 512, bounds: [-1700, B - 260, 2000, 1800], draw(g, r) {
+  BG.hills = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1700, B - 260, 2000, 1800], draw(g, r) {
     const line = MTN_BACK.map(([x, h]) => [x, B - h]);
     const sil = () => { g.beginPath(); g.moveTo(-1700, 1800); pathOpen(g, line, 0.35, false); g.lineTo(2000, 1800); g.closePath(); };
     sil(); const gr = g.createLinearGradient(0, B - 190, 0, B + 40); gr.addColorStop(0, hz('#6e86a2', 0.5)); gr.addColorStop(1, hz('#93a7b6', 0.62)); g.fillStyle = gr; g.fill();
@@ -1455,7 +1474,7 @@ const RIDGE_RUINS = [['tower', -560, 1, 0], ['keep', 200, 0.95, 0], ['aqueduct',
 const FOREST_RUINS = [['chapel', -150, 1.5, 0], ['circle', 560, 1.45, 0], ['menhir', 1350, 1.6, 0], ['tower', 2100, 1.25, 0], ['wall', -900, 1.35, 0]];
 const FRINGE = [[0, 4], [6, 6.5], [11, 5], [17, 7.5], [22, 5.5], [28, 4], [33, 6], [39, 8], [45, 5.5]]; // repeats every 52
 { const p = 0.15, B = baseY(p);
-  BG.ridge = new TileLayer({ p, resMul: 0.5, maxRes: 0.9, T: 512, bounds: [-1600, B - 200, 2400, 1800], draw(g, r) {
+  BG.ridge = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 200, 2400, 1800], draw(g, r) {
     const hb = x => knotY(RIDGE_BACK, x);
     g.fillStyle = hz('#40605a', 0.46); g.beginPath();
     for (let x0 = Math.floor((r.x0 - 60) / 52) * 52; x0 < r.x1 + 60; x0 += 52) for (const [dx, h] of FRINGE) { const x = x0 + dx; lobe(g, x, B - hb(x) - h * 0.35, h * 0.62, h * 0.6, 6, dx); }
@@ -1485,7 +1504,7 @@ const FOREST_RUN = [[0, -1600, 1], [1, -1050, 0.95], [2, -500, 1.05], [0, 50, 0.
 const FIR = [[0, -1], [0.2, -0.78], [0.12, -0.76], [0.36, -0.5], [0.2, -0.48], [0.5, -0.2], [0.28, -0.18], [0.62, 0.06], [-0.62, 0.06], [-0.3, -0.18], [-0.5, -0.2], [-0.22, -0.48], [-0.38, -0.5], [-0.14, -0.76], [-0.2, -0.78]];
 const FIR_LIT = [[0, -1], [0.2, -0.78], [0.12, -0.76], [0.36, -0.5], [0.2, -0.48], [0.5, -0.2], [0.28, -0.18], [0.62, 0.06], [0.1, 0.02], [0.04, -0.5]];
 { const p = 0.3, B = baseY(p);
-  BG.forest = new TileLayer({ p, resMul: 0.6, maxRes: 1.1, T: 512, bounds: [-1600, B - 160, 2800, 1800], draw(g, r) {
+  BG.forest = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 160, 2800, 1800], draw(g, r) {
     for (const row of [0, 1]) {
       const k = row ? 0.3 : 0.42, by = B + row * 6, hs = row ? 1 : 0.86, off = row ? 0 : 270;
       const C = { dk: hz(row ? '#2c4636' : '#34503f', k), mid: hz(row ? '#3e5e43' : '#45634a', k), lit: hz(row ? '#5e7c52' : '#64805a', k + 0.03) };
@@ -1549,7 +1568,7 @@ function motifTree(g, m, x, base, s, flip, C, leaf) {
   if (m.flat) g.restore();
 }
 { const p = 0.55, B = baseY(p);
-  BG.mid = new TileLayer({ p, resMul: 0.8, maxRes: 2, T: 512, bounds: [-1500, B - 280, 3600, 1800], draw(g, r) {
+  BG.mid = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 280, 3600, 1800], draw(g, r) {
     // trees standing behind the rise come first, so the crest of the land hides their feet
     let banded = false;
     const band = () => { banded = true; bandFill(g, r, B + 2, x => hillY('m', x), hz('#7a9150', 0.16), hz('#5e7a3a', 0.1)); crestRim(g, r, x => B + 2 - hillY('m', x), hz('#a4b878', 0.16)); };
@@ -1599,7 +1618,7 @@ function turf(g, x0, x1, rows, yAt, skip) {
 }
 const NEAR_TURF = [[4, 9, 0, 5, 'rgba(150,160,80,0.4)'], [11, 12, 0.5, 6, 'rgba(70,95,40,0.45)'], [22, 16, 0.25, 7, 'rgba(70,95,40,0.4)'], [36, 21, 0.7, 8, 'rgba(60,82,34,0.38)']];
 { const p = 0.8, B = baseY(p);
-  BG.near = new TileLayer({ p, resMul: 0.9, maxRes: 2.4, T: 512, bounds: [-1500, B - 160, 4500, 1800], draw(g, r) {
+  BG.near = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 160, 4500, 1800], draw(g, r) {
     const yAt = x => B + 2 - hillY('n', x);
     bandFill(g, r, B + 2, x => hillY('n', x), hz('#78924a', 0.06), hz('#5b7637', 0.03));
     crestRim(g, r, yAt, hz('#a3b76e', 0.06));
@@ -2371,7 +2390,7 @@ function makeCloud(puffs) {
   const cut = g.createLinearGradient(0, base - 6, 0, base + 14); cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(1, 'rgba(0,0,0,1)'); g.fillStyle = cut; g.fillRect(0, base - 6, w, h);
   return c;
 }
-function rebuildClouds() { for (const cl of CLOUDS) { const t = CLOUD_TINT[cl.layer]; cl.spr = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], false, t) : makeCloud(CLOUD_SHAPES[cl.k]); cl.sprN = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], true, t) : null; } }
+function rebuildClouds() { for (const cl of CLOUDS) { cl.cut = null; const t = CLOUD_TINT[cl.layer]; cl.spr = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], false, t) : makeCloud(CLOUD_SHAPES[cl.k]); cl.sprN = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], true, t) : null; } }
 // the night sky: a fixed star chart [x 0-999, height 0-750, size]
 const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199 37 5,223 248 10,246 610 4,268 140 6,291 377 8,315 22 4,338 205 5,359 466 11,383 89 6,404 318 4,' +
   '428 555 5,451 171 9,470 41 5,493 262 6,517 690 4,539 128 7,560 401 5,584 9 10,606 233 4,627 506 6,649 77 5,672 351 13,694 160 4,716 598 6,739 28 7,760 286 5,783 441 4,' +
@@ -2434,13 +2453,21 @@ function drawSky(ctx) {
   // each cloud is a cut-out at its own depth (parallax c.p): it pans and zooms with that depth about the middle of the screen,
   // sits a fixed height above the horizon, and wraps round a loop of sky wider than the widest view (fixed by the screen's size,
   // never by the zoom, so zooming can't make the clouds jump)
+  let cloudCuts = 2; // (at most two clouds re-cut a frame, after a zoom)
   const z0 = v.zmin || v.z, S = Math.ceil((v.sw / z0 + 1300) / 200) * 200, H0 = Math.max(300, v.sh * 0.62), k0 = Math.max(0.7, z0 * 0.8);
   for (const c of CLOUDS) {
     c.x += c.v * (1 + W.wind) * (W.fdt || 0.016); if (c.x > 1e6) c.x -= 1e6;
     if (!c.spr || (c.layer !== 1 && !STORY.on)) continue; // the extra layers belong to the storybook
     const zc = layerZoom(c.p), rel = zc / z0, X = ((c.x - v.cx * c.p + S / 2) % S + S) % S - S / 2, k = k0 * rel;
-    const sx = v.sw / 2 + X * zc, sy = hy - (1 - c.y * 1.2) * H0 * rel, w = c.spr.width * c.s * k, h = c.spr.height * c.s * k;
-    if (STORY.on && c.sprN) { ctx.globalAlpha = 1; ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(c.sprN, sx - w / 2, sy - h / 2, w, h); } continue; } // paper is opaque
+    const sx = v.sw / 2 + X * zc, sy = hy - (1 - c.y * 1.2) * H0 * rel, w = 640 * c.s * k, h = 220 * c.s * k;
+    if (sx + w / 2 < 0 || sx - w / 2 > v.sw || sy + h / 2 < 0 || sy - h / 2 > v.sh) continue; // out of sight
+    if (STORY.on && c.sprN) { // paper is opaque. Each cloud is kept cut at the size it is shown, so it is drawn as a plain copy
+      const q = c.s * k * v.dpr, C = c.cut; if ((!C || Math.abs(C.q / q - 1) > 0.04) && cloudCuts-- > 0) { const t = CLOUD_TINT[c.layer]; c.cut = { q, d: makePaperCloud(CLOUD_SHAPES[c.k], false, t, q), n: makePaperCloud(CLOUD_SHAPES[c.k], true, t, q) }; }
+      const E = c.cut, D = v.dpr; ctx.globalAlpha = 1;
+      if (E && Math.abs(E.q / q - 1) <= 0.04) { const X0 = Math.round((sx - w / 2) * D) / D, Y0 = Math.round((sy - h / 2) * D) / D, ew = E.d.width / D, eh = E.d.height / D;
+        ctx.drawImage(E.d, X0, Y0, ew, eh); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(E.n, X0, Y0, ew, eh); } }
+      else { const a = E ? E.d : c.spr, b = E ? E.n : c.sprN, sc = E ? q / E.q : 1; ctx.drawImage(a, sx - w / 2, sy - h / 2, E ? a.width / D * sc : w, E ? a.height / D * sc : h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(b, sx - w / 2, sy - h / 2, E ? b.width / D * sc : w, E ? b.height / D * sc : h); } }
+      continue; }
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
   }
   ctx.globalAlpha = 1;
@@ -2621,7 +2648,7 @@ const Water = {
     if (!this.reflC || this.reflC.width < w || this.reflC.height < D) this.reflC = makeCanvas(Math.max(w, this.reflC ? this.reflC.width : 0), Math.max(D, this.reflC ? this.reflC.height : 0));
     const rg = this.reflC.getContext('2d'); rg.setTransform(1, 0, 0, 1, 0, 0); rg.clearRect(0, 0, w, D); rg.drawImage(cv, sx0, syW - S, w, S, 0, 0, w, D);
     ctx.save(); worldXform(ctx, 1); this.path(ctx); ctx.clip(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const h = Math.max(2, Math.round(dpr * 1.5)), t = W.t, calm = 1 - W.rain * 0.6, sc = z * dpr;
+    const h = Math.max(3, Math.round(dpr * 2.5)), t = W.t, calm = 1 - W.rain * 0.6, sc = z * dpr;
     for (let j = 0; j < D; j += h) {
       const k = j / D, a = (STORY.on ? 0.3 : 0.6) * Math.pow(1 - k, 1.1) * calm; if (a < 0.01) break;
       const jw = j / sc, wx = (Math.sin(jw * 0.45 + t * 2.1) * (0.5 + W.wind * 1.5) + Math.sin(jw * 1.3 - t * 3.4) * 0.35 + W.rain * Math.sin(jw * 2.7 + t * 9) * 1.2) * sc * (0.5 + k * 1.2);
@@ -2978,7 +3005,7 @@ function sbSkyCols(t) {
 const SBSKY = { c: null, key: '', cx: 0, top: 0, mx: 0 };
 const SB_ARCS = 7;
 function sbSky(ctx, hy) {
-  const v = View, s = Math.min(2, v.dpr), sw = v.sw, sh = v.sh;
+  const v = View, s = Math.min(3, v.dpr), sw = v.sw, sh = v.sh;
   let [top, mid, bot] = sbSkyCols(W.dayT);
   if (W.rain > 0.02) { const gr = [176, 178, 196], k = W.rain * 0.55; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); }
   const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
@@ -2994,7 +3021,7 @@ function sbSky(ctx, hy) {
     g.fillStyle = rgbStr(top); g.fillRect(0, 0, w / s, h / s);
     // the buffer's horizon is at row Hc; the dome's centre sits dc below it
     const cx = sx + mx, cy = Hc + dc;
-    g.shadowColor = 'rgba(90,64,110,0.2)'; g.shadowBlur = 9 * s; g.shadowOffsetY = 2 * s;
+    g.shadowColor = 'rgba(90,64,110,0.14)'; g.shadowBlur = 0; g.shadowOffsetY = 4 * s; // each arc lies on the one behind, with a crisp shadow
     for (let i = SB_ARCS - 1; i >= 0; i--) {
       const u = i / SB_ARCS, col = u < 0.5 ? mixRgb(bot, mid, u * 2) : mixRgb(mid, top, (u - 0.5) * 2);
       g.fillStyle = rgbStr(col); g.beginPath(); g.arc(cx, cy, R0 + (R1 - R0) * Math.pow(i / (SB_ARCS - 1), 1.15), 0, TAU); g.fill();
@@ -3002,7 +3029,7 @@ function sbSky(ctx, hy) {
     SBSKY.cx = sx; SBSKY.top = Hc; SBSKY.mx = mx;
   }
   // set the buffer so its horizon lies on the horizon, shifted for the small drift of the sun since it was cut
-  ctx.drawImage(SBSKY.c, sx - SBSKY.cx - SBSKY.mx, hy - SBSKY.top, SBSKY.c.width / s, SBSKY.c.height / s);
+  { const D = v.dpr, dx = Math.round((sx - SBSKY.cx - SBSKY.mx) * D) / D, dy = Math.round((hy - SBSKY.top) * D) / D; ctx.drawImage(SBSKY.c, dx, dy, SBSKY.c.width / s, SBSKY.c.height / s); } // on whole device pixels: a plain copy, no resampling
   const zk = Math.min(1.6, layerZoom(0)); // the sun and moon are at infinity: they don't grow as you move in
   // stars
   if (W.night > 0.05) {
@@ -3015,7 +3042,7 @@ function sbSky(ctx, hy) {
     }
     ctx.globalAlpha = 1;
   }
-  ctx.save(); ctx.shadowColor = 'rgba(110,70,90,0.28)'; ctx.shadowBlur = 8 * v.dpr; ctx.shadowOffsetY = 2.5 * v.dpr;
+  ctx.save(); ctx.shadowColor = 'rgba(110,70,90,0.2)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 1.5 * v.dpr; ctx.shadowOffsetY = 3 * v.dpr;
   // the sun: a paper disc on a paler halo
   if (sunUp) {
     const y = hy - Math.sin(clamp(sp.u) * PI) * hy * 0.85 + 20, k = 1 - W.rain * 0.8; W.sunScreen = [sx, y];
@@ -3034,15 +3061,15 @@ function sbSky(ctx, hy) {
   ctx.restore();
 }
 // the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, flat along the bottom
-function makePaperCloud(puffs, night, tint) {
-  const w = 640, h = 220, base = 150, c = makeCanvas(w, h), g = c.getContext('2d');
+function makePaperCloud(puffs, night, tint, q = 1) { // q: the scale it is cut at (it is cached at the size it is shown)
+  const w = 640, h = 220, base = 150, c = makeCanvas(Math.ceil(w * q), Math.ceil(h * q)), g = c.getContext('2d');
   const sheet = (x, col, dx, dy, k, cut) => { x.save(); x.beginPath(); x.rect(-50, -50, w + 100, base + 50 + cut); x.clip(); x.fillStyle = col; x.beginPath();
     for (const [px, py, r] of puffs) { x.moveTo(px + dx + r * k, py + dy); x.arc(px + dx, py + dy, r * k, 0, TAU); } x.fill(); x.restore(); };
-  const draw = (x, m, sh) => { x.setTransform(1, 0, 0, 1, m, m);
+  const draw = (x, m, sh) => { x.setTransform(q, 0, 0, q, m * q, m * q);
     sheet(x, tint ? (night ? tint.nback : tint.back) : night ? '#8783b6' : '#f5d9e2', 14, -10, 0.98, -6);
-    if (sh) { x.shadowColor = 'rgba(110,90,140,0.3)'; x.shadowBlur = 8; x.shadowOffsetY = 3; }
+    if (sh) { x.shadowColor = 'rgba(110,90,140,0.2)'; x.shadowBlur = 0; x.shadowOffsetX = 2 * q; x.shadowOffsetY = 4 * q; }
     sheet(x, tint ? (night ? tint.nfront : tint.front) : night ? '#b3b0d4' : '#fffaf2', 0, 0, 0.86, 4); x.shadowColor = 'rgba(0,0,0,0)'; };
-  draw(g, 0, true); storyCut(c, 1, (x, m) => draw(x, m, false), 0, 0, CUT_CLOUD); return c;
+  draw(g, 0, true); storyCut(c, q, (x, m) => draw(x, m, false), 0, 0, CUT_CLOUD); return c;
 }
 // ---------- the book: the scene seen through a pop-up page ----------
 // Three sheets of card frame the window, each cut a little wider than the one behind, so their edges step inward like
@@ -3063,13 +3090,13 @@ function drawBookFrame(ctx) {
       if (scallop) { const n = Math.max(3, Math.round((x1 - x0 - r * 2) / 22)), bw = (x1 - x0 - r * 2) / n; for (let i = 0; i < n; i++) { const a = x0 + r + i * bw; P.quadraticCurveTo(a + bw / 2, y0 + t * 1.3, a + bw, y0); } }
       else P.lineTo(x1 - r, y0);
       P.quadraticCurveTo(x1, y0, x1, y0 + r); P.lineTo(x1, y1); P.closePath();
-      g.save(); g.shadowColor = 'rgba(90,50,70,0.32)'; g.shadowBlur = 8 * d; g.shadowOffsetY = 2 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
+      g.save(); g.shadowColor = 'rgba(90,50,70,0.22)'; g.shadowBlur = 0; g.shadowOffsetX = 1.5 * d; g.shadowOffsetY = 3 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
     };
     sheet(t * 3, '#eeaeb2'); sheet(t * 2, '#f5c8ae'); sheet(t, BOOK_EDGE.top, true);
     // the open pages: two leaves curving down into the gutter, their edges showing as fine lines
     const cx = SW / 2, yTop = x => { const k = Math.abs(x - cx) / cx; return SH - pb * (0.55 + 0.45 * Math.sin(PI * Math.min(1, k) * 0.9 + 0.1)) + Math.max(0, 0.06 - k) * pb * 4; };
     const P = new Path2D(); P.moveTo(-10, SH + 10); for (let x = -10; x <= SW + 10; x += 6) P.lineTo(x, yTop(x)); P.lineTo(SW + 10, SH + 10); P.closePath();
-    g.save(); g.shadowColor = 'rgba(90,50,70,0.3)'; g.shadowBlur = 10 * d; g.shadowOffsetY = -1 * d; g.fillStyle = BOOK_EDGE.bot; g.fill(P); g.restore();
+    g.save(); g.shadowColor = 'rgba(90,50,70,0.22)'; g.shadowBlur = 0; g.shadowOffsetY = -3 * d; g.fillStyle = BOOK_EDGE.bot; g.fill(P); g.restore();
     g.strokeStyle = 'rgba(214,158,150,0.55)'; g.lineWidth = 0.8;
     for (const dy of [pb * 0.18, pb * 0.34, pb * 0.5]) { g.beginPath(); for (let x = 0; x <= SW; x += 6) { const y = yTop(x) + dy; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
     g.strokeStyle = 'rgba(190,130,130,0.5)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(cx, yTop(cx)); g.lineTo(cx, SH); g.stroke();
@@ -3571,7 +3598,7 @@ function drawLeg(ctx, p, L, isFar, wet) {
 function wingShadow(ctx, g, body, a) {
   const m = ctx.getTransform(), D = 4000, sc = Math.hypot(m.a, m.b);
   ctx.save(); ctx.beginPath(); pathClosed(ctx, body, 1); ctx.clip();
-  ctx.shadowColor = `rgba(8,16,52,${0.42 * a})`; ctx.shadowBlur = 3.2 * sc;
+  ctx.shadowColor = `rgba(8,16,52,${0.32 * a})`; ctx.shadowBlur = 0; // a crisp shadow, as on paper
   const ox = 0.6, oy = 2.4; ctx.shadowOffsetX = m.a * ox + m.c * oy - m.a * D; ctx.shadowOffsetY = m.b * ox + m.d * oy - m.b * D;
   ctx.translate(D, 0); ctx.fillStyle = '#000'; ctx.beginPath(); pathClosed(ctx, g.band, 0.7); for (const f of g.proj) featherPath(ctx, f); ctx.fill();
   ctx.restore();
@@ -3590,7 +3617,7 @@ function drawBird(ctx, p, o = {}) {
   const gN = wingGeom(p.wings[0], 1, p.ba), gF = wingGeom(p.wings[1], -1, p.ba);
   // fast wingbeats leave a faint smear: ghosts of the wing where it was a moment ago
   const ghosts = (k, side, isFar) => {
-    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror) return; const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
+    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror || STORY.on) return; // (no motion blur on paper) const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
     const s = Math.min(1, (d - 0.12) / 0.3);
     for (const [u, al] of [[0.15, 0.07], [0.4, 0.1], [0.65, 0.15]]) { const w = {}; for (const key in b) w[key] = typeof b[key] === 'number' && typeof a[key] === 'number' ? lerp(a[key], b[key], u) : b[key];
       BA = base * al * s; ctx.globalAlpha = BA; drawWing(ctx, wingGeom(w, side, p.ba), isFar, wet, w.fold); }
@@ -3754,8 +3781,7 @@ function drawBeak(ctx, p, yaw) {
 function drawBirdShadow(ctx, x, y, h, size = 1) {
   const k = clamp(1 - h / 260); if (k <= 0) return;
   const rx = 24 * size * (1 + h / 200), ry = 4.5 * size;
-  const g = ctx.createRadialGradient(x, y, 0, x, y, rx); g.addColorStop(0, `rgba(10,14,8,${0.35 * k * W.light})`); g.addColorStop(1, 'rgba(10,14,8,0)');
-  ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); ctx.translate(-x, -y); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rx, 0, TAU); ctx.fill(); ctx.restore();
+  ctx.fillStyle = `rgba(84,52,76,${0.2 * k})`; ctx.beginPath(); ctx.ellipse(x, y, rx * 0.8, ry * 0.75, 0, 0, TAU); ctx.fill(); // a crisp oval of shade, as cut from paper
 }
 
 // ===== 10_birdmotor.js =====
@@ -8195,7 +8221,7 @@ function onUp(e) {
   Input.ptrs.delete(e.pointerId);
   if (Input.mode === 'pinch') { if (Input.ptrs.size === 0) { Input.mode = null; Cam.pinch = null; } else { Cam.pinch = null; Input.mode = 'pan'; Input.panning = true; Input.lastS = [...Input.ptrs.values()][0]; } return; }
   const sx = e.clientX, sy = e.clientY, dt = performance.now() - Input.downT, moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
-  if (Input.mode === 'ind') { if (Indicator.hit(sx, sy)) glideTo(bird.cx, bird.cy); }
+  if (Input.mode === 'ind') Indicator.go(sx, sy);
   else if (Input.mode === 'handPending') { Hand.tapSelf(); }
   else if (Input.mode === 'hand') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; if (Hand.holding && Hand.speed > 420) Hand.letGo(true); }
   else if (Input.mode === 'pending' && moved < 10 && dt < 500) tapWorld(sx, sy);
@@ -8234,20 +8260,37 @@ function tapWorld(sx, sy) {
 }
 function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.t; Cam.auto = false; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
 // off-screen indicator for the bird
+// edge markers: a small paper tab at the screen's edge for each animal out of sight (the bird, its mate and young, the
+// squirrel), pointing the way; tap one to glide there
 const Indicator = {
-  pos: null, a: 0,
+  marks: new Map(),
+  targets() { const L = [];
+    for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.id || ''), b: f.b, x: f.b.cx, y: f.b.cy, col: f.role === 'main' ? '#5f8ff0' : f.role === 'mate' ? '#aab1cc' : '#8fa8dc' }); }
+    if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', x: SQ.x, y: SQ.y - 10, col: '#dc8a5a' });
+    return L; },
   update(dt) {
-    const [sx, sy] = toScreen(bird.cx, bird.cy); const m = 24; const off = sx < -10 || sx > View.sw + 10 || sy < -10 || sy > View.sh + 10;
-    this.a = damp(this.a, off && started ? 1 : 0, 3, dt);
-    if (off) { this.pos = [clamp(sx, m, View.sw - m), clamp(sy, m, View.sh - m)]; this.dir = Math.atan2(sy - this.pos[1], sx - this.pos[0]); }
+    const m = 24, seen = new Set(), placed = [];
+    for (const t of this.targets()) {
+      seen.add(t.key); let k = this.marks.get(t.key); if (!k) this.marks.set(t.key, k = { a: 0, pos: null, dir: 0 });
+      const [sx, sy] = toScreen(t.x, t.y), off = sx < -10 || sx > View.sw + 10 || sy < -10 || sy > View.sh + 10;
+      k.a = damp(k.a, off && started ? 1 : 0, 3, dt); k.t = t; k.col = t.col;
+      if (off) { let p = [clamp(sx, m, View.sw - m), clamp(sy, m, View.sh - m)];
+        for (const q of placed) if (dist(p[0], p[1], q[0], q[1]) < 34) { if (p[0] <= m || p[0] >= View.sw - m) p[1] = clamp(q[1] + (p[1] >= q[1] ? 34 : -34), m, View.sh - m); else p[0] = clamp(q[0] + (p[0] >= q[0] ? 34 : -34), m, View.sw - m); } // side by side, not stacked
+        k.pos = p; k.dir = Math.atan2(sy - p[1], sx - p[0]); placed.push(p); }
+    }
+    for (const [key, k] of this.marks) if (!seen.has(key)) { k.a = damp(k.a, 0, 3, dt); if (k.a < 0.01) this.marks.delete(key); }
   },
-  hit(sx, sy) { return this.a > 0.5 && this.pos && dist(sx, sy, this.pos[0], this.pos[1]) < 34; },
+  hit(sx, sy) { for (const k of this.marks.values()) if (k.a > 0.5 && k.pos && dist(sx, sy, k.pos[0], k.pos[1]) < 30) return k; return null; },
+  go(sx, sy) { const k = this.hit(sx, sy); if (k && k.t) glideTo(k.t.x, k.t.y); },
   draw(c) {
-    if (this.a < 0.02 || !this.pos) return; const [x, y] = this.pos;
-    c.setTransform(View.dpr, 0, 0, View.dpr, 0, 0); c.globalAlpha = this.a * 0.75;
-    c.fillStyle = 'rgba(10,20,30,0.35)'; c.beginPath(); c.arc(x, y, 15, 0, TAU); c.fill();
-    c.fillStyle = '#5f8ff0'; c.beginPath(); c.arc(x, y, 5, 0, TAU); c.fill();
-    c.strokeStyle = 'rgba(220,235,255,0.8)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x + Math.cos(this.dir) * 9, y + Math.sin(this.dir) * 9); c.lineTo(x + Math.cos(this.dir + 0.5) * 5, y + Math.sin(this.dir + 0.5) * 5); c.moveTo(x + Math.cos(this.dir) * 9, y + Math.sin(this.dir) * 9); c.lineTo(x + Math.cos(this.dir - 0.5) * 5, y + Math.sin(this.dir - 0.5) * 5); c.stroke();
+    c.setTransform(View.dpr, 0, 0, View.dpr, 0, 0);
+    for (const k of this.marks.values()) { if (k.a < 0.02 || !k.pos) continue; const [x, y] = k.pos, d = k.dir;
+      c.globalAlpha = k.a * 0.95;
+      c.fillStyle = 'rgba(104,64,88,0.25)'; c.beginPath(); c.arc(x + 1.5, y + 2.5, 14, 0, TAU); c.fill(); // a crisp paper shadow
+      c.fillStyle = '#fcf1e2'; c.beginPath(); c.arc(x, y, 14, 0, TAU); c.fill();
+      c.fillStyle = k.col; c.beginPath(); c.arc(x - Math.cos(d) * 2, y - Math.sin(d) * 2, 6, 0, TAU); c.fill();
+      c.fillStyle = '#6b4a66'; c.beginPath(); c.moveTo(x + Math.cos(d) * 12.5, y + Math.sin(d) * 12.5); c.lineTo(x + Math.cos(d + 0.42) * 7.5, y + Math.sin(d + 0.42) * 7.5); c.lineTo(x + Math.cos(d - 0.42) * 7.5, y + Math.sin(d - 0.42) * 7.5); c.closePath(); c.fill();
+    }
     c.globalAlpha = 1;
   },
 };
@@ -8285,39 +8328,41 @@ function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 
 // the slow changes of light, or when sharper tiles have finished loading
 const BGC = { c: null, g: null, key: '', t: -9, pending: false };
 const submerged = o => o.inWater && !o.held && !o.inJar && !o.cached && o.y - o.r * 0.5 > W.waterY + 1; // wholly under the surface
+// The landscape (far layers, middle distance, near rise, main plane) goes through a full-screen buffer, redrawn only
+// when the view changes or the light on the far layers does (not on a timer, which made a hitch every second). While the
+// camera is moving, the layers are drawn straight to the screen instead: the buffer would be redrawn every frame anyway.
+const farWash = s => clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3) * (STORY.on ? lerp(0.35, 1, W.night) : 1); // (paper keeps its colour by day)
+function drawLayers(g, wash) { drawFar(g, wash); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g); }
 function drawStatic(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
   if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
-  const key = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
-  if (key !== BGC.key || BGC.pending || W.t - BGC.t > 1.2 || (window.__skip && window.__skip.nocache)) {
+  const s = W.sky || skyAt(W.dayT), wa = farWash(s);
+  const cam = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
+  const key = cam + '|' + Math.round(wa * 60) + '|' + mixRgb(s.bot, s.top, 0.35).map(x => x >> 3).join('.');
+  const moving = cam !== BGC.cam; BGC.cam = cam;
+  if (moving && wa < 0.05 && !(window.__skip && window.__skip.nocache)) { tilePending = false; drawLayers(ctx, false); BGC.key = ''; return; }
+  if (key !== BGC.key || BGC.pending || (window.__skip && window.__skip.nocache)) {
     const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
-    drawFar(g); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g);
-    BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
+    drawLayers(g, true); BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(BGC.c, 0, 0);
 }
-// far layers go through a half-resolution buffer so they can take on the sky's colour at dusk and night
-let farC = null, farG = null;
-function drawFar(ctx) {
-  const v = View, k = 0.5, w = Math.ceil(v.sw * v.dpr * k), h = Math.ceil(v.sh * v.dpr * k);
-  if (!farC || farC.width !== w || farC.height !== h) { farC = makeCanvas(w, h); farG = farC.getContext('2d'); }
-  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr * k); // highest mountain
+// The far layers are drawn straight into the background buffer (empty at that point, the sky being drawn beneath it),
+// and take on the sky's colour at dusk and night: a wash laid only over what is already drawn there (wash: false when
+// drawing straight to the screen, by day, when the wash is too faint to matter).
+function drawFar(g, wash = true) {
+  const v = View, w = g.canvas.width, h = g.canvas.height;
+  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr); // highest mountain
   if (top >= h) return;
-  const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); // clear it all: stale rows above 'top' would bleed into the copy as a faint line
-  BG.hills.draw(g, k); BG.ridge.draw(g, k);
-  const s = W.sky || skyAt(W.dayT); const t = clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3) * (STORY.on ? lerp(0.35, 1, W.night) : 1); // (paper keeps its colour by day)
-  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.85); g.fillRect(0, top, w, h - top);
-  g.globalCompositeOperation = 'source-over';
-  const dpr = v.dpr; v.dpr = dpr * k; fogBand(g, 0.15, 0.35); v.dpr = dpr;
-  BG.forest.draw(g, k);
-  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.55); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over';
-  v.dpr = dpr * k; fogBand(g, 0.3, 0.28); v.dpr = dpr;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); const sc = (v.sh * v.dpr) / h; ctx.drawImage(farC, 0, top, w, h - top, 0, top * sc, v.sw * v.dpr, (h - top) * sc);
+  const s = W.sky || skyAt(W.dayT), t = farWash(s);
+  const lay = a => { if (!wash || a < 0.01) return; g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), a); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over'; };
+  BG.hills.draw(g); BG.ridge.draw(g); lay(t * 0.85); fogBand(g, 0.15, 0.35);
+  BG.forest.draw(g); lay(t * 0.55); fogBand(g, 0.3, 0.28);
 }
 function render() {
   const SK = window.__skip || {};
   const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
-  View.frame++; tileBudget = View.frame < 3 ? 999 : 1;
+  View.frame++; tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
   drawSky(S);
@@ -8359,7 +8404,8 @@ function render() {
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
     const down = sitsIn(b) ? 7 : 0; // settled down into the cup
-    if (STORY.on) drawPuppet(ctx, b.cx - 100 * sz, b.cy - 90 * sz + down, b.cx + 100 * sz, b.cy + 72 * sz + down, g => { g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); });
+    const wf = b.pose && b.pose.wings ? Math.min(b.pose.wings[0].fold, b.pose.wings[1].fold) : 0, ex = wf > 0.85 ? [88, 72, 60] : [100, 90, 72]; // wings folded: a tighter frame to redraw
+    if (STORY.on) drawPuppet(ctx, b.cx - ex[0] * sz, b.cy - ex[1] * sz + down, b.cx + ex[0] * sz, b.cy + ex[2] * sz + down, g => { g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); });
     else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(ctx, b.pose)); if (down) ctx.restore(); }
     if (b.held) drawObj(S, b.held);
     if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
@@ -8385,7 +8431,8 @@ function render() {
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   if (STORY.on) drawBookFrame(ctx);
   Indicator.draw(ctx);
-  if ((Q.work || 0) < 16 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); LIMBS.prefetch(260); }
+  // spare time this frame: cut a tile or two just beyond the screen, so panning rarely has to wait for one
+  if ((Q.work || 0) < 12) { const L = [MAIN, PROPS, LIMBS, BG.near, BG.mid, BG.forest, BG.ridge, BG.hills]; L[View.frame % L.length].prefetch(220); } // (only if no tile was cut this frame)
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
@@ -8560,7 +8607,7 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
 

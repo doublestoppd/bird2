@@ -66,8 +66,9 @@ function pastelStr(s) {
   if (PASTEL.size > 6000) PASTEL.clear(); PASTEL.set(s, v); return v;
 }
 // wrap a 2D context so whatever is drawn through it comes out printed (o.pastel: in the animals' paper colours too)
-function storyCtx(g, o) {
-  let path = new Path2D(), fillG = null, strokeG = null; const pa = !!(o && o.pastel);
+function storyCtx(g, o) { // (one wrapper per context and kind, made once: wrapping every frame was a steady source of garbage)
+  const pa = !!(o && o.pastel), key = pa ? '_scP' : '_scN'; if (g[key]) return g[key];
+  let path = new Path2D(), fillG = null, strokeG = null;
   const own = {
     createLinearGradient(x0, y0, x1, y1) { return new PrintGrad('lin', [x0, y0, x1, y1], pa); },
     createRadialGradient(x0, y0, r0, x1, y1, r1) { return new PrintGrad('rad', [x0, y0, r0, x1, y1, r1], pa); },
@@ -91,7 +92,7 @@ function storyCtx(g, o) {
     },
   };
   const bound = {};
-  return new Proxy(g, {
+  return g[key] = new Proxy(g, {
     get(t, k) { if (k === 'fillStyle') return fillG || t.fillStyle; if (k === 'strokeStyle') return strokeG || t.strokeStyle;
       if (Object.prototype.hasOwnProperty.call(own, k)) return own[k]; const v = t[k]; return typeof v === 'function' ? (bound[k] || (bound[k] = v.bind(t))) : v; },
     set(t, k, v) {
@@ -103,14 +104,14 @@ function storyCtx(g, o) {
   });
 }
 // ---- 2. card: paper fibres, a pale cut edge, a soft shadow on the layer behind ----
-// Every sheet of card casts a soft, warm shadow round its edge onto whatever stands behind it: that halo is what makes
+// Every sheet of card casts a crisp, warm shadow (offset, never blurred) onto whatever stands behind it: that is what makes
 // stacked layers read as paper at different depths. pfill fills a shape as such a sheet; the shadow scales with the
 // current transform, so it looks the same at any zoom and in any cached tile.
-const SB_SHADOW = 'rgba(104,64,88,0.3)';
+const SB_SHADOW = 'rgba(104,64,88,0.22)';
 const PF = { off: false }; // off while a piece's bare silhouette is drawn (its shadow comes later, from storyCut)
 function shadowOn(g, d = 1, col = SB_SHADOW) {
   if (PF.off) return; const m = g.getTransform(), k = Math.hypot(m.a, m.b) || 1;
-  g.shadowColor = col; g.shadowBlur = 7 * k * d; g.shadowOffsetX = 0.6 * k * d; g.shadowOffsetY = 2.2 * k * d;
+  g.shadowColor = col; g.shadowBlur = 0; g.shadowOffsetX = 1.2 * k * d; g.shadowOffsetY = 2.6 * k * d; // a crisp, hard-edged shadow, as printed: no blur
 }
 function pfill(g, P, col, d = 1, rule) { g.save(); shadowOn(g, d); g.fillStyle = col; if (rule) g.fill(P, rule); else g.fill(P); g.restore(); }
 function withShadow(g, d, fn) { g.save(); shadowOn(g, d); fn(); g.restore(); }
@@ -125,27 +126,32 @@ function fibrePattern(g) { // a sheet of card: fine, faint mottling and a few fi
   }
   return g.createPattern(FIBRE, 'repeat');
 }
-const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(96,58,84,0.32)', blur: 9, sx: 0.8, sy: 2.6, margin: 22 };
-const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', blur: 7, sy: 2.2, sh: 'rgba(60,70,80,0.3)', margin: 18 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.28)', blur: 10, sy: 4, margin: 22 };
-// c: a printed piece already drawn; k: canvas px per world unit; drawM(g, m) draws the same piece again with a margin
-// of m world units all round; (wx, wy): the piece's world origin, so the fibres stay put across tiles
+const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(96,58,84,0.22)', sx: 1.6, sy: 3.4, margin: 12 };
+const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', sx: 1.4, sy: 2.8, sh: 'rgba(60,70,80,0.2)', margin: 10 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.2)', sx: 2.5, sy: 5, margin: 14 };
+// The cut edge and shadow of a printed piece c (k: canvas px per world unit; (wx, wy): its world origin, so the fibres
+// stay put across tiles). The piece's silhouette is c's own alpha, so c must be drawn with a margin of at least
+// cut.margin world units round whatever part of it is kept (the tile layers draw a margin and keep the middle). For a
+// sprite drawn edge to edge, drawM(g, m) draws it again with such a margin, and its silhouette is taken from that.
 function storyCut(c, k, drawM, wx, wy, cut = CUT) {
-  const g = c.getContext('2d'), W = c.width, H = c.height, mp = Math.round(cut.margin * k);
+  const g = c.getContext('2d'), W = c.width, H = c.height, mp = drawM ? Math.round(cut.margin * k) : 0;
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
   // fibres on the printed surface
   g.globalCompositeOperation = 'source-atop'; const pat = fibrePattern(g), fs = Math.max(0.6, k * 0.8);
   g.translate(-wx * k % (256 * fs), -wy * k % (256 * fs)); g.scale(fs, fs); g.fillStyle = pat; g.fillRect(0, 0, W / fs + 512, H / fs + 512);
   g.setTransform(1, 0, 0, 1, 0, 0);
-  // the piece's bare silhouette (no shadows of its own), with a margin so edges near the tile border come out right
-  const s = makeCanvas(W + mp * 2, H + mp * 2), sg = s.getContext('2d'); PF.off = true; try { drawM(sg, cut.margin); } finally { PF.off = false; }
-  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-in';
-  // the cut edge: a pale line where the card's top edge catches the light
-  sg.fillStyle = cut.rim; sg.fillRect(0, 0, s.width, s.height);
-  g.globalCompositeOperation = 'destination-over'; g.drawImage(s, -mp, -mp - Math.max(0.75, cut.rimW * k));
-  // and its soft shadow on what stands behind (drawn far off and thrown back, so only the shadow lands)
-  sg.fillStyle = '#000'; sg.fillRect(0, 0, s.width, s.height);
-  const OFF = W + H + mp * 4 + 200; g.shadowColor = cut.sh; g.shadowBlur = cut.blur * k; g.shadowOffsetX = cut.sx * k + OFF; g.shadowOffsetY = cut.sy * k;
-  g.drawImage(s, -mp - OFF, -mp);
+  if (!drawM) { // the piece's silhouette is its own alpha: draw it onto itself, far off, so only its shadow (the silhouette, in one colour) lands
+    const OFF = W + H + 100; g.globalCompositeOperation = 'destination-over'; g.shadowBlur = 0;
+    g.shadowColor = cut.rim; g.shadowOffsetX = OFF; g.shadowOffsetY = -Math.max(0.75, cut.rimW * k); g.drawImage(c, -OFF, 0);
+    g.shadowColor = cut.sh; g.shadowOffsetX = OFF + cut.sx * k; g.shadowOffsetY = cut.sy * k; g.drawImage(c, -OFF, 0);
+    g.restore(); return;
+  }
+  const s = makeCanvas(W + mp * 2, H + mp * 2), sg = s.getContext('2d');
+  if (drawM) { PF.off = true; try { drawM(sg, cut.margin); } finally { PF.off = false; } sg.setTransform(1, 0, 0, 1, 0, 0); } else sg.drawImage(c, 0, 0);
+  sg.globalCompositeOperation = 'source-in';
+  // the cut edge: a pale line where the card's top edge catches the light; then its crisp shadow on what stands behind
+  g.globalCompositeOperation = 'destination-over';
+  sg.fillStyle = cut.rim; sg.fillRect(0, 0, s.width, s.height); g.drawImage(s, -mp, -mp - Math.max(0.75, cut.rimW * k));
+  sg.fillStyle = cut.sh; sg.fillRect(0, 0, s.width, s.height); g.drawImage(s, -mp + cut.sx * k, -mp + cut.sy * k);
   g.restore(); s.width = s.height = 0;
 }
 // ---- 3. puppets: an animal drawn off the page, then set on it with a cut edge and a shadow ----
@@ -153,20 +159,21 @@ const PUP = { c: null, s: null }, PUP_O = { pastel: true };
 // pieces of a puppet cut as separate sheets (a wing over the body, the head over the neck) cast a soft shadow on the
 // sheet beneath: paperSh(g, d) before such a fill, paperSh(g, 0) after
 function paperSh(g, d) { if (!STORY.on) return; if (d) shadowOn(g, d, 'rgba(70,46,80,0.3)'); else { g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetX = g.shadowOffsetY = 0; } }
+// Each frame an animal is drawn off the page at full resolution, then set on it: a pale cut edge (its silhouette, offset a
+// little each way, behind it) and a crisp shadow, offset down and to the right.
 function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   const v = View, k = v.z * v.dpr, W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
   if (W < 4 || H < 4 || W > 2400 || H > 2400) { fn(storyCtx(ctx, PUP_O)); return; }
   if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { PUP.c = makeCanvas(Math.max(W, PUP.c ? PUP.c.width : 0), Math.max(H, PUP.c ? PUP.c.height : 0)); PUP.s = makeCanvas(PUP.c.width, PUP.c.height); }
   const c = PUP.c, g = c.getContext('2d'), s = PUP.s, sg = s.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W + 2, H + 2);
-  g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O));
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = fibrePattern(g); g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+  g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O)); g.setTransform(1, 0, 0, 1, 0, 0);
   sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0);
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
-  const X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * v.dpr * Math.min(1.6, v.z));
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const ga = ctx.globalAlpha;
-  for (const [a, b] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, -r * 1.3], [0, r * 1.3]]) ctx.drawImage(s, 0, 0, W, H, X + a, Y + b, W, H); // the cut edge
-  const zk = v.dpr * Math.min(1.6, v.z); ctx.shadowColor = 'rgba(84,52,76,0.34)'; ctx.shadowOffsetX = 1.5 * zk; ctx.shadowOffsetY = 4 * zk; ctx.shadowBlur = 7 * zk;
-  ctx.globalAlpha = ga; ctx.drawImage(c, 0, 0, W, H, X, Y, W, H);
+  const X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * v.dpr * Math.min(1.6, v.z)), zk = v.dpr * Math.min(1.6, v.z);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (const [a, b] of [[-r, -r * 0.8], [r, -r * 0.8], [0, -r * 1.3], [0, r]]) ctx.drawImage(s, 0, 0, W, H, X + a, Y + b, W, H); // the cut edge
+  ctx.shadowColor = 'rgba(84,52,76,0.26)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 2 * zk; ctx.shadowOffsetY = 4 * zk; // the shadow
+  ctx.drawImage(c, 0, 0, W, H, X, Y, W, H);
   ctx.restore();
 }

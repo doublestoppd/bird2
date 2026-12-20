@@ -34,7 +34,7 @@ function makeCloud(puffs) {
   const cut = g.createLinearGradient(0, base - 6, 0, base + 14); cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(1, 'rgba(0,0,0,1)'); g.fillStyle = cut; g.fillRect(0, base - 6, w, h);
   return c;
 }
-function rebuildClouds() { for (const cl of CLOUDS) { const t = CLOUD_TINT[cl.layer]; cl.spr = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], false, t) : makeCloud(CLOUD_SHAPES[cl.k]); cl.sprN = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], true, t) : null; } }
+function rebuildClouds() { for (const cl of CLOUDS) { cl.cut = null; const t = CLOUD_TINT[cl.layer]; cl.spr = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], false, t) : makeCloud(CLOUD_SHAPES[cl.k]); cl.sprN = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], true, t) : null; } }
 // the night sky: a fixed star chart [x 0-999, height 0-750, size]
 const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199 37 5,223 248 10,246 610 4,268 140 6,291 377 8,315 22 4,338 205 5,359 466 11,383 89 6,404 318 4,' +
   '428 555 5,451 171 9,470 41 5,493 262 6,517 690 4,539 128 7,560 401 5,584 9 10,606 233 4,627 506 6,649 77 5,672 351 13,694 160 4,716 598 6,739 28 7,760 286 5,783 441 4,' +
@@ -97,13 +97,21 @@ function drawSky(ctx) {
   // each cloud is a cut-out at its own depth (parallax c.p): it pans and zooms with that depth about the middle of the screen,
   // sits a fixed height above the horizon, and wraps round a loop of sky wider than the widest view (fixed by the screen's size,
   // never by the zoom, so zooming can't make the clouds jump)
+  let cloudCuts = 2; // (at most two clouds re-cut a frame, after a zoom)
   const z0 = v.zmin || v.z, S = Math.ceil((v.sw / z0 + 1300) / 200) * 200, H0 = Math.max(300, v.sh * 0.62), k0 = Math.max(0.7, z0 * 0.8);
   for (const c of CLOUDS) {
     c.x += c.v * (1 + W.wind) * (W.fdt || 0.016); if (c.x > 1e6) c.x -= 1e6;
     if (!c.spr || (c.layer !== 1 && !STORY.on)) continue; // the extra layers belong to the storybook
     const zc = layerZoom(c.p), rel = zc / z0, X = ((c.x - v.cx * c.p + S / 2) % S + S) % S - S / 2, k = k0 * rel;
-    const sx = v.sw / 2 + X * zc, sy = hy - (1 - c.y * 1.2) * H0 * rel, w = c.spr.width * c.s * k, h = c.spr.height * c.s * k;
-    if (STORY.on && c.sprN) { ctx.globalAlpha = 1; ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(c.sprN, sx - w / 2, sy - h / 2, w, h); } continue; } // paper is opaque
+    const sx = v.sw / 2 + X * zc, sy = hy - (1 - c.y * 1.2) * H0 * rel, w = 640 * c.s * k, h = 220 * c.s * k;
+    if (sx + w / 2 < 0 || sx - w / 2 > v.sw || sy + h / 2 < 0 || sy - h / 2 > v.sh) continue; // out of sight
+    if (STORY.on && c.sprN) { // paper is opaque. Each cloud is kept cut at the size it is shown, so it is drawn as a plain copy
+      const q = c.s * k * v.dpr, C = c.cut; if ((!C || Math.abs(C.q / q - 1) > 0.04) && cloudCuts-- > 0) { const t = CLOUD_TINT[c.layer]; c.cut = { q, d: makePaperCloud(CLOUD_SHAPES[c.k], false, t, q), n: makePaperCloud(CLOUD_SHAPES[c.k], true, t, q) }; }
+      const E = c.cut, D = v.dpr; ctx.globalAlpha = 1;
+      if (E && Math.abs(E.q / q - 1) <= 0.04) { const X0 = Math.round((sx - w / 2) * D) / D, Y0 = Math.round((sy - h / 2) * D) / D, ew = E.d.width / D, eh = E.d.height / D;
+        ctx.drawImage(E.d, X0, Y0, ew, eh); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(E.n, X0, Y0, ew, eh); } }
+      else { const a = E ? E.d : c.spr, b = E ? E.n : c.sprN, sc = E ? q / E.q : 1; ctx.drawImage(a, sx - w / 2, sy - h / 2, E ? a.width / D * sc : w, E ? a.height / D * sc : h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(b, sx - w / 2, sy - h / 2, E ? b.width / D * sc : w, E ? b.height / D * sc : h); } }
+      continue; }
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
   }
   ctx.globalAlpha = 1;
@@ -284,7 +292,7 @@ const Water = {
     if (!this.reflC || this.reflC.width < w || this.reflC.height < D) this.reflC = makeCanvas(Math.max(w, this.reflC ? this.reflC.width : 0), Math.max(D, this.reflC ? this.reflC.height : 0));
     const rg = this.reflC.getContext('2d'); rg.setTransform(1, 0, 0, 1, 0, 0); rg.clearRect(0, 0, w, D); rg.drawImage(cv, sx0, syW - S, w, S, 0, 0, w, D);
     ctx.save(); worldXform(ctx, 1); this.path(ctx); ctx.clip(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const h = Math.max(2, Math.round(dpr * 1.5)), t = W.t, calm = 1 - W.rain * 0.6, sc = z * dpr;
+    const h = Math.max(3, Math.round(dpr * 2.5)), t = W.t, calm = 1 - W.rain * 0.6, sc = z * dpr;
     for (let j = 0; j < D; j += h) {
       const k = j / D, a = (STORY.on ? 0.3 : 0.6) * Math.pow(1 - k, 1.1) * calm; if (a < 0.01) break;
       const jw = j / sc, wx = (Math.sin(jw * 0.45 + t * 2.1) * (0.5 + W.wind * 1.5) + Math.sin(jw * 1.3 - t * 3.4) * 0.35 + W.rain * Math.sin(jw * 2.7 + t * 9) * 1.2) * sc * (0.5 + k * 1.2);

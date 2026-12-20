@@ -168,7 +168,7 @@ function onUp(e) {
   Input.ptrs.delete(e.pointerId);
   if (Input.mode === 'pinch') { if (Input.ptrs.size === 0) { Input.mode = null; Cam.pinch = null; } else { Cam.pinch = null; Input.mode = 'pan'; Input.panning = true; Input.lastS = [...Input.ptrs.values()][0]; } return; }
   const sx = e.clientX, sy = e.clientY, dt = performance.now() - Input.downT, moved = dist(sx, sy, Input.startS[0], Input.startS[1]);
-  if (Input.mode === 'ind') { if (Indicator.hit(sx, sy)) glideTo(bird.cx, bird.cy); }
+  if (Input.mode === 'ind') Indicator.go(sx, sy);
   else if (Input.mode === 'handPending') { Hand.tapSelf(); }
   else if (Input.mode === 'hand') { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; if (Hand.holding && Hand.speed > 420) Hand.letGo(true); }
   else if (Input.mode === 'pending' && moved < 10 && dt < 500) tapWorld(sx, sy);
@@ -207,20 +207,37 @@ function tapWorld(sx, sy) {
 }
 function onWheel(e) { if (!started) return; e.preventDefault(); Input.lastT = W.t; Cam.auto = false; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
 // off-screen indicator for the bird
+// edge markers: a small paper tab at the screen's edge for each animal out of sight (the bird, its mate and young, the
+// squirrel), pointing the way; tap one to glide there
 const Indicator = {
-  pos: null, a: 0,
+  marks: new Map(),
+  targets() { const L = [];
+    for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.id || ''), b: f.b, x: f.b.cx, y: f.b.cy, col: f.role === 'main' ? '#5f8ff0' : f.role === 'mate' ? '#aab1cc' : '#8fa8dc' }); }
+    if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', x: SQ.x, y: SQ.y - 10, col: '#dc8a5a' });
+    return L; },
   update(dt) {
-    const [sx, sy] = toScreen(bird.cx, bird.cy); const m = 24; const off = sx < -10 || sx > View.sw + 10 || sy < -10 || sy > View.sh + 10;
-    this.a = damp(this.a, off && started ? 1 : 0, 3, dt);
-    if (off) { this.pos = [clamp(sx, m, View.sw - m), clamp(sy, m, View.sh - m)]; this.dir = Math.atan2(sy - this.pos[1], sx - this.pos[0]); }
+    const m = 24, seen = new Set(), placed = [];
+    for (const t of this.targets()) {
+      seen.add(t.key); let k = this.marks.get(t.key); if (!k) this.marks.set(t.key, k = { a: 0, pos: null, dir: 0 });
+      const [sx, sy] = toScreen(t.x, t.y), off = sx < -10 || sx > View.sw + 10 || sy < -10 || sy > View.sh + 10;
+      k.a = damp(k.a, off && started ? 1 : 0, 3, dt); k.t = t; k.col = t.col;
+      if (off) { let p = [clamp(sx, m, View.sw - m), clamp(sy, m, View.sh - m)];
+        for (const q of placed) if (dist(p[0], p[1], q[0], q[1]) < 34) { if (p[0] <= m || p[0] >= View.sw - m) p[1] = clamp(q[1] + (p[1] >= q[1] ? 34 : -34), m, View.sh - m); else p[0] = clamp(q[0] + (p[0] >= q[0] ? 34 : -34), m, View.sw - m); } // side by side, not stacked
+        k.pos = p; k.dir = Math.atan2(sy - p[1], sx - p[0]); placed.push(p); }
+    }
+    for (const [key, k] of this.marks) if (!seen.has(key)) { k.a = damp(k.a, 0, 3, dt); if (k.a < 0.01) this.marks.delete(key); }
   },
-  hit(sx, sy) { return this.a > 0.5 && this.pos && dist(sx, sy, this.pos[0], this.pos[1]) < 34; },
+  hit(sx, sy) { for (const k of this.marks.values()) if (k.a > 0.5 && k.pos && dist(sx, sy, k.pos[0], k.pos[1]) < 30) return k; return null; },
+  go(sx, sy) { const k = this.hit(sx, sy); if (k && k.t) glideTo(k.t.x, k.t.y); },
   draw(c) {
-    if (this.a < 0.02 || !this.pos) return; const [x, y] = this.pos;
-    c.setTransform(View.dpr, 0, 0, View.dpr, 0, 0); c.globalAlpha = this.a * 0.75;
-    c.fillStyle = 'rgba(10,20,30,0.35)'; c.beginPath(); c.arc(x, y, 15, 0, TAU); c.fill();
-    c.fillStyle = '#5f8ff0'; c.beginPath(); c.arc(x, y, 5, 0, TAU); c.fill();
-    c.strokeStyle = 'rgba(220,235,255,0.8)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x + Math.cos(this.dir) * 9, y + Math.sin(this.dir) * 9); c.lineTo(x + Math.cos(this.dir + 0.5) * 5, y + Math.sin(this.dir + 0.5) * 5); c.moveTo(x + Math.cos(this.dir) * 9, y + Math.sin(this.dir) * 9); c.lineTo(x + Math.cos(this.dir - 0.5) * 5, y + Math.sin(this.dir - 0.5) * 5); c.stroke();
+    c.setTransform(View.dpr, 0, 0, View.dpr, 0, 0);
+    for (const k of this.marks.values()) { if (k.a < 0.02 || !k.pos) continue; const [x, y] = k.pos, d = k.dir;
+      c.globalAlpha = k.a * 0.95;
+      c.fillStyle = 'rgba(104,64,88,0.25)'; c.beginPath(); c.arc(x + 1.5, y + 2.5, 14, 0, TAU); c.fill(); // a crisp paper shadow
+      c.fillStyle = '#fcf1e2'; c.beginPath(); c.arc(x, y, 14, 0, TAU); c.fill();
+      c.fillStyle = k.col; c.beginPath(); c.arc(x - Math.cos(d) * 2, y - Math.sin(d) * 2, 6, 0, TAU); c.fill();
+      c.fillStyle = '#6b4a66'; c.beginPath(); c.moveTo(x + Math.cos(d) * 12.5, y + Math.sin(d) * 12.5); c.lineTo(x + Math.cos(d + 0.42) * 7.5, y + Math.sin(d + 0.42) * 7.5); c.lineTo(x + Math.cos(d - 0.42) * 7.5, y + Math.sin(d - 0.42) * 7.5); c.closePath(); c.fill();
+    }
     c.globalAlpha = 1;
   },
 };
@@ -258,39 +275,41 @@ function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 
 // the slow changes of light, or when sharper tiles have finished loading
 const BGC = { c: null, g: null, key: '', t: -9, pending: false };
 const submerged = o => o.inWater && !o.held && !o.inJar && !o.cached && o.y - o.r * 0.5 > W.waterY + 1; // wholly under the surface
+// The landscape (far layers, middle distance, near rise, main plane) goes through a full-screen buffer, redrawn only
+// when the view changes or the light on the far layers does (not on a timer, which made a hitch every second). While the
+// camera is moving, the layers are drawn straight to the screen instead: the buffer would be redrawn every frame anyway.
+const farWash = s => clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3) * (STORY.on ? lerp(0.35, 1, W.night) : 1); // (paper keeps its colour by day)
+function drawLayers(g, wash) { drawFar(g, wash); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g); }
 function drawStatic(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
   if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
-  const key = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
-  if (key !== BGC.key || BGC.pending || W.t - BGC.t > 1.2 || (window.__skip && window.__skip.nocache)) {
+  const s = W.sky || skyAt(W.dayT), wa = farWash(s);
+  const cam = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
+  const key = cam + '|' + Math.round(wa * 60) + '|' + mixRgb(s.bot, s.top, 0.35).map(x => x >> 3).join('.');
+  const moving = cam !== BGC.cam; BGC.cam = cam;
+  if (moving && wa < 0.05 && !(window.__skip && window.__skip.nocache)) { tilePending = false; drawLayers(ctx, false); BGC.key = ''; return; }
+  if (key !== BGC.key || BGC.pending || (window.__skip && window.__skip.nocache)) {
     const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
-    drawFar(g); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g);
-    BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
+    drawLayers(g, true); BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(BGC.c, 0, 0);
 }
-// far layers go through a half-resolution buffer so they can take on the sky's colour at dusk and night
-let farC = null, farG = null;
-function drawFar(ctx) {
-  const v = View, k = 0.5, w = Math.ceil(v.sw * v.dpr * k), h = Math.ceil(v.sh * v.dpr * k);
-  if (!farC || farC.width !== w || farC.height !== h) { farC = makeCanvas(w, h); farG = farC.getContext('2d'); }
-  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr * k); // highest mountain
+// The far layers are drawn straight into the background buffer (empty at that point, the sky being drawn beneath it),
+// and take on the sky's colour at dusk and night: a wash laid only over what is already drawn there (wash: false when
+// drawing straight to the screen, by day, when the wash is too faint to matter).
+function drawFar(g, wash = true) {
+  const v = View, w = g.canvas.width, h = g.canvas.height;
+  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr); // highest mountain
   if (top >= h) return;
-  const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); // clear it all: stale rows above 'top' would bleed into the copy as a faint line
-  BG.hills.draw(g, k); BG.ridge.draw(g, k);
-  const s = W.sky || skyAt(W.dayT); const t = clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3) * (STORY.on ? lerp(0.35, 1, W.night) : 1); // (paper keeps its colour by day)
-  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.85); g.fillRect(0, top, w, h - top);
-  g.globalCompositeOperation = 'source-over';
-  const dpr = v.dpr; v.dpr = dpr * k; fogBand(g, 0.15, 0.35); v.dpr = dpr;
-  BG.forest.draw(g, k);
-  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.55); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over';
-  v.dpr = dpr * k; fogBand(g, 0.3, 0.28); v.dpr = dpr;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); const sc = (v.sh * v.dpr) / h; ctx.drawImage(farC, 0, top, w, h - top, 0, top * sc, v.sw * v.dpr, (h - top) * sc);
+  const s = W.sky || skyAt(W.dayT), t = farWash(s);
+  const lay = a => { if (!wash || a < 0.01) return; g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), a); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over'; };
+  BG.hills.draw(g); BG.ridge.draw(g); lay(t * 0.85); fogBand(g, 0.15, 0.35);
+  BG.forest.draw(g); lay(t * 0.55); fogBand(g, 0.3, 0.28);
 }
 function render() {
   const SK = window.__skip || {};
   const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
-  View.frame++; tileBudget = View.frame < 3 ? 999 : 1;
+  View.frame++; tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
   drawSky(S);
@@ -332,7 +351,8 @@ function render() {
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
     const down = sitsIn(b) ? 7 : 0; // settled down into the cup
-    if (STORY.on) drawPuppet(ctx, b.cx - 100 * sz, b.cy - 90 * sz + down, b.cx + 100 * sz, b.cy + 72 * sz + down, g => { g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); });
+    const wf = b.pose && b.pose.wings ? Math.min(b.pose.wings[0].fold, b.pose.wings[1].fold) : 0, ex = wf > 0.85 ? [88, 72, 60] : [100, 90, 72]; // wings folded: a tighter frame to redraw
+    if (STORY.on) drawPuppet(ctx, b.cx - ex[0] * sz, b.cy - ex[1] * sz + down, b.cx + ex[0] * sz, b.cy + ex[2] * sz + down, g => { g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); });
     else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(ctx, b.pose)); if (down) ctx.restore(); }
     if (b.held) drawObj(S, b.held);
     if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
@@ -358,7 +378,8 @@ function render() {
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   if (STORY.on) drawBookFrame(ctx);
   Indicator.draw(ctx);
-  if ((Q.work || 0) < 16 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); LIMBS.prefetch(260); }
+  // spare time this frame: cut a tile or two just beyond the screen, so panning rarely has to wait for one
+  if ((Q.work || 0) < 12) { const L = [MAIN, PROPS, LIMBS, BG.near, BG.mid, BG.forest, BG.ridge, BG.hills]; L[View.frame % L.length].prefetch(220); } // (only if no tile was cut this frame)
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;
@@ -533,6 +554,6 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

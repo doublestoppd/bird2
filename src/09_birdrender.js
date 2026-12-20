@@ -194,7 +194,7 @@ function drawLeg(ctx, p, L, isFar, wet) {
 function wingShadow(ctx, g, body, a) {
   const m = ctx.getTransform(), D = 4000, sc = Math.hypot(m.a, m.b);
   ctx.save(); ctx.beginPath(); pathClosed(ctx, body, 1); ctx.clip();
-  ctx.shadowColor = `rgba(8,16,52,${0.42 * a})`; ctx.shadowBlur = 3.2 * sc;
+  ctx.shadowColor = `rgba(8,16,52,${0.32 * a})`; ctx.shadowBlur = 0; // a crisp shadow, as on paper
   const ox = 0.6, oy = 2.4; ctx.shadowOffsetX = m.a * ox + m.c * oy - m.a * D; ctx.shadowOffsetY = m.b * ox + m.d * oy - m.b * D;
   ctx.translate(D, 0); ctx.fillStyle = '#000'; ctx.beginPath(); pathClosed(ctx, g.band, 0.7); for (const f of g.proj) featherPath(ctx, f); ctx.fill();
   ctx.restore();
@@ -213,7 +213,7 @@ function drawBird(ctx, p, o = {}) {
   const gN = wingGeom(p.wings[0], 1, p.ba), gF = wingGeom(p.wings[1], -1, p.ba);
   // fast wingbeats leave a faint smear: ghosts of the wing where it was a moment ago
   const ghosts = (k, side, isFar) => {
-    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror) return; const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
+    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror || STORY.on) return; // (no motion blur on paper) const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
     const s = Math.min(1, (d - 0.12) / 0.3);
     for (const [u, al] of [[0.15, 0.07], [0.4, 0.1], [0.65, 0.15]]) { const w = {}; for (const key in b) w[key] = typeof b[key] === 'number' && typeof a[key] === 'number' ? lerp(a[key], b[key], u) : b[key];
       BA = base * al * s; ctx.globalAlpha = BA; drawWing(ctx, wingGeom(w, side, p.ba), isFar, wet, w.fold); }
@@ -377,6 +377,5 @@ function drawBeak(ctx, p, yaw) {
 function drawBirdShadow(ctx, x, y, h, size = 1) {
   const k = clamp(1 - h / 260); if (k <= 0) return;
   const rx = 24 * size * (1 + h / 200), ry = 4.5 * size;
-  const g = ctx.createRadialGradient(x, y, 0, x, y, rx); g.addColorStop(0, `rgba(10,14,8,${0.35 * k * W.light})`); g.addColorStop(1, 'rgba(10,14,8,0)');
-  ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); ctx.translate(-x, -y); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rx, 0, TAU); ctx.fill(); ctx.restore();
+  ctx.fillStyle = `rgba(84,52,76,${0.2 * k})`; ctx.beginPath(); ctx.ellipse(x, y, rx * 0.8, ry * 0.75, 0, 0, TAU); ctx.fill(); // a crisp oval of shade, as cut from paper
 }
