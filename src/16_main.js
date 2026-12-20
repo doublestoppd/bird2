@@ -316,7 +316,7 @@ function render() {
   ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
   Water.drawSurface(S); Water.drawFall(S);
   M('water');
-  drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); M('flowers');
+  drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); drawEast(ctx); M('flowers');
   drawJarBack(S); for (const o of OBJS) if (o.inJar && !o.held) drawObj(S, o); drawJarFront(S);
   drawTin(S);
   M('objs');
@@ -324,16 +324,16 @@ function render() {
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
   for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(S, o); }
   // squirrel
-  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) drawPuppet(ctx, SQ.x - 85, SQ.y - 115, SQ.x + 85, SQ.y + 25, g => drawSquirrel(g, SQ)); else drawSquirrel(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, SQ); }
+  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) drawPuppet(ctx, SQ.x - 85, SQ.y - 115, SQ.x + 85, SQ.y + 25, g => drawSquirrel(g, SQ)); else drawSquirrel(ctx, SQ); }
   M('squirrel');
   // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
   drawNestBack(S);
-  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 42, v.y - 44, v.x + 42, v.y + 12, g => drawVisitor(g, v, false)); } else drawVisitors(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx);
+  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 42, v.y - 44, v.x + 42, v.y + 12, g => drawVisitor(g, v, false)); } else drawVisitors(ctx);
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
     const down = sitsIn(b) ? 7 : 0; // settled down into the cup
     if (STORY.on) drawPuppet(ctx, b.cx - 100 * sz, b.cy - 90 * sz + down, b.cx + 100 * sz, b.cy + 72 * sz + down, g => { g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); });
-    else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, b.pose)); if (down) ctx.restore(); }
+    else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(ctx, b.pose)); if (down) ctx.restore(); }
     if (b.held) drawObj(S, b.held);
     if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
   }
@@ -371,7 +371,7 @@ function step(dt) {
     if (f.role === 'leaver') { const gone = leaverUpdate(f, dt); withBird(f.b, () => f.b.update(dt)); if (gone) { if (f.b.held) f.b.drop(); FLOCK.splice(i, 1); } continue; }
     withBird(f.b, () => { f.m.update(dt); f.b.update(dt); });
   }
-  famUpdate(dt); Visits.update(dt);
+  famUpdate(dt); Visits.update(dt); eastUpdate(dt);
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
   { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
     if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
@@ -432,7 +432,6 @@ function frame(ts) {
   } catch (err) { if (stepErrs++ % 120 === 0) console.error(err); if (stepErrs > 180) recoverFromBadState(); }
   try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
   try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
-  try { WC.present(canvas, dt); } catch (err) { console.error(err); WC.fail(err.message); }
   Q.work = lerp(Q.work || 0, performance.now() - w0, 0.05);
   if (DEBUG) try { debugPanel(); } catch (err) { }
 }
@@ -490,7 +489,7 @@ function boot() {
   const subEl = document.getElementById('sub'); if (subEl) subEl.textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
   if (SEARCH.has('trust')) MEM.trust = parseFloat(SEARCH.get('trust')) || 0.7;
   if (SEARCH.has('fast')) timeScale = clamp(parseFloat(SEARCH.get('fast')) || 4, 1, 20);
-  wcBoot();
+  STORY.set(true); // the storybook is the look
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
   const go = (e) => {
@@ -534,6 +533,6 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { CLOUDS, layerZoom, WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

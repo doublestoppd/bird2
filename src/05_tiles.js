@@ -32,7 +32,7 @@ class TileLayer {
     const rect = { x0: tx * T - 2 - m, x1: (tx + 1) * T + 2 + m, y0: ty * T - this.yoff - 2 - m, y1: (ty + 1) * T - this.yoff + 2 + m };
     g.beginPath(); g.rect(rect.x0 + 2, rect.y0 + 2, T + 2 * m, T + 2 * m); g.clip();
     const fn = STORY.on && this.storyFn ? this.storyFn : this.drawFn; // the storybook has its own art for some layers
-    fn.call(this, STORY.on ? storyCtx(g) : PAINT.on ? paintCtx(g) : g, rect); // printed, or with brushwork, by look
+    fn.call(this, STORY.on ? storyCtx(g) : g, rect); // printed
   }
   draw(ctx, scale = 1) {
     const v = View, p = this.p, T = this.T, z = layerZoom(p), d = v.dpr * scale, hw = v.sw / 2 / z, hh = v.sh / 2 / z;

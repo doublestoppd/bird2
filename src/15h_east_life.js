@@ -1,0 +1,292 @@
+// ---------- life in the east: what the new places do, and what the animals do with them ----------
+// The birdbath holds water (rain fills it, sun and splashing empty it, and it is topped up each dawn); the feeder is
+// filled with seed each dawn and emptied by whoever gets there; each sunflower head carries seed that grows back slowly;
+// the oak drops acorns; ants run over the anthill by day.
+// The jays now also: rub ants through their feathers at the anthill (anting), dust-bathe in the dry patch, drink and
+// bathe at the birdbath, eat at the feeder (and see the squirrel off it), gather acorns (from the ground, or plucked from
+// the oak) to eat or to bury, hover at the sunflowers for seed, walk the fence rail and keep watch from high points,
+// and play with acorns and sticks, tossing and catching them.
+// The squirrel crosses the pond on the stepping stones to raid the feeder, bury acorns all over the east meadow, drink
+// at the birdbath, pull sunflower heads down to eat, and race along the fence.
+// The small visitors feed at the feeder, drink and bathe at the birdbath, cling to the sunflowers, dust-bathe, and perch
+// on the oak, the feeder roof and the fence.
+
+OBJDEF.acorn = { r: 4.6, food: 0.24, edible: true, bounce: 0.3, fric: 0.6, float: true, mat: 'nut', weight: 0.6, taste: 'nut', name: 'acorn' };
+FLOWER_LIST.push([4250, 22, 0, 0.05], [4290, 18, 1, -0.08], [4460, 26, 2, 0.06], [4512, 20, 0, -0.04], [4730, 24, 1, 0.1], [4772, 17, 0, -0.06], [5002, 28, 0, 0.04],
+  [5042, 19, 2, -0.1], [5384, 23, 1, 0.07], [5592, 21, 0, -0.05], [5962, 26, 2, 0.08]);
+MEADOWS.push([4230, 4340], [4430, 4570], [4680, 4850], [4960, 5090], [5350, 5440], [5560, 5615]);
+{ const I0 = initGrass; initGrass = function () { I0(); const bare = x => x > SCN.dust.x0 + 4 && x < SCN.dust.x1 - 4 || Math.abs(x - SCN.ants.x) < 22; for (const k of ['back', 'front', 'base']) GRASS[k] = GRASS[k].filter(b => !bare(b.x)); }; }
+
+// ---- state ----
+const EAST = {
+  bath: { level: 0.9, ripT: 0 },
+  feeder: { seeds: 26, max: 30 },
+  sun: SCN.sunflowers.map(([x, h, lean], i) => ({ x, h, lean, ph: i * 1.31, b: 0, load: 0, stiff: 0.3, seeds: 16, max: 16, sun: true })),
+  acornT: 25, regrowT: 0,
+};
+const bathWaterY = () => SCN.bath.rim + 5.5 - EAST.bath.level * 3;
+const feederBusy = () => SQ && SQ.visible && SQ.loc && SQ.loc.k === 's' && SQ.loc.s === SURFMAP.feeder;
+function eastUpdate(dt) {
+  const B = EAST.bath, F = EAST.feeder;
+  B.level = clamp(B.level + W.rain * dt / 120 - (W.sunUp ? 0.00022 * (0.4 + W.sunEl) : 0.00005) * dt);
+  // someone comes out each morning to fill the feeder and top up the bath
+  if (EAST.prevT !== undefined && EAST.prevT < 0.27 && W.dayT >= 0.27) { F.seeds = F.max; B.level = Math.max(B.level, 0.95); } EAST.prevT = W.dayT;
+  EAST.regrowT -= dt; if (EAST.regrowT < 0) { EAST.regrowT = 70; for (const s of EAST.sun) if (s.seeds < s.max) s.seeds++; }
+  for (const s of EAST.sun) { s.b = damp(s.b, 0, 3, dt); if (s.load && !VISITORS.some(v => v.perch && v.perch.flower === s) && !s.held) { s.load = damp(s.load, 0, 3, dt); if (Math.abs(s.load) < 0.01) s.load = 0; } }
+  // acorns drop from the oak now and then
+  EAST.acornT -= dt; if (EAST.acornT < 0) { EAST.acornT = rnd(50, 140);
+    if (W.night < 0.6 && OBJS.filter(o => o.type === 'acorn' && !o.cached).length < 5) { const L = pick(OAK.crown); spawn('acorn', L[0] + rnd(-L[2], L[2]) * 0.6, L[1] + L[2] * 0.4); } }
+}
+function sunHead(s) { return flowerHead(s); }
+function drawEast(ctx) {
+  const v = View; if (v.cx + v.hw < 3600) return;
+  // ants over the anthill
+  if (W.night < 0.5 && onScreen(SCN.ants.x, groundAt(SCN.ants.x), 60)) { const { x, r } = SCN.ants, gy = groundAt(x) + 2; ctx.fillStyle = '#5b3a44';
+    for (let i = 0; i < 14; i++) { const u = (W.t * (0.05 + (i % 4) * 0.012) + i * 0.137) % 1, px = x - r + u * 2 * r * (i % 2 ? 1 : -1) + (i % 2 ? 0 : 2 * r), k = (px - x) / r, py = gy - 16 * Math.max(0, 1 - k * k) * 0.95 + 0.5;
+      ctx.beginPath(); ctx.ellipse(px, py, 1.3, 0.8, 0, 0, TAU); ctx.fill(); } }
+  // water in the birdbath
+  const B = EAST.bath; if (B.level > 0.03 && onScreen(SCN.bath.x, SCN.bath.rim, 60)) { const { x } = SCN.bath, y = bathWaterY(), w = 22 + B.level * 6;
+    ctx.fillStyle = '#7ccfcb'; ctx.beginPath(); ctx.ellipse(x, y + 1.5, w, 3.2 + B.level, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c4ece4'; ctx.beginPath(); ctx.ellipse(x - 4, y + 0.4, w * 0.6, 1.1, 0, 0, TAU); ctx.fill();
+    if (B.ripT > 0) { B.ripT -= W.fdt || 0.016; ctx.strokeStyle = `rgba(240,252,250,${Math.min(1, B.ripT)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(x + Math.sin(W.t * 3) * 6, y + 1, (1.2 - B.ripT) * 16 + 3, 1.6, 0, 0, TAU); ctx.stroke(); } }
+  // seed on the feeder's tray
+  const F = EAST.feeder; if (F.seeds > 0 && onScreen(SCN.feeder.x, SCN.feeder.tray, 60)) { const { x, tray } = SCN.feeder, n = Math.ceil(F.seeds * 1.4);
+    for (let i = 0; i < n; i++) { const u = (i * 0.618) % 1, sx = x - 22 + u * 44, h = Math.max(0, 1 - Math.abs(u - 0.5) * 2) * Math.min(5, F.seeds / 5), sy = tray - 0.8 - ((i * 0.381) % 1) * h;
+      ctx.fillStyle = i % 3 ? '#e9c98f' : '#a77b5c'; ctx.beginPath(); ctx.ellipse(sx, sy, 1.3, 0.8, (i % 5) * 0.6, 0, TAU); ctx.fill(); } }
+  // sunflowers
+  for (const s of EAST.sun) { if (!onScreen(s.x, groundAt(s.x) - s.h * 0.5, s.h + 40)) continue;
+    let push = 0; for (const p of pushers) { const dx = s.x - p.x; if (Math.abs(dx) < p.r && p.y > groundAt(s.x) - s.h - 20) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } s.b = damp(s.b, clamp(push * 0.3, -0.4, 0.4), 6, W.fdt || 0.016);
+    const by = groundAt(s.x) + 2, [hx, hy] = sunHead(s), mx = (s.x + hx) / 2 - (hy - by) * 0.04, my = (by + hy) / 2, a = Math.atan2(hx - s.x, by - hy);
+    ctx.strokeStyle = '#5fa48a'; ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(s.x, by); ctx.quadraticCurveTo(mx, my, hx, hy); ctx.stroke();
+    ctx.fillStyle = '#79bd98'; for (const [t, sd] of [[0.35, -1], [0.55, 1]]) { const lx = lerp(s.x, hx, t), ly = lerp(by, hy, t); ctx.beginPath(); leafShape(ctx, lx, ly, 20, 7, -PI / 2 + sd * 1.1 + a); ctx.fill(); }
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(a * 0.6 + 0.15);
+    ctx.fillStyle = '#f5c04a'; for (let i = 0; i < 14; i++) { const t = i / 14 * TAU; ctx.beginPath(); ctx.ellipse(Math.cos(t) * 12, Math.sin(t) * 10, 6, 2.6, t, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = '#fbd773'; for (let i = 0; i < 14; i += 2) { const t = (i + 0.5) / 14 * TAU; ctx.beginPath(); ctx.ellipse(Math.cos(t) * 11, Math.sin(t) * 9, 5, 2, t, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = '#9a6450'; ctx.beginPath(); ctx.ellipse(0, 0, 9, 8, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c99068'; const n = Math.round(s.seeds / s.max * 10); for (let i = 0; i < n; i++) { const t = i * 2.4; ctx.beginPath(); ctx.arc(Math.cos(t) * (1 + i * 0.6), Math.sin(t) * (1 + i * 0.55), 0.9, 0, TAU); ctx.fill(); }
+    ctx.restore(); }
+}
+
+// ---- where things are, for everyone ----
+{ const S0 = spotList; spotList = function (kind) { const L = S0(kind), S = SURFMAP, along = (s, a = 0.15, b = 0.85) => ({ x: lerp(s.x0, s.x1, rnd(a, b)), surf: s });
+  if (kind === 'rest' || kind === 'view') { for (const s of OAK.perches) L.push(along(s)); L.push(along(S.fence), along(S.roof, 0.3, 0.7)); }
+  if (kind === 'sun') { L.push(along(S.fence), along(S.roof, 0.35, 0.65)); for (let i = 0; i < 2; i++) L.push({ x: rnd(4230, 5600), surf: GROUND }); }
+  if (kind === 'roost' || kind === 'shelter') for (const s of OAK.perches) L.push(along(s, 0.2, 0.6));
+  return L.filter(p => standable(p.x, p.surf)); }; }
+{ const V0 = visitorSpots; visitorSpots = function (kind) { const L = V0(kind), S = SURFMAP; const on = (s, x) => { if (s && x >= s.x0 + 2 && x <= s.x1 - 2 && standable(x, s)) L.push({ surf: s, x }); };
+  if (kind === 'high') { for (const s of OAK.perches) { on(s, s.x0 + 12); on(s, s.x1 - 12); } on(S.roof, SCN.feeder.x - 14); on(S.roof, SCN.feeder.x + 14); for (const x of SCN.fence.posts.slice(0, 4)) on(S.fence, x); }
+  if (kind === 'low') { for (const s of EAST.sun) L.push({ flower: s }); on(S.fence, 5680); on(S.fence, 5840); for (let i = 0; i < 2; i++) on(GROUND, rnd(4230, 5600)); }
+  if (kind === 'brush') { on(S.fence, 5660); on(S.fence, 5760); for (const x of [4300, 4480, 5400, 5580]) on(GROUND, x); }
+  return L; }; }
+const nearFactor = (m, x) => 1 / (1 + Math.abs(x - m.b.x) / 4000);
+const dryDay = () => W.rain < 0.05 && W.night < 0.3;
+
+// ---- the jays ----
+// hover beside a point (a sunflower head, a spot in the oak) and work at it with the bill: fn(t) runs each frame, returns true to stop
+Mind.prototype.hoverAt = function* (x, y, dur, fn) {
+  const b = this.b, dir = x < b.x ? -1 : 1, fly = new Fly(b, x - dir * 24, null, { ty: y + 22, hoverT: dur, air: !b.grounded });
+  yield* this.freeAction(); b.action = fly; while (!fly.done && fly.ph !== 'hover') yield;
+  const t0 = this.t; while (!fly.done && this.t - t0 < dur) { b.F = sign(x - b.cx) || b.F; b.reach = [x, y]; if (fn && fn(this.t - t0)) break; yield; }
+  b.reach = null; if (fly.ph === 'hover') fly.o.hoverT = 0; while (!fly.done) yield;
+};
+const eastG = {
+  // splashing in the birdbath: like bathing at the pond's edge, in a bowl of water
+  bowl(y) { let next = 0; return { name: 'bathe', dur: rnd(2, 3), fn(b, u, T, dt) {
+    const k = Math.sin(b.t * 15); T.crouch = 1; T.ba = -0.05 + Math.sin(b.t * 6) * 0.12; T.foldN = T.foldF = 0.35; T.flapN = T.flapF = -0.4 + k * 0.6; T.out = 0.6; T.tailSp = 0.6; T.tailA = 0.25 + k * 0.1; T.fluff = 0.7; T.neck = 0.2; T.lid = 0.5;
+    T.headWorld = [b.x + b.F * 12, y - 2 + Math.sin(b.t * 5) * 4];
+    next -= dt; if (next < 0) { next = rnd(0.05, 0.14); Parts.add({ kind: 'drop', x: b.cx + rnd(-16, 16), y: y - 3, vx: rnd(-120, 120), vy: rnd(-220, -70), life: 1.1, r: rnd(1, 1.8) }); EAST.bath.ripT = 1.2; EAST.bath.level = Math.max(0, EAST.bath.level - 0.004); if (chance(0.3)) Snd.burst(b.x, b.y, rnd(1400, 2800), 1.2, 0.07, 0.1); }
+    b.wet = Math.min(1, b.wet + dt * 0.5); } }; },
+  // a dust bath: the same shuffling, fluffed and low, throwing up dust instead of water
+  dust() { let next = 0; return { name: 'dust', dur: rnd(2.2, 3.4), fn(b, u, T, dt) {
+    const k = Math.sin(b.t * 13); T.crouch = 1; T.ba = -0.08 + Math.sin(b.t * 5) * 0.14; T.foldN = T.foldF = 0.4; T.flapN = T.flapF = -0.35 + k * 0.55; T.out = 0.55; T.tailSp = 0.7; T.fluff = 1; T.neck = 0.1; T.lid = 0.6;
+    T.headWorld = [b.x + b.F * 12, groundAt(b.x + b.F * 12) - 4 + Math.sin(b.t * 4) * 3];
+    next -= dt; if (next < 0) { next = rnd(0.06, 0.16); Parts.add({ kind: 'puff', x: b.x + rnd(-16, 16), y: groundAt(b.x) - rnd(2, 8), vx: rnd(-40, 40), vy: rnd(-40, -10), life: rnd(0.8, 1.4), r: rnd(4, 8), c: '232,204,160' }); if (chance(0.25)) Snd.burst(b.x, b.y, rnd(2000, 4000), 0.8, 0.06, 0.05); }
+    b.dusty = 1; } }; },
+  // anting: an ant held in the bill, wiped along the underside of a half-opened wing, the tail swung round under the body
+  ant() { return { name: 'ant', dur: rnd(1.6, 2.4), fn(b, u, T) { const k = Math.sin(u * PI * 5); T.crouch = 0.6; T.out = 0.5 + 0.3 * k; T.foldN = 0.55; T.droop = 0.5; T.tailA = -0.35; T.tailSp = 0.5; T.fluff = 0.6;
+    T.headWorld = b.bodyToW(-4 + k * 6, 8); T.haOver = 1.2; T.lid = 0.4; } }; },
+};
+BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || m.e.fear > 0.3 || m.history.includes('anting')) ? null : { s: (0.08 + m.d.dirt * 0.4) * nearFactor(m, SCN.ants.x) }, run: function* (m) {
+  const b = m.b, x = SCN.ants.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 34, GROUND); yield* m.face(x);
+  m.lockGaze({ x, y: groundAt(x) - 10 }, 1.2, 2); yield* m.wait(rnd(0.6, 1.2));
+  for (let i = 0; i < rndi(3, 6); i++) {
+    yield* m.goTo(x + side * rnd(22, 30), GROUND, { walkMax: 40 }); yield* m.face(x);
+    yield* m.peck(x + side * 14, groundAt(x + side * 14) - 6, 'soil', 0.3);
+    yield* m.doG(eastG.ant()); if (chance(0.5)) yield* m.doG(G.preen(pick(['under', 'wing', 'flank'])));
+    if (chance(0.3)) yield* m.doG(G.headshake ? G.headshake() : G.shake());
+  }
+  yield* m.doG(G.shake()); m.d.dirt = clamp(m.d.dirt - 0.35); m.e.content = clamp(m.e.content + 0.1);
+  if (chance(0.4)) { const p = m.pickSpot('rest', p => -Math.abs(p.x - b.x) + rnd(0, 120)); yield* m.goTo(p.x, p.surf); yield* m.preenBout(rndi(2, 4)); }
+} });
+BEH({ name: 'dustbathe', lock: 6, score: m => (!dryDay() || m.b.wet > 0.2 || m.e.fear > 0.3) ? null : { s: (m.d.dirt * 0.5 + (W.sunUp ? 0.07 : 0)) * nearFactor(m, SCN.dust.x0) * (m.history.includes('dustbathe') ? 0.4 : 1) }, run: function* (m) {
+  const b = m.b, x = rnd(SCN.dust.x0 + 18, SCN.dust.x1 - 18); yield* m.goTo(x, GROUND);
+  m.lockGaze({ x: b.x + rnd(-200, 200), y: b.y - 80 }, 0.8, 2); yield* m.wait(rnd(0.4, 1));
+  for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(eastG.dust()); yield* m.wait(rnd(0.3, 0.9)); if (m.e.fear > 0.4) break; }
+  yield* m.doG(G.shake(true)); for (let i = 0; i < 6; i++) Parts.add({ kind: 'puff', x: b.cx + rnd(-14, 14), y: b.cy + rnd(-8, 8), vx: rnd(-30, 30), vy: rnd(-30, 0), life: 1.2, r: 6, c: '232,204,160' });
+  m.d.dirt = clamp(m.d.dirt - 0.5); yield* m.preenBout(rndi(2, 4));
+} });
+BEH({ name: 'bathdrink', score: m => m.d.thirst > 0.25 && W.night < 0.7 && EAST.bath.level > 0.1 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1.1 : 0.55) } : null, run: function* (m) {
+  const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 26, SURFMAP.bath); yield* m.face(x);
+  m.lockGaze({ x, y: bathWaterY() }, 0.8, 2); yield* m.wait(rnd(0.3, 0.7));
+  for (let i = 0; i < rndi(1, 3); i++) { yield* m.doG(G.drink([b.x + b.F * 18, bathWaterY() + 1])); EAST.bath.ripT = 0.8; m.d.thirst = clamp(m.d.thirst - 0.3); }
+  if (chance(0.4)) yield* m.doG(G.shake());
+} });
+BEH({ name: 'bathbathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.wet > 0.4 || EAST.bath.level < 0.3) ? null : { s: (m.d.dirt * 0.7 + (W.sunUp ? 0.08 : 0)) * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1 : 0.5) * (m.history.includes('bathbathe') ? 0.5 : 1) }, run: function* (m) {
+  const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 26, SURFMAP.bath); yield* m.face(x);
+  m.lockGaze({ x, y: bathWaterY() }, 1, 2); yield* m.wait(rnd(0.5, 1.2));
+  yield* m.goTo(x + side * 4, SURFMAP.bath, { walkMax: 40 }); b.inWater = true; Snd.splash(b.x, b.y, 0.25);
+  for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(eastG.bowl(bathWaterY())); yield* m.wait(rnd(0.3, 0.8)); m.lockGaze({ x: b.x + rnd(-200, 200), y: b.y - 80 }, 0.5, 2); if (m.e.fear > 0.45) break; }
+  b.inWater = false; m.d.dirt = 0; b.wet = 1;
+  yield* m.goTo(x + side * 28, SURFMAP.bath); yield* m.doG(G.shake(true)); yield* m.wait(0.3); yield* m.doG(G.shake(true));
+  const p = m.pickSpot('sun', p => rnd(0, 200) - Math.abs(p.x - b.x) * 0.3); yield* m.goTo(p.x, p.surf); yield* m.preenBout(rndi(3, 5));
+  if (W.sunUp && chance(0.5)) yield* m.doG(G.sunbathe(rnd(5, 9)));
+} });
+BEH({ name: 'feeder', lock: 4, score: m => (W.night > 0.6 || EAST.feeder.seeds < 2 || m.d.hunger < 0.12 || feederBusy()) ? null : { s: (m.d.hunger * 0.85 + 0.08) * (1 - m.e.fear) * nearFactor(m, SCN.feeder.x) }, run: function* (m) {
+  const b = m.b, x = SCN.feeder.x, side = chance(0.5) ? -1 : 1; yield* m.goTo(x + side * 18, SURFMAP.feeder); yield* m.face(x);
+  for (let i = 0; i < rndi(3, 7) && EAST.feeder.seeds > 0 && !feederBusy(); i++) {
+    yield* m.peck(x + rnd(-10, 10), SCN.feeder.tray - 2, 'wood', 0.35); EAST.feeder.seeds--;
+    if (chance(0.25)) Parts.add({ kind: 'crumb', x: x + rnd(-20, 20), y: SCN.feeder.tray, vx: rnd(-40, 40), vy: rnd(-40, 0), life: 1.5, c: '#e9c98f' }); // spilled, for the ground birds
+    yield* m.doG(G.mandibulate(0.3)); yield* m.doG(G.swallow()); m.d.hunger = clamp(m.d.hunger - 0.05);
+    if (chance(0.3)) { m.lockGaze({ x: b.x + rnd(-300, 300), y: b.y - rnd(0, 120) }, 0.6, 2); yield* m.wait(0.6); }
+    if (m.d.hunger < 0.08) break;
+  }
+  m.e.content = clamp(m.e.content + 0.05);
+} });
+BEH({ name: 'shoofeeder', pri: 1, lock: 5, score: m => feederBusy() && W.night < 0.5 && Math.abs(m.b.x - SCN.feeder.x) < 1500 ? { s: 0.35 + m.e.anger * 0.4 + (m.P && m.P.bold || 0.5) * 0.2 } : null, run: function* (m) {
+  // the squirrel is on the feeder: a jay scolds it from the roof and swoops at it until it goes
+  const b = m.b, x = SCN.feeder.x; yield* m.goTo(x + (b.x < x ? -14 : 14), SURFMAP.roof);
+  for (let i = 0; i < rndi(3, 6) && feederBusy(); i++) {
+    m.lockGaze({ x: SQ.x, y: SQ.y - 10 }, 1.2, 3); m.say(chance(0.6) ? 'rattle' : 'squawk', { val: -0.5, aro: 0.9 }); yield* m.doG(G.threat ? G.threat() : G.wingflick()); yield* m.wait(rnd(0.4, 0.9));
+    if (chance(0.5)) { yield* m.hoverAt(SQ.x, SQ.y - 20, 0.6); if (sqMind && sqMind.e) sqMind.e.fear = clamp(sqMind.e.fear + 0.25); yield* m.goTo(x + rnd(-14, 14), SURFMAP.roof); }
+  }
+  m.e.anger = clamp(m.e.anger - 0.2);
+} });
+BEH({ name: 'acorns', lock: 5, score: m => {
+  if (W.night > 0.6 || m.e.fear > 0.4) return null; const ground = OBJS.filter(o => o.type === 'acorn' && hasFood(o) && !o.inWater);
+  const s = (0.1 + m.d.hunger * 0.4 + (m.d.hunger < 0.3 ? 0.1 : 0)) * nearFactor(m, OAK.x) * (m.history.slice(-3).includes('acorns') ? 0.4 : 1);
+  return { s, arg: ground.length ? ground.sort((p, q) => Math.abs(p.x - m.b.x) - Math.abs(q.x - m.b.x))[0] : null };
+}, run: function* (m, o) {
+  // jays are the oak's planters: they take acorns away and bury them, and forget a good many
+  const b = m.b;
+  if (o && !o.removed) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; }
+  else { const L = pick(OAK.crown), ax = L[0] + rnd(-0.4, 0.4) * L[2], ay = L[1] + L[2] * rnd(0.1, 0.5); let got = null;
+    yield* m.hoverAt(ax, ay, 1.4, t => { if (t > 0.5 && !got) { got = spawn('acorn', ax, ay); b.grab(got); Snd.pluck(ax, ay); return true; } });
+    if (!b.held) return; const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 120)); yield* m.goTo(p.x, p.surf); }
+  if (!b.held || b.held.type !== 'acorn') return;
+  if (m.d.hunger > 0.45) { for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(G.mandibulate(0.35)); Snd.crunch(b.hx, b.hy, 0.4); } yield* m.eatHeld(); }
+  else yield* m.cacheHeld();
+} });
+BEH({ name: 'sunflower', lock: 4, score: m => {
+  if (W.night > 0.6 || m.d.hunger < 0.1) return null; const ripe = EAST.sun.filter(s => s.seeds > 3); if (!ripe.length) return null;
+  return { s: (m.d.hunger * 0.6 + 0.07) * (1 - m.e.fear) * nearFactor(m, 5220), arg: pick(ripe) };
+}, run: function* (m, s) {
+  const b = m.b; let n = rndi(2, 4);
+  while (n-- > 0 && s.seeds > 0) { const [hx, hy] = sunHead(s); let took = 0;
+    yield* m.hoverAt(hx, hy, 1.6, t => { s.load = (s.load || 0) + (W.fdt || 0.016) * 0.8 * sign(hx - b.cx); s.held = true; if (t > took * 0.45 + 0.35 && took < 3 && s.seeds > 0) { took++; s.seeds--; Snd.peck(hx, hy, 'soft', 0.3); Parts.add({ kind: 'crumb', x: hx, y: hy + 6, vx: rnd(-30, 30), vy: rnd(-20, 20), life: 1, c: '#c99068' }); } return false; });
+    s.held = false; m.d.hunger = clamp(m.d.hunger - 0.04 * took);
+    const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 80)); yield* m.goTo(p.x, p.surf); yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow());
+  }
+} });
+BEH({ name: 'patrol', lock: 5, score: m => (W.night > 0.5 || m.e.fear > 0.4) ? null : { s: (0.09 + m.d.explore * 0.25 + m.e.curious * 0.06) * (m.history.slice(-4).includes('patrol') ? 0.3 : 1) }, run: function* (m) {
+  // walk the fence rail from end to end, or keep watch from a high point (the oak's crown, the feeder roof), calling now and then
+  const b = m.b;
+  if (chance(0.55)) { const F = SURFMAP.fence, dir = chance(0.5) ? 1 : -1; yield* m.goTo(dir > 0 ? F.x0 + 8 : F.x1 - 8, F);
+    for (let i = 0; i < rndi(3, 6); i++) { const nx = clamp(b.x + dir * rnd(30, 70), F.x0 + 6, F.x1 - 6); yield* m.goTo(nx, F, { hop: chance(0.6) }); yield* m.wait(rnd(0.4, 1.4));
+      m.lockGaze({ x: b.x + rnd(-400, 400), y: b.y - rnd(0, 150) }, 1, 2); yield* m.wait(rnd(0.5, 1)); if (chance(0.25)) m.say('contact', { val: 0.3, aro: 0.4 }); if (chance(0.2)) yield* m.doG(G.tailflick()); } }
+  else { const tops = [...OAK.perches.slice(2).map(s => ({ x: lerp(s.x0, s.x1, rnd(0.3, 0.7)), surf: s })), { x: SCN.feeder.x + rnd(-8, 8), surf: SURFMAP.roof }, ...TREE.perches.slice(-2).map(s => ({ x: lerp(s.x0, s.x1, 0.5), surf: s }))];
+    const p = pick(tops.filter(p => standable(p.x, p.surf))); if (!p) return; yield* m.goTo(p.x, p.surf);
+    const e = m.t + rnd(8, 16); while (m.t < e) { m.lockGaze({ x: b.x + rnd(-700, 700), y: b.y + rnd(-100, 300) }, 1.2, 2); yield* m.wait(rnd(1, 2.2)); if (chance(0.2)) m.say(chance(0.5) ? 'contact' : 'query', { val: 0.2, aro: 0.5 }); if (chance(0.15)) b.turn(-b.F); if (m.e.fear > 0.4) break; } }
+  m.d.explore = clamp(m.d.explore - 0.25);
+} });
+BEH({ name: 'playtoss', lock: 5, score: m => {
+  if (W.night > 0.5 || m.e.fear > 0.2 || m.d.hunger > 0.6) return null;
+  const toy = OBJS.find(o => !o.held && !o.cached && !o.inJar && !o.bush && !o.removed && !o.def.alive && !o.inWater && (o.type === 'acorn' || o.type === 'stick' || o.type === 'leaf' || o.type === 'feather') && dist(o.x, o.y, m.b.x, m.b.y) < 500);
+  if (!toy) return null; const young = m.role === 'juv' ? 0.2 : 0; return { s: (0.05 + m.e.content * 0.1 + young) * (m.history.slice(-3).includes('playtoss') ? 0.3 : 1), arg: toy };
+}, run: function* (m, o) {
+  // pick it up, toss it, pounce on it, toss it again
+  const b = m.b; m.e.joy = clamp(m.e.joy + 0.1);
+  for (let i = 0; i < rndi(2, 4); i++) { if (o.removed || o.cached) return; if (!(yield* m.fetch(o))) return; if (chance(0.3)) yield* m.doG(G.headshake ? G.headshake() : G.bob());
+    yield* m.toss(); yield* m.wait(rnd(0.3, 0.8)); if (chance(0.3)) m.say('chuk', { val: 0.5, aro: 0.6 }); }
+  if (b.held) yield* m.dropHere();
+} });
+
+// ---- the squirrel ----
+SQBEH({ name: 'feeder', lock: 6, score: m => (W.night > 0.5 || EAST.feeder.seeds < 3 || m.e.fear > 0.35 || m.d.hunger < 0.15) ? null : { s: (m.d.hunger * 0.7 + 0.05) * (m.q.x > 2094 ? 1 : 0.55) }, run: function* (m) {
+  // up onto the feeder's tray in one leap; sit and stuff its cheeks until the seed is gone or it is driven off
+  const q = m.q, F = SURFMAP.feeder; if (!(yield* m.goTo({ k: 's', s: F, x: SCN.feeder.x + rnd(-6, 6) }))) return;
+  m.say('squeak'); const e = m.t + rnd(10, 22);
+  while (m.t < e && EAST.feeder.seeds > 0 && m.e.fear < 0.55 && q.loc.s === F) {
+    yield* m.doG(SG.chew(rnd(0.9, 1.5))); EAST.feeder.seeds = Math.max(0, EAST.feeder.seeds - 2); m.d.hunger = clamp(m.d.hunger - 0.06);
+    if (chance(0.5)) Parts.add({ kind: 'crumb', x: q.x + rnd(-14, 14), y: SCN.feeder.tray, vx: rnd(-50, 50), vy: rnd(-30, 10), life: 1.5, c: '#e9c98f' });
+    if (chance(0.3)) { yield* m.doG(SG.alert(rnd(0.5, 1))); if (m.bird.seen && m.bird.d < 200) { m.say('chatter'); q.flick(0.9); } }
+  }
+  if (m.e.fear > 0.5) m.say('chatter');
+} });
+SQBEH({ name: 'acorn', lock: 5, score: m => {
+  if (m.e.fear > 0.45 || W.night > 0.6) return null; let best = null, bs = 0;
+  for (const o of OBJS) { if (o.type !== 'acorn' || o.held || o.cached || o.inJar || o.removed || o.inWater || !m.objSurf(o)) continue;
+    const d = dist(o.x, o.y, m.q.x, m.q.y), s = (m.d.hunger * 0.5 + m.d.hoard * 0.6 + 0.08) / (1 + d / 900); if (s > bs) { bs = s; best = o; } }
+  return best ? { s: bs, arg: best } : null;
+}, run: function* (m, o) {
+  // squirrels scatter-hoard: each acorn buried on its own, somewhere new
+  m.lockGaze(o, 0.8, 2); yield* m.wait(rnd(0.2, 0.5)); if (!(yield* m.fetch(o))) return;
+  if (m.d.hunger > 0.5) { yield* m.settleToEat(); yield* m.eatHeld(); } else yield* m.cacheHeld();
+} });
+SQBEH({ name: 'bathdrink', score: m => m.d.thirst > 0.3 && W.night < 0.6 && EAST.bath.level > 0.15 && m.q.x > 2094 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) } : null, run: function* (m) {
+  const q = m.q, B = SURFMAP.bath, x = SCN.bath.x + (q.x < SCN.bath.x ? -24 : 24); if (!(yield* m.goTo({ k: 's', s: B, x }))) return; yield* m.face(SCN.bath.x);
+  const g = q.gesture('drink', rnd(2, 3.5), (q, u, T) => { T.crouch = 0.8; T.headDown = 1; T.jaw = 0.4 + 0.4 * Math.sin(u * 60); }); while (!g.done) yield; EAST.bath.ripT = 0.8;
+  m.d.thirst = 0; if (chance(0.5)) yield* m.doG(SG.groom(1));
+} });
+SQBEH({ name: 'sunflower', lock: 5, score: m => {
+  if (W.night > 0.5 || m.d.hunger < 0.2 || m.e.fear > 0.35) return null; const ripe = EAST.sun.filter(s => s.seeds > 4); if (!ripe.length) return null;
+  return { s: (m.d.hunger * 0.55 + 0.04) * (m.q.x > 2094 ? 1 : 0.4), arg: pick(ripe) };
+}, run: function* (m, s) {
+  // stand at the foot of the stalk and rear up against it: the head nods over and seed rains down, and it eats what falls
+  const q = m.q; if (!(yield* m.goTo({ k: 's', s: GROUND, x: sqClampX(s.x - 26) }))) return; yield* m.face(s.x);
+  const g = q.gesture('reach', 0.8, (q, u, T) => { T.tall = 1; T.paws = 0.8; }); while (!g.done) yield;
+  s.held = true; for (let k = 0; k < 30; k++) { s.load = damp(s.load || 0, -1.4, 4, W.fdt || 0.016); yield; }
+  for (let i = 0; i < rndi(2, 4) && s.seeds > 0 && m.e.fear < 0.5; i++) { const [hx, hy] = sunHead(s); for (let k = 0; k < 4; k++) Parts.add({ kind: 'crumb', x: hx + rnd(-8, 8), y: hy + 6, vx: rnd(-20, 20), vy: rnd(0, 30), life: 1.6, c: '#c99068' });
+    yield* m.doG(SG.chew(rnd(1, 1.6))); s.seeds = Math.max(0, s.seeds - 2); m.d.hunger = clamp(m.d.hunger - 0.06); }
+  s.held = false; Sqs.rustle(s.x, groundAt(s.x) - 40, 0.6);
+} });
+SQBEH({ name: 'fencerun', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 || m.e.fear > 0.3 || m.d.hunger > 0.7) ? null : { s: m.d.play * m.P.play * 0.5 * (m.q.x > 2094 ? 1 : 0.35) }, run: function* (m) {
+  // zoomies along the fence rail, end to end, with leaps on and off
+  const q = m.q, F = SURFMAP.fence; m.e.joy = clamp(m.e.joy + 0.2);
+  if (!(yield* m.goTo({ k: 's', s: F, x: F.x0 + 12 }, { fast: true }))) return;
+  for (let i = 0; i < rndi(2, 4); i++) { if (!(yield* m.goTo({ k: 's', s: F, x: i % 2 ? F.x0 + 12 : F.x1 - 12 }, { fast: true }))) return; q.flick(0.8); if (chance(0.4)) m.say('squeak'); yield* m.doG(SG.hop()); }
+  m.d.play = clamp(m.d.play - 0.5);
+} });
+
+// ---- the visitors ----
+Visitor.prototype.runFeeder = function* () {
+  const F = SURFMAP.feeder; if (feederBusy()) return; const x = SCN.feeder.x + rnd(-20, 20); if (!(yield* this.flyTo({ surf: F, x }))) return;
+  for (let i = 0; i < rndi(3, 8) && EAST.feeder.seeds > 0 && !feederBusy(); i++) { yield* this.pecks(rndi(1, 3), SCN.feeder.x); if (chance(0.5)) EAST.feeder.seeds--; if (chance(0.3)) yield* this.look(rnd(0.4, 1)); }
+};
+Visitor.prototype.runBath = function* () {
+  const B = SURFMAP.bath, side = chance(0.5) ? -1 : 1; if (!(yield* this.flyTo({ surf: B, x: SCN.bath.x + side * 24 }))) return; this.F = -side;
+  for (let i = 0; i < rndi(2, 4); i++) { this.peck = 1; yield* this.wait(0.25); EAST.bath.ripT = 0.6; this.peck = -0.4; yield* this.wait(0.4); }
+  if (chance(0.6) && EAST.bath.level > 0.3) { yield* this.hopTo(SCN.bath.x + side * 6); // in for a splash
+    for (let i = 0; i < rndi(6, 12); i++) { this.wing = 0.6; this.puff = 1; Parts.add({ kind: 'drop', x: this.x + rnd(-6, 6), y: bathWaterY() - 2, vx: rnd(-90, 90), vy: rnd(-160, -60), life: 0.9, r: rnd(0.8, 1.4) }); EAST.bath.ripT = 1; yield* this.wait(rnd(0.08, 0.18)); }
+    this.wing = 0; yield* this.hopTo(SCN.bath.x + side * 24); this.puff = 1; yield* this.look(rnd(0.6, 1.2)); }
+};
+Visitor.prototype.runSunflower = function* () {
+  const L = EAST.sun.filter(s => s.seeds > 0 && !VISITORS.some(v => v.perch && v.perch.flower === s)); if (!L.length) return; const s = pick(L);
+  if (!(yield* this.flyTo({ flower: s }))) return;
+  for (let k = 0; k < rndi(4, 9) && s.seeds > 0; k++) { this.peck = 1; if (chance(0.35)) { s.seeds--; Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#c99068' }); } yield* this.wait(rnd(0.25, 0.5)); }
+  if (chance(0.3)) yield* this.sing();
+};
+Visitor.prototype.runDust = function* () {
+  const x = rnd(SCN.dust.x0 + 12, SCN.dust.x1 - 12); if (!(yield* this.flyTo({ surf: GROUND, x }))) return;
+  for (let i = 0; i < rndi(8, 16); i++) { this.wing = 0.5; this.puff = 1; if (chance(0.6)) Parts.add({ kind: 'puff', x: this.x + rnd(-6, 6), y: groundAt(this.x) - 3, vx: rnd(-30, 30), vy: rnd(-30, -10), life: 0.9, r: rnd(3, 5), c: '232,204,160' }); yield* this.wait(rnd(0.08, 0.2)); }
+  this.wing = 0; yield* this.look(rnd(0.5, 1));
+};
+{ const D0 = Visitor.prototype.decide; Visitor.prototype.decide = function () {
+  if (this.mode !== 'fly' && !(this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) && chance(0.4)) {
+    const sp = this.kind, r = Math.random();
+    if (sp !== 'sootwing' && EAST.feeder.seeds > 2 && !feederBusy() && r < 0.35) return this.start('feeder', this.runFeeder());
+    if (r < 0.55 && EAST.bath.level > 0.15) return this.start('bath', this.runBath());
+    if (sp === 'goldcap' && r < 0.85) return this.start('sunflower', this.runSunflower());
+    if (sp === 'emberwren' && r < 0.8 && dryDay()) return this.start('dust', this.runDust());
+  }
+  return D0.call(this);
+}; }
