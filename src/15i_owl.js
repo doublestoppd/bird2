@@ -216,7 +216,7 @@ function* owlHootBout() {
 function* owlRunHunt(prey) {
   const O = OWL; O.huntT = O.t; let tx, ty;
   if (!prey) { let bs = -1e9; const K = KNOW.m.owl; for (let k = 0; k < 12; k++) { const x = O.x + (chance(0.5) ? 1 : -1) * rnd(70, 380); if (x > 80 && x < W.w - 80 && standable(x, GROUND) && !isWater(x) && groundAt(x) > O.y + 50 && !(Hand.present && Math.abs(Hand.x - x) < 220) && !FLOCK.some(f => dist(f.b.cx, f.b.cy, x, groundAt(x)) < 120)) {
-      let s = rnd(0, 1); if (K) for (const e of K) if (e.what === 'hunt' && Math.abs(e.x - x) < 80) s += e.v * 1.5; if (s > bs) { bs = s; tx = x; } } } /* (where it has caught things before) */
+      let s = rnd(0, 1); if (K) for (const e of K) if (e.what === 'hunt' && Math.abs(e.x - x) < 80) s += e.v * 1.5; if (typeof ECO !== 'undefined' && ECO.on) s += clamp(ECO.stock('vole', x)) * 0.8; if (s > bs) { bs = s; tx = x; } } } /* (where it has caught things before; where the voles are) */
     if (tx === undefined) return; ty = groundAt(tx); if (bs > 1.2) socCount('owl.huntKnownSpot'); }
   const at = () => prey ? [prey.x, prey.y] : [tx, ty];
   owlNote(prey ? 'watches a ' + prey.type : 'watches the grass');
@@ -238,7 +238,7 @@ function* owlRunHunt(prey) {
     O.mode = 'perch'; O.perch = { surf: GROUND, x: O.x }; O.landT = 0.3; O.legs = 0; O.pitch = 0; Snd.thud(O.x, O.y, 0.25);
     for (let i = 0; i < 4; i++) Parts.add({ kind: 'leaf', x: O.x + rnd(-10, 10), y: O.y - 2, vx: rnd(-40, 40), vy: -rnd(30, 70), a: rnd(TAU), av: rnd(-6, 6), ph: rnd(TAU), life: 3, c: pick(['#8a9a4a', '#a6b04a', '#9a8a40']) });
     O.openT = [1, 1]; O.leanT = 0.8; O.downT = 1; O.yawT = 0; yield* owlWait(rnd(1.2, 2.2)); }
-  const got = prey ? owlCanTarget(prey) || prey.held === O : chance(0.45);
+  const got = prey ? owlCanTarget(prey) || prey.held === O : chance(typeof ECO !== 'undefined' && ECO.on ? 0.15 + 0.6 * clamp(ECO.stock('vole', O.x)) : 0.45); /* (something small in the grass: as likely as the voles are many there) */
   if (prey && got) removeObj(prey);
   O.openT = [0, 0]; O.leanT = 0;
   if (got) { O.held = 1; O.catches++; owlNote(prey ? 'catches the ' + prey.type : 'catches something small'); KNOW.note(O, 'hunt', O.x, groundAt(O.x), 0.7); socCount('owl.catch'); yield* owlWait(moth ? 0.2 : 0.7); }
@@ -272,7 +272,7 @@ function owlPlaceSense(x, y) { let s = 0; const n = owlMem().nights || 0;
 // how much is about to hunt (0..1): the beetles and moths it can see, the insects on the wing, the ecology's word on it
 function owlPreyLevel() { if (OWL.preyT > OWL.t) return OWL.prey || 0; OWL.preyT = OWL.t + 4; let n = 0; for (const o of OBJS) if ((o.type === 'beetle' || o.type === 'moth') && !o.removed) n++;
   try { n += Math.min(4, Ambient.critters().length * 0.3); } catch (e) { }
-  let lv = clamp(n / 6); if (typeof ECO !== 'undefined' && ECO) try { const e = typeof ECO.level === 'function' ? ECO.level('insects') : typeof ECO.insects === 'number' ? ECO.insects : null; if (Number.isFinite(e)) lv = 0.5 * lv + 0.5 * clamp(e); } catch (e) { }
+  let lv = clamp(n / 6); if (typeof ECO !== 'undefined' && ECO && ECO.on) try { const e = clamp(ECO.stock('insects', OWL.x) * 1.5) * 0.5 + clamp(ECO.stock('vole', OWL.x)) * 0.5; if (Number.isFinite(e)) lv = 0.4 * lv + 0.6 * e; } catch (e) { } /* (the insects and voles the ecology keeps in this stretch) */
   return OWL.prey = lv; }
 // given away: others' alarms and scolding about it, near it, add up; past a point it slips off to somewhere far from them
 function owlSocial(dt) { const O = OWL; O.discT -= dt; O.disc = Math.max(0, O.disc - dt * 0.04); if (O.discT > 0) return; O.discT = 0.5;

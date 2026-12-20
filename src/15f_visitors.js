@@ -312,6 +312,7 @@ const vHandLike = k => REL.get(vPop(k), 'hand').like;
 const vKnowSum = (L, x, y, r) => { if (!L) return 0; let s = 0; for (const e of L) if ((e.what === 'food' || e.what === 'danger') && Math.abs(e.x - x) < r && Math.abs(e.y - y) < r) s += e.v * Math.exp(-(W.t - e.t) / 1500); return s; };
 const vJayFear = (v, f) => { const k = jayKey(f); return Math.max(v.group ? REL.get(v.group, k).fear : 0, REL.get(vPop(v.kind), k).fear * 0.6); }; // (jays by the same names the squirrel uses: 'jay:main', ...)
 const vAbout = c => !c ? null : /^jay|avoids/.test(c) ? 'jay' : c === 'hand' ? 'hand' : c === 'squirrel' ? 'squirrel' : /owl/.test(c) ? 'owl' : /^sound/.test(c) ? 'sound' : /^heard /.test(c) ? c.slice(6) || null : null;
+const V_DIET = { goldcap: ['seeds', 'feeder', 'sunflower'], emberwren: ['berries', 'worms'], sootwing: ['gnats', 'midges'] }; // (what a plenty signal from the ecology means to each)
 const V_HEAR = ['alarm', 'scold', 'flee', 'hunt', 'food'], V_DANGER = { owl: 1, hawk: 1, 'cat-like': 1, cat: 1, hand: 0.55, jay: 0.45, squirrel: 0.4, sound: 0.3 };
 function vFed(v, note, k = 0.15) { const r = REL.add(vPop(v.kind), 'hand', { like: k, fam: 0.15 }, note); if (v.group) REL.add(v.group, 'hand', { like: k }, note);
   socCount('vis.fedByHand'); chronicle(v.kind + ' #' + v.id + ' ' + note + ' → its kind\'s liking for the hand ' + r.like.toFixed(2)); vSave(v.kind); }
@@ -352,7 +353,7 @@ Object.assign(Visitor.prototype, {
   listen() {
     const L = SIG.near(this.x, this.y, 460, V_HEAR, 2), g0 = this.group; let best = null, bi = 0, food = null, mob = null;
     for (const g of L) { if (g.t <= (this.sigT || 0) || g.from === this) continue; const mate = g.from && g.from.group && g.from.group === g0;
-      if (g.kind === 'food') { if (!mate && g.from !== this) food = g; continue; }
+      if (g.kind === 'food') { if (g.from === 'eco' ? (V_DIET[this.kind] || []).includes(g.about) : !mate && g.from !== this) food = g; continue; }
       if (g.about === 'owl' && (g.kind === 'scold' || g.kind === 'alarm') && O_HERE()) { mob = g; continue; }
       if (mate && g.kind === 'alarm') continue; // (a flockmate's fright already took the party up with it)
       if (g.data && g.data.hop >= 2) continue;
@@ -376,11 +377,13 @@ Object.assign(Visitor.prototype, {
   socialMove() {
     const g = this.group, lead = this.flockLead(); if (lead && lead !== this) return null; // (the leader decides for the party; the rest follow it)
     const fh = this.foodHeard; this.foodHeard = null;
-    if (fh && this.t - fh.t < 8 && chance(0.55)) { const tg = fh.g, d = Math.abs(tg.x - this.x); if (d > 60 && d < 700) { const other = tg.from && tg.from.kind !== this.kind;
-      socCount('vis.followFoodCall'); if (other) chronicle(vA(this.kind) + ' party follows ' + vA(tg.from.kind) + '\'s food call to x=' + Math.round(tg.x) + ' (a mixed flock forms)');
+    if (fh && this.t - fh.t < 8 && chance(0.55)) { const tg = fh.g, d = Math.abs(tg.x - this.x); if (d > 60 && d < 700) { const eco = tg.from === 'eco', other = !eco && tg.from && tg.from.kind && tg.from.kind !== this.kind;
+      socCount(eco ? 'vis.followPlenty' : 'vis.followFoodCall'); if (other) chronicle(vA(this.kind) + ' party follows ' + vA(tg.from.kind) + '\'s food call to x=' + Math.round(tg.x) + ' (a mixed flock forms)');
       this.start('join', this.runGoTo(tg.x, 140)); return true; } }
-    if (this.t - (this.assocT || -99) > 45 && chance(0.25)) { this.assocT = this.t; let best = null, bd = 750;
-      for (const v of VISITORS) { if (v.kind === this.kind || v.mode !== 'perch' || v.leaving || (v.group && v.group.lead !== v)) continue; const d = Math.abs(v.x - this.x); if (d < bd && d > 220) { bd = d; best = v; } }
+    // (the finches are the core of a mixed flock: the others join them; a finch party only now and then goes to the others)
+    if (this.t - (this.assocT || -99) > 90 && chance(this.kind === 'goldcap' ? 0.08 : 0.3) && !(g && W.t - (g.joinedT || -99) < 120)) { this.assocT = this.t; let best = null, bd = 750;
+      for (const v of VISITORS) { if (v.kind === this.kind || v.mode !== 'perch' || v.leaving || (v.group && v.group.lead !== v) || v.taskName === 'join') continue; const d = Math.abs(v.x - this.x); if (d < bd && d > 220) { bd = d; best = v; } }
+      if (best && best.group) best.group.joinedT = W.t; /* (the party joined stays put: no going back and forth) */
       if (best) { socCount('vis.mixedJoin'); chronicle(vA(this.kind) + ' party goes to keep company with the ' + best.kind + 's at x=' + Math.round(best.x) + ' (mixed flock)'); this.start('join', this.runGoTo(best.x, 150)); return true; } }
     return null;
   },

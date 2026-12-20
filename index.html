@@ -6826,7 +6826,7 @@ class SqMind {
     this.bird = { d: 999, appr: 0, seen: false, threat: 0, prevD: 999 }; this.lastStartle = -99; this.vocalT = rnd(12, 30); this.notes = [];
     this.dug = []; // where it has dug recently (the bird may suspect it)
     this.side = 0; this.crossT = -999; this.eastT = -999; this.day = sqDay(); this.napDay = -1; // which side of the pond it is on, when it last crossed and was last over there; the day
-    q.relId = 'squirrel'; this.socT = rnd(0.3); this.sigT = 0; this.scarce = 0; this.scarceT = 0; this.denHold = -1; this.pendAlarm = null; this.owlSeen = null; // (its social mind)
+    q.relId = this.relId = 'squirrel'; this.socT = rnd(0.3); this.sigT = 0; this.scarce = 0; this.scarceT = 0; this.denHold = -1; this.pendAlarm = null; this.owlSeen = null; // (its social mind)
     try { this.socLoad(); } catch (err) { console.error('sq soc load', err); }
   }
   // which side of the pond a place is on (0 the tree's, 1 the east); and how much an errand there appeals from here: the
@@ -7325,7 +7325,8 @@ Object.assign(SqMind.prototype, {
     if (typeof EAST !== 'undefined') { n += EAST.feeder.seeds / 10; for (const s of EAST.sun) n += s.seeds / 24; }
     if (typeof Bush !== 'undefined') for (const a of Bush.anchors) if (a.berry && a.berry.ripe >= 1) n += 0.4; n += this.mem.caches.length * 0.4;
     let sc = clamp(1 - n / 12);
-    if (typeof ECO !== 'undefined' && ECO) try { const e = typeof ECO.scarcity === 'function' ? ECO.scarcity('nuts', this.q.x) : typeof ECO.level === 'function' ? 1 - ECO.level('nuts') : null; if (Number.isFinite(e)) sc = 0.5 * sc + 0.5 * clamp(e); } catch (err) { }
+    if (typeof ECO !== 'undefined' && ECO && ECO.on) try { const x = this.q.x, plenty = 0.4 * Math.max(ECO.mast('walnut'), ECO.mast('acorn')) + 0.25 * clamp((ECO.stock('walnut') + ECO.stock('acorn')) / 6) + 0.2 * clamp(ECO.stock('feeder') / 30) + 0.15 * clamp(ECO.stock('sunseed') / 60);
+      if (Number.isFinite(plenty)) sc = 0.5 * sc + 0.5 * clamp(1 - plenty * 1.3); } catch (err) { } /* (the trees' mast and the stores the ecology keeps) */
     if (this.scarce < 0.7 && sc >= 0.7) { socCount('sq.leanTimes'); chronicle('squirrel: food is scarce (' + sc.toFixed(2) + '): it grows bolder at the feeder and the jays\' caches'); }
     this.scarce = damp(this.scarce, sc, 1, 1); },
   fedByHand(o) { const H = this.mem.soc.hand; H.fed++; this.mem.handTrust = clamp((this.mem.handTrust || 0) + 0.06, -1, 0.9); const r = REL.add(this.q, 'hand', { like: 0.18, fam: 0.1 }, 'ate the ' + o.type + ' it gave');
@@ -8659,6 +8660,7 @@ const vHandLike = k => REL.get(vPop(k), 'hand').like;
 const vKnowSum = (L, x, y, r) => { if (!L) return 0; let s = 0; for (const e of L) if ((e.what === 'food' || e.what === 'danger') && Math.abs(e.x - x) < r && Math.abs(e.y - y) < r) s += e.v * Math.exp(-(W.t - e.t) / 1500); return s; };
 const vJayFear = (v, f) => { const k = jayKey(f); return Math.max(v.group ? REL.get(v.group, k).fear : 0, REL.get(vPop(v.kind), k).fear * 0.6); }; // (jays by the same names the squirrel uses: 'jay:main', ...)
 const vAbout = c => !c ? null : /^jay|avoids/.test(c) ? 'jay' : c === 'hand' ? 'hand' : c === 'squirrel' ? 'squirrel' : /owl/.test(c) ? 'owl' : /^sound/.test(c) ? 'sound' : /^heard /.test(c) ? c.slice(6) || null : null;
+const V_DIET = { goldcap: ['seeds', 'feeder', 'sunflower'], emberwren: ['berries', 'worms'], sootwing: ['gnats', 'midges'] }; // (what a plenty signal from the ecology means to each)
 const V_HEAR = ['alarm', 'scold', 'flee', 'hunt', 'food'], V_DANGER = { owl: 1, hawk: 1, 'cat-like': 1, cat: 1, hand: 0.55, jay: 0.45, squirrel: 0.4, sound: 0.3 };
 function vFed(v, note, k = 0.15) { const r = REL.add(vPop(v.kind), 'hand', { like: k, fam: 0.15 }, note); if (v.group) REL.add(v.group, 'hand', { like: k }, note);
   socCount('vis.fedByHand'); chronicle(v.kind + ' #' + v.id + ' ' + note + ' → its kind\'s liking for the hand ' + r.like.toFixed(2)); vSave(v.kind); }
@@ -8699,7 +8701,7 @@ Object.assign(Visitor.prototype, {
   listen() {
     const L = SIG.near(this.x, this.y, 460, V_HEAR, 2), g0 = this.group; let best = null, bi = 0, food = null, mob = null;
     for (const g of L) { if (g.t <= (this.sigT || 0) || g.from === this) continue; const mate = g.from && g.from.group && g.from.group === g0;
-      if (g.kind === 'food') { if (!mate && g.from !== this) food = g; continue; }
+      if (g.kind === 'food') { if (g.from === 'eco' ? (V_DIET[this.kind] || []).includes(g.about) : !mate && g.from !== this) food = g; continue; }
       if (g.about === 'owl' && (g.kind === 'scold' || g.kind === 'alarm') && O_HERE()) { mob = g; continue; }
       if (mate && g.kind === 'alarm') continue; // (a flockmate's fright already took the party up with it)
       if (g.data && g.data.hop >= 2) continue;
@@ -8723,11 +8725,13 @@ Object.assign(Visitor.prototype, {
   socialMove() {
     const g = this.group, lead = this.flockLead(); if (lead && lead !== this) return null; // (the leader decides for the party; the rest follow it)
     const fh = this.foodHeard; this.foodHeard = null;
-    if (fh && this.t - fh.t < 8 && chance(0.55)) { const tg = fh.g, d = Math.abs(tg.x - this.x); if (d > 60 && d < 700) { const other = tg.from && tg.from.kind !== this.kind;
-      socCount('vis.followFoodCall'); if (other) chronicle(vA(this.kind) + ' party follows ' + vA(tg.from.kind) + '\'s food call to x=' + Math.round(tg.x) + ' (a mixed flock forms)');
+    if (fh && this.t - fh.t < 8 && chance(0.55)) { const tg = fh.g, d = Math.abs(tg.x - this.x); if (d > 60 && d < 700) { const eco = tg.from === 'eco', other = !eco && tg.from && tg.from.kind && tg.from.kind !== this.kind;
+      socCount(eco ? 'vis.followPlenty' : 'vis.followFoodCall'); if (other) chronicle(vA(this.kind) + ' party follows ' + vA(tg.from.kind) + '\'s food call to x=' + Math.round(tg.x) + ' (a mixed flock forms)');
       this.start('join', this.runGoTo(tg.x, 140)); return true; } }
-    if (this.t - (this.assocT || -99) > 45 && chance(0.25)) { this.assocT = this.t; let best = null, bd = 750;
-      for (const v of VISITORS) { if (v.kind === this.kind || v.mode !== 'perch' || v.leaving || (v.group && v.group.lead !== v)) continue; const d = Math.abs(v.x - this.x); if (d < bd && d > 220) { bd = d; best = v; } }
+    // (the finches are the core of a mixed flock: the others join them; a finch party only now and then goes to the others)
+    if (this.t - (this.assocT || -99) > 90 && chance(this.kind === 'goldcap' ? 0.08 : 0.3) && !(g && W.t - (g.joinedT || -99) < 120)) { this.assocT = this.t; let best = null, bd = 750;
+      for (const v of VISITORS) { if (v.kind === this.kind || v.mode !== 'perch' || v.leaving || (v.group && v.group.lead !== v) || v.taskName === 'join') continue; const d = Math.abs(v.x - this.x); if (d < bd && d > 220) { bd = d; best = v; } }
+      if (best && best.group) best.group.joinedT = W.t; /* (the party joined stays put: no going back and forth) */
       if (best) { socCount('vis.mixedJoin'); chronicle(vA(this.kind) + ' party goes to keep company with the ' + best.kind + 's at x=' + Math.round(best.x) + ' (mixed flock)'); this.start('join', this.runGoTo(best.x, 150)); return true; } }
     return null;
   },
@@ -9483,7 +9487,7 @@ function* owlHootBout() {
 function* owlRunHunt(prey) {
   const O = OWL; O.huntT = O.t; let tx, ty;
   if (!prey) { let bs = -1e9; const K = KNOW.m.owl; for (let k = 0; k < 12; k++) { const x = O.x + (chance(0.5) ? 1 : -1) * rnd(70, 380); if (x > 80 && x < W.w - 80 && standable(x, GROUND) && !isWater(x) && groundAt(x) > O.y + 50 && !(Hand.present && Math.abs(Hand.x - x) < 220) && !FLOCK.some(f => dist(f.b.cx, f.b.cy, x, groundAt(x)) < 120)) {
-      let s = rnd(0, 1); if (K) for (const e of K) if (e.what === 'hunt' && Math.abs(e.x - x) < 80) s += e.v * 1.5; if (s > bs) { bs = s; tx = x; } } } /* (where it has caught things before) */
+      let s = rnd(0, 1); if (K) for (const e of K) if (e.what === 'hunt' && Math.abs(e.x - x) < 80) s += e.v * 1.5; if (typeof ECO !== 'undefined' && ECO.on) s += clamp(ECO.stock('vole', x)) * 0.8; if (s > bs) { bs = s; tx = x; } } } /* (where it has caught things before; where the voles are) */
     if (tx === undefined) return; ty = groundAt(tx); if (bs > 1.2) socCount('owl.huntKnownSpot'); }
   const at = () => prey ? [prey.x, prey.y] : [tx, ty];
   owlNote(prey ? 'watches a ' + prey.type : 'watches the grass');
@@ -9505,7 +9509,7 @@ function* owlRunHunt(prey) {
     O.mode = 'perch'; O.perch = { surf: GROUND, x: O.x }; O.landT = 0.3; O.legs = 0; O.pitch = 0; Snd.thud(O.x, O.y, 0.25);
     for (let i = 0; i < 4; i++) Parts.add({ kind: 'leaf', x: O.x + rnd(-10, 10), y: O.y - 2, vx: rnd(-40, 40), vy: -rnd(30, 70), a: rnd(TAU), av: rnd(-6, 6), ph: rnd(TAU), life: 3, c: pick(['#8a9a4a', '#a6b04a', '#9a8a40']) });
     O.openT = [1, 1]; O.leanT = 0.8; O.downT = 1; O.yawT = 0; yield* owlWait(rnd(1.2, 2.2)); }
-  const got = prey ? owlCanTarget(prey) || prey.held === O : chance(0.45);
+  const got = prey ? owlCanTarget(prey) || prey.held === O : chance(typeof ECO !== 'undefined' && ECO.on ? 0.15 + 0.6 * clamp(ECO.stock('vole', O.x)) : 0.45); /* (something small in the grass: as likely as the voles are many there) */
   if (prey && got) removeObj(prey);
   O.openT = [0, 0]; O.leanT = 0;
   if (got) { O.held = 1; O.catches++; owlNote(prey ? 'catches the ' + prey.type : 'catches something small'); KNOW.note(O, 'hunt', O.x, groundAt(O.x), 0.7); socCount('owl.catch'); yield* owlWait(moth ? 0.2 : 0.7); }
@@ -9539,7 +9543,7 @@ function owlPlaceSense(x, y) { let s = 0; const n = owlMem().nights || 0;
 // how much is about to hunt (0..1): the beetles and moths it can see, the insects on the wing, the ecology's word on it
 function owlPreyLevel() { if (OWL.preyT > OWL.t) return OWL.prey || 0; OWL.preyT = OWL.t + 4; let n = 0; for (const o of OBJS) if ((o.type === 'beetle' || o.type === 'moth') && !o.removed) n++;
   try { n += Math.min(4, Ambient.critters().length * 0.3); } catch (e) { }
-  let lv = clamp(n / 6); if (typeof ECO !== 'undefined' && ECO) try { const e = typeof ECO.level === 'function' ? ECO.level('insects') : typeof ECO.insects === 'number' ? ECO.insects : null; if (Number.isFinite(e)) lv = 0.5 * lv + 0.5 * clamp(e); } catch (e) { }
+  let lv = clamp(n / 6); if (typeof ECO !== 'undefined' && ECO && ECO.on) try { const e = clamp(ECO.stock('insects', OWL.x) * 1.5) * 0.5 + clamp(ECO.stock('vole', OWL.x)) * 0.5; if (Number.isFinite(e)) lv = 0.4 * lv + 0.6 * e; } catch (e) { } /* (the insects and voles the ecology keeps in this stretch) */
   return OWL.prey = lv; }
 // given away: others' alarms and scolding about it, near it, add up; past a point it slips off to somewhere far from them
 function owlSocial(dt) { const O = OWL; O.discT -= dt; O.disc = Math.max(0, O.disc - dt * 0.04); if (O.discT > 0) return; O.discT = 0.5;

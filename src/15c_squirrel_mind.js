@@ -46,7 +46,7 @@ class SqMind {
     this.bird = { d: 999, appr: 0, seen: false, threat: 0, prevD: 999 }; this.lastStartle = -99; this.vocalT = rnd(12, 30); this.notes = [];
     this.dug = []; // where it has dug recently (the bird may suspect it)
     this.side = 0; this.crossT = -999; this.eastT = -999; this.day = sqDay(); this.napDay = -1; // which side of the pond it is on, when it last crossed and was last over there; the day
-    q.relId = 'squirrel'; this.socT = rnd(0.3); this.sigT = 0; this.scarce = 0; this.scarceT = 0; this.denHold = -1; this.pendAlarm = null; this.owlSeen = null; // (its social mind)
+    q.relId = this.relId = 'squirrel'; this.socT = rnd(0.3); this.sigT = 0; this.scarce = 0; this.scarceT = 0; this.denHold = -1; this.pendAlarm = null; this.owlSeen = null; // (its social mind)
     try { this.socLoad(); } catch (err) { console.error('sq soc load', err); }
   }
   // which side of the pond a place is on (0 the tree's, 1 the east); and how much an errand there appeals from here: the
@@ -545,7 +545,8 @@ Object.assign(SqMind.prototype, {
     if (typeof EAST !== 'undefined') { n += EAST.feeder.seeds / 10; for (const s of EAST.sun) n += s.seeds / 24; }
     if (typeof Bush !== 'undefined') for (const a of Bush.anchors) if (a.berry && a.berry.ripe >= 1) n += 0.4; n += this.mem.caches.length * 0.4;
     let sc = clamp(1 - n / 12);
-    if (typeof ECO !== 'undefined' && ECO) try { const e = typeof ECO.scarcity === 'function' ? ECO.scarcity('nuts', this.q.x) : typeof ECO.level === 'function' ? 1 - ECO.level('nuts') : null; if (Number.isFinite(e)) sc = 0.5 * sc + 0.5 * clamp(e); } catch (err) { }
+    if (typeof ECO !== 'undefined' && ECO && ECO.on) try { const x = this.q.x, plenty = 0.4 * Math.max(ECO.mast('walnut'), ECO.mast('acorn')) + 0.25 * clamp((ECO.stock('walnut') + ECO.stock('acorn')) / 6) + 0.2 * clamp(ECO.stock('feeder') / 30) + 0.15 * clamp(ECO.stock('sunseed') / 60);
+      if (Number.isFinite(plenty)) sc = 0.5 * sc + 0.5 * clamp(1 - plenty * 1.3); } catch (err) { } /* (the trees' mast and the stores the ecology keeps) */
     if (this.scarce < 0.7 && sc >= 0.7) { socCount('sq.leanTimes'); chronicle('squirrel: food is scarce (' + sc.toFixed(2) + '): it grows bolder at the feeder and the jays\' caches'); }
     this.scarce = damp(this.scarce, sc, 1, 1); },
   fedByHand(o) { const H = this.mem.soc.hand; H.fed++; this.mem.handTrust = clamp((this.mem.handTrust || 0) + 0.06, -1, 0.9); const r = REL.add(this.q, 'hand', { like: 0.18, fam: 0.1 }, 'ate the ' + o.type + ' it gave');
