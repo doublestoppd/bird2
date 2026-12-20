@@ -30,3 +30,5 @@ const KNOW = { m: {},
   watch(watcher, actor, what, x, y, v) { if (watcher === actor) return; this.note(watcher, what, x, y, v * 0.6, 'seen'); },
 };
 function worldMindUpdate(dt) { SIG.update(); REL.decay(dt); }
+// one-line stories of notable emergent events, when the URL has ?chronicle (var on purpose: several files may add this line)
+var chronicle = typeof chronicle === 'function' ? chronicle : t => { if (SEARCH.has('chronicle')) console.log('t=' + Math.round(W.t) + 's ' + t); };

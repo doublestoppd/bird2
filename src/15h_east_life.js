@@ -31,12 +31,12 @@ function eastUpdate(dt) {
   B.level = clamp(B.level + W.rain * dt / 120 - (W.sunUp ? 0.00022 * (0.4 + W.sunEl) : 0.00005) * dt);
   // someone comes out each morning to fill the feeder and top up the bath
   if (EAST.prevT !== undefined && EAST.prevT < 0.27 && W.dayT >= 0.27) { F.seeds = F.max; B.level = Math.max(B.level, 0.95); } EAST.prevT = W.dayT;
-  EAST.regrowT -= dt; if (EAST.regrowT < 0) { EAST.regrowT = 70; for (const s of EAST.sun) if (s.seeds < s.max) s.seeds++; }
+  EAST.regrowT -= dt; if (EAST.regrowT < 0) { EAST.regrowT = 70 / ECO.rate('sunseed'); /* (15n: seed ripens in warm sun) */ for (const s of EAST.sun) if (s.seeds < s.max) s.seeds++; }
   if (B.ripT > 0) B.ripT = Math.max(0, B.ripT - dt);
   for (const s of EAST.sun) { s.b = damp(s.b, 0, 3, dt); if (s.load && !VISITORS.some(v => v.perch && v.perch.flower === s) && !(W.t < (s.heldUntil || 0))) { s.load = damp(s.load, 0, 3, dt); if (Math.abs(s.load) < 0.01) s.load = 0; } }
   // acorns drop from the oak now and then
-  EAST.acornT -= dt; if (EAST.acornT < 0) { EAST.acornT = rnd(50, 140);
-    if (W.night < 0.6 && OBJS.filter(o => o.type === 'acorn' && !o.cached).length < 5) { const L = pick(OAK.crown); spawn('acorn', L[0] + rnd(-L[2], L[2]) * 0.6, L[1] + L[2] * 0.4); } }
+  EAST.acornT -= dt; if (EAST.acornT < 0) { EAST.acornT = rnd(50, 140) / ECO.rate('acorn'); /* (15n: the oak's good and poor spells) */
+    if (W.night < 0.6 && OBJS.filter(o => o.type === 'acorn' && !o.cached).length < ECO.cap('acorn')) { const L = pick(OAK.crown); spawn('acorn', L[0] + rnd(-L[2], L[2]) * 0.6, L[1] + L[2] * 0.4); } }
 }
 function sunHead(s) { return flowerHead(s); }
 function drawEast(ctx) {

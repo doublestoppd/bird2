@@ -36,13 +36,13 @@ function beeFlowers() {
   for (const [x, h] of GFLOW) if (x > 380 && x < 1720 && !isWater(x)) BEE_FL.push({ x, h });
   return BEE_FL;
 }
-function flowerHead(p) {
+function beeFlowerHead(p) {
   if (!p.f) return [p.x, groundAt(p.x) - p.h - 2];
   const f = p.f, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0), by = groundAt(f.x) + 2;
   return [f.x + Math.sin(a) * f.h, by - Math.cos(a) * f.h - 2.5];
 }
 function nextFlower(b) { const L = beeFlowers(); if (!L.length) return null; if (!b.fl) return pick(L);
-  const [x0] = flowerHead(b.fl), near = L.filter(p => p !== b.fl && Math.abs((p.f ? p.f.x : p.x) - x0) < 160); return near.length ? pick(near) : pick(L); }
+  const [x0] = beeFlowerHead(b.fl), near = L.filter(p => p !== b.fl && Math.abs((p.f ? p.f.x : p.x) - x0) < 160); return near.length ? pick(near) : pick(L); }
 // ---- the poke: the bees boil out, the hand is chased off ----
 function beePoke(px, py, byHand) {
   if (HIVE.pokeCD > 0) { HIVE.swarmT = Math.max(HIVE.swarmT, 3); return; }
@@ -98,14 +98,14 @@ function beeUpdate(dt) {
       continue;
     }
     if (b.st === 'sip') { // hovering at a flower, bobbing
-      if (!b.fl) { b.st = 'home'; continue; } const [fx, fy] = flowerHead(b.fl);
+      if (!b.fl) { b.st = 'home'; continue; } const [fx, fy] = beeFlowerHead(b.fl);
       b.x = damp(b.x, fx + Math.sin(b.ph * 5) * 1.5, 8, dt); b.y = damp(b.y, fy - 1 + Math.sin(b.ph * 9) * 1.2, 8, dt); b.vx = b.vy = 0;
       if (b.t < 0 || home) { b.visits--; if (b.visits > 0 && !home && out <= wantOut + 1) { b.fl = nextFlower(b); b.st = 'out'; } else b.st = 'home'; b.vy = -50; b.vx = rnd(-40, 40); }
       continue;
     }
     // flying: to a flower (out), to the door (home), round the hive (swarm)
     let tx, ty, sp, k = 3.2;
-    if (b.st === 'out') { if (!b.fl) { b.st = 'home'; continue; } [tx, ty] = flowerHead(b.fl); sp = 105; if (home) { b.st = 'home'; continue; } }
+    if (b.st === 'out') { if (!b.fl) { b.st = 'home'; continue; } [tx, ty] = beeFlowerHead(b.fl); sp = 105; if (home) { b.st = 'home'; continue; } }
     else if (b.st === 'home') { tx = dx; ty = dy; sp = home ? 140 : 110; }
     else { // swarm: whirling round the hive, a few chasing the hand
       if (b.chase && H.chaseT > 0 && Hand.present) { tx = Hand.x + Math.cos(b.ph * 6) * 16; ty = Hand.y - 10 + Math.sin(b.ph * 7.3) * 12; sp = 200; k = 6; }
