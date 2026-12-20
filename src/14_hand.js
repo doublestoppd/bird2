@@ -14,8 +14,9 @@ const HPOSE = {
   pinch: { index: [0.55, 0.6, 0.45], middle: [1.1, 1.1, 0.8], ring: [1.35, 1.3, 0.9], pinky: [1.45, 1.3, 0.9], thumb: [-0.3, 0.2, 1, 0], spread: [0.7] },
   pet: { index: [0.08, 0.12, 0.1], middle: [0.1, 0.14, 0.1], ring: [0.55, 0.55, 0.4], pinky: [0.75, 0.65, 0.45], thumb: [-0.5, 0.25, 0, 0], spread: [0.8] },
   open: { index: [0.04, 0.06, 0.04], middle: [0.05, 0.07, 0.05], ring: [0.08, 0.1, 0.06], pinky: [0.12, 0.12, 0.08], thumb: [-0.75, 0.15, 0, 0], spread: [1.6] },
-  snapA: { index: [0.35, 0.4, 0.3], middle: [0.85, 0.85, 0.55], ring: [1.35, 1.3, 0.9], pinky: [1.45, 1.3, 0.9], thumb: [-0.25, 0.2, 0, 1], spread: [0.7] }, // thumb and middle finger pressed together...
-  snapB: { index: [0.35, 0.4, 0.3], middle: [1.55, 1.5, 0.9], ring: [1.35, 1.3, 0.9], pinky: [1.45, 1.3, 0.9], thumb: [-0.02, 0, 0, 0], spread: [0.7] }, // ...and snap: the middle finger slaps down, the thumb flicks up
+  // a beckoning 'come here': the other fingers tucked in, the index finger straight, then curling in, twice
+  beckonOut: { index: [0.06, 0.1, 0.06], middle: [1.5, 1.45, 0.9], ring: [1.52, 1.45, 0.9], pinky: [1.55, 1.45, 0.9], thumb: [-0.1, 0.42, 0, 0], spread: [0.55] },
+  beckonIn: { index: [1.05, 1.25, 0.95], middle: [1.5, 1.45, 0.9], ring: [1.52, 1.45, 0.9], pinky: [1.55, 1.45, 0.9], thumb: [-0.1, 0.42, 0, 0], spread: [0.55] },
 };
 const HSC = 1.12;
 const HWRIST = [7, 0]; // where the sleeve meets the hand (it bends there)
@@ -98,14 +99,14 @@ const Hand = {
     // pose
     let pose = 'relax';
     if (this.holding) pose = 'pinch';
-    else if (this.snapT >= 0) { this.snapT += dt; pose = this.snapT < 0.16 ? 'snapA' : 'snapB'; if (this.snapT >= 0.16 && this.snapT - dt < 0.16) { Snd.snap(this.x, this.y, 1); World_onSound && World_onSound('snap', this.x, this.y, 0.6, null); } if (this.snapT > 0.55) this.snapT = -1; }
+    else if (this.snapT >= 0) { this.snapT += dt; const st = this.snapT; pose = (st > 0.14 && st < 0.32) || (st > 0.46 && st < 0.64) ? 'beckonIn' : 'beckonOut'; if (st >= 0.2 && st - dt < 0.2) { Snd.snap(this.x, this.y, 0.7); World_onSound && World_onSound('snap', this.x, this.y, 0.6, null); } if (st > 0.9) this.snapT = -1; } /* the call: a finger beckoning, twice */
     else if (this.petting > 0) pose = 'pet';
     else if (this.reach && this.present) pose = 'open'; // reaching in: the fingers open, ready
     else if ((this.stillT > 0.5 || birdOn) && this.present) pose = 'perch';
     this.pose = pose;
-    const P = HPOSE[pose], kk = pose.startsWith('snap') ? 30 : 7;
+    const P = HPOSE[pose], kk = pose.startsWith('beckon') ? 22 : 7;
     for (const f in P) for (let i = 0; i < P[f].length; i++) this.cur[f][i] = damp(this.cur[f][i], P[f][i], kk, dt);
-    this.perchK = damp(this.perchK || 0, pose === 'perch' ? 1 : 0, 5, dt);
+    if (!pose.startsWith('beckon')) this.perchK = damp(this.perchK || 0, pose === 'perch' ? 1 : 0, 5, dt); /* (beckoning keeps the hand as it was held: it only curls a finger) */
     // orientation: the arm comes from below the screen, from the side nearer the middle, so the hand (which reaches
     // away from it) keeps its body in view even at the edge of a narrow phone screen. It turns round only once the
     // fingertip is well past the middle (never while a bird is standing on it).
@@ -148,7 +149,8 @@ const Hand = {
     }
     const it = L.index[3], tt = L.thumb[2];
     const pk = this.holding || this.pose === 'pinch' ? 1 : 0;
-    const cl = pk ? [(it[0] + tt[0]) / 2, (it[1] + tt[1]) / 2] : it;
+    const bk = this.pose && this.pose.startsWith('beckon'), FI = FING.index, ai = FI.a * spr, LI = FI.L[0] + FI.L[1] + FI.L[2];
+    const cl = pk ? [(it[0] + tt[0]) / 2, (it[1] + tt[1]) / 2] : bk ? [FI.b[0] + Math.cos(ai) * LI, FI.b[1] + Math.sin(ai) * LI] : it; /* (beckoning, the hand stays put while the finger curls: it is held by where the straight fingertip would be) */
     this.local = L;
     const ca = Math.cos(this.th), sa = Math.sin(this.th), sy = this.sy;
     const K = HSC; const toW = (p) => [(p[0] * ca - p[1] * sy * sa) * K, (p[0] * sa + p[1] * sy * ca) * K];

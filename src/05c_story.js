@@ -172,7 +172,7 @@ function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
   // the cut edge: an even ring of the silhouette all round it (four diagonal copies while it is thin, eight once it is
   // thick enough for the gaps between four to show, past 4 px); it grows with the zoom up to 2.5, like the scenery's cut edges
-  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * zk), n = r > 4 ? 8 : 4;
+  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk)), n = 4; /* (four copies, the edge capped at a few pixels: eight full-size copies of every animal each frame cost too much on a phone) */
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   for (let i = 0; i < n; i++) { const a = (i + 0.5) * TAU / n; ctx.drawImage(s, 0, 0, W, H, X + Math.cos(a) * r, Y + Math.sin(a) * r, W, H); }
   ctx.shadowColor = 'rgba(84,52,76,0.26)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 2 * zk; ctx.shadowOffsetY = 4 * zk; // the shadow
