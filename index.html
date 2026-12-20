@@ -8800,8 +8800,8 @@ const Indicator = {
       c.translate(-D * (1 - smoothstep(0, 0.8, k.a)) * 0.7, 0); // and it slides out from there as it comes
       c.shadowColor = 'rgba(90,58,100,0.26)'; c.shadowBlur = 0; c.shadowOffsetX = 2 * d; c.shadowOffsetY = 3.5 * d;
       c.fillStyle = '#eeaeb2'; tab(-12, R); c.fill(); c.shadowColor = 'transparent';
-      c.fillStyle = '#fff6ea'; tab(-12, R - 2.5); c.fill();
-      c.translate(D * 0.5, 0); c.rotate(-k.ang); c.scale(k.face * 1.06, 1.06); drawTabHead(c, k.kind);
+      c.fillStyle = '#fff6ea'; tab(-12, R - 2.5); c.fill(); c.clip(); /* the portrait stays inside its tab: crests, ears and beaks included */
+      c.translate(D * 0.5 - 1, 2.5); c.rotate(-k.ang); c.scale(k.face * 0.74, 0.74); drawTabHead(c, k.kind);
       c.restore();
     }
   },
