@@ -19,6 +19,8 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 #cover{position:absolute;inset:0;transform-origin:0 50%;backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform;
   display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;
   padding:max(30px,env(safe-area-inset-top)) max(30px,env(safe-area-inset-right)) max(30px,env(safe-area-inset-bottom)) max(30px,env(safe-area-inset-left))}
+#cover:not(.ready){visibility:hidden;opacity:0} /* nothing until the cover is fully cut (no flash of a plain title first) */
+#cover.ready{animation:coverIn .28s ease-out}@keyframes coverIn{from{opacity:0}to{opacity:1}}
 #coverArt{position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;display:block}
 #cover .stack{display:flex;flex-direction:column;align-items:center;transform:translate(var(--shift,0px),var(--lift,0px))}
 #cover .plate{position:relative;padding:.34em .34em .26em .5em}
@@ -9205,7 +9207,7 @@ function boot() {
   STORY.set(true); // the storybook is the look
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
-  try { buildCover(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => buildCover(true)); } catch (err) { console.error(err); }
+  try { buildCover(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => buildCover(true)); } catch (err) { console.error(err); } finally { const cv = document.getElementById('cover'); if (cv) cv.classList.add('ready'); } /* shown once cut (or as it is, if cutting failed) */
   window.addEventListener('resize', () => requestAnimationFrame(() => { try { buildCover(); } catch (err) { } placeSnd(); }));
   const go = (e) => {
     if (started) return; e && e.preventDefault(); started = true; unlock(); Input.lastT = W.t; checkSnd();
