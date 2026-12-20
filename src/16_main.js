@@ -83,10 +83,13 @@ function resize() {
 function clampCam() {
   if (!(View.z > 0)) View.z = Cam.zmin || 1;
   View.hw = View.sw / 2 / View.z; View.hh = View.sh / 2 / View.z;
-  // the bottom stops just under the ground card's cut edge (a little lower at the widest views, so the turf sits about
-  // four fifths of the way down the screen): never a band of empty page below the land
-  const top = 160, bot = Math.min(SB_CUT_Y + 8 + 34 * clamp((View.hh * 2 - 600) / 550), Math.max(1225, 1100 + View.hh * 0.6)); // (zoomed in, the soil never takes more than about a third of the screen, but the pond's floor stays in reach)
+  // The bottom stops so the ground card's cut edge sits just above the book frame's bottom edge (three stepped card sheets
+  // about t*3 + 8 px deep, as in bookMetrics): never a band of empty page below the land. At the widest zoom that puts the
+  // turf about four fifths of the way down the screen; zoomed in, the soil never takes more than about a third of the
+  // screen, but the pond's floor stays in reach.
+  const fb = (clamp(Math.min(View.sw, View.sh) * 0.016, 6, 12) * 3 + 8) / View.z;
   View.cx = clamp(View.cx, View.hw, W.w - View.hw);
+  const pond = View.cx + View.hw > W.wx0 && View.cx - View.hw < W.wx1, top = 160, bot = Math.min(SB_CUT_Y + 6, Math.max(pond ? 1225 : 0, 1100 + View.hh * 0.6)) + fb;
   View.cy = View.hh * 2 > bot - top ? (top + bot) / 2 : clamp(View.cy, top + View.hh, bot - View.hh);
   if (Number.isFinite(View.cx) && Number.isFinite(View.cy) && Number.isFinite(View.hw)) { Snd.cam.x = View.cx; Snd.cam.y = View.cy; Snd.cam.hw = View.hw; }
 }
