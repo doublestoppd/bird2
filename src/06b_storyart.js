@@ -171,7 +171,7 @@ const sbBand = (r, f, step = 6) => { const P = new Path2D(); P.moveTo(r.x0 - 40,
 // The bands step down in value toward the viewer (lilac range, rose foothills, two teal ridges, the deep treeline) and
 // then up again for the sunlit meadow: at night the land is washed indigo and loses most of its contrast, so the steps
 // are wide enough by day that each layer still reads as its own sheet in the dark.
-const SB_BAND = { mtn: '#dfcdea', mtnLit: '#f0e5f3', foot: '#cf9fc4', fringe: '#5e9a8a', ridge: '#80b9a7', ridgeF: '#70ab98',
+const SB_BAND = { mtn: '#d2b9e2', mtnLit: '#e7d7ef', foot: '#cf9fc4', fringe: '#5e9a8a', ridge: '#80b9a7', ridgeF: '#70ab98',
   fir: '#3b7d74', firLit: '#5a9a8c', tree: '#4f9485', treeLit: '#76b49f', bloom: '#d09ea6', bloomLit: '#e4bdbc', meadowF: '#c6e7ad', meadowM: '#afdc97', meadowN: '#cdeba0' };
 // the far range: one lilac sheet, and on each peak one paler sheet cut along its sunlit (left) flank, from the summit
 // down to the foot of the range, its inner edge a gentle curve
