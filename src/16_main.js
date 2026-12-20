@@ -435,12 +435,12 @@ function render() {
   M('parts');
   drawMist(ctx);
   M('mist');
-  Rain.draw(ctx);
   M('rain');
   M('shafts');
   if (LAND.on) { if (!SK.grade && LT[1] > 0.01) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = rgbStr(LT[0], LT[1]); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.globalCompositeOperation = 'source-over'; }
     SCREEN.setTransform(1, 0, 0, 1, 0, 0); SCREEN.drawImage(LAND.c, 0, 0); ctx = SCREEN; }
   else if (!SK.grade && !STORY.on) drawGrade(ctx);
+  Rain.draw(ctx); /* over land and sky alike, in the room's light */
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   if (STORY.on) drawBookFrame(ctx);

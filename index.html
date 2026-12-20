@@ -430,7 +430,18 @@ const Snd = {
   startAmbience() {
     const ctx = this.ctx, t = this.t();
     const mkLoop = (buf, rate = 1) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(t, Math.random()); return s; };
-    // (no wind and no rustle of leaves: the meadow's air is quiet)
+    // wind body
+    // wind: not a constant bed but now and then a soft, breathy gust that swells and dies away (pink noise through a gentle
+    // band-pass, panned to where it seems to come from); calm air is close to silent
+    const w = mkLoop(this.pink, 0.8); this.windBP = this.filt('bandpass', 520, 0.55); this.windLP = this.filt('lowpass', 1400, 0.5); this.windG = ctx.createGain(); this.windG.gain.value = 0;
+    w.connect(this.windBP); this.windBP.connect(this.windLP); this.windLP.connect(this.windG);
+    if (ctx.createStereoPanner) { this.windPan = ctx.createStereoPanner(); this.windG.connect(this.windPan); this.windPan.connect(this.amb); } else this.windG.connect(this.amb);
+    this.puff = null; this.nextPuff = rnd(8, 20);
+    // leaves
+    const l = mkLoop(this.pink, 0.9); this.leafBP = this.filt('bandpass', 3000, 0.7); this.leafG = ctx.createGain(); this.leafG.gain.value = 0.0;
+    const leafHP = this.filt('highpass', 1800, 0.5);
+    l.connect(leafHP); leafHP.connect(this.leafBP); this.leafBP.connect(this.leafG);
+    if (ctx.createStereoPanner) { this.leafPan = ctx.createStereoPanner(); this.leafG.connect(this.leafPan); this.leafPan.connect(this.amb); } else this.leafG.connect(this.amb);
     // rain
     const r = mkLoop(this.pink, 1); const rh = this.filt('highpass', 500, 0.5), rl = this.filt('lowpass', 7000, 0.5); this.rainG = ctx.createGain(); this.rainG.gain.value = 0;
     r.connect(rh); rh.connect(rl); rl.connect(this.rainG); this.rainG.connect(this.amb);
@@ -442,14 +453,27 @@ const Snd = {
   },
   ambience(dt, env) { // env: {wind, gust, rain, night, waterX, waterY, dayT}
     if (!this.ok) return; const t = this.t();
-    this.rainG.gain.setTargetAtTime(env.rain * 0.08, t, 1.2);
+    const wind = env.wind;
+    // gusts: every so often (more often when it is windy), a breath of wind rises over two or three seconds, holds, and
+    // fades over four or five, with a light stir of leaves riding on it; between them, all but silence
+    const wk = Math.min(wind, 1.2);
+    this.nextPuff -= dt;
+    if (!this.puff && this.nextPuff < 0) { const up = rnd(1.8, 3.2), hold = rnd(0.5, 2), down = rnd(3.5, 5.5); this.puff = { t: 0, up, hold, down, dur: up + hold + down, lvl: (0.006 + 0.01 * wk) * rnd(0.7, 1.1), f: rnd(380, 650), pan: rnd(-0.6, 0.6) }; this.nextPuff = rnd(14, 40) / (0.6 + wk); }
+    let e = 0; const P = this.puff;
+    if (P) { P.t += dt; e = P.t < P.up ? Math.sin(P.t / P.up * PI / 2) ** 2 : P.t < P.up + P.hold ? 1 : Math.cos(clamp((P.t - P.up - P.hold) / P.down) * PI / 2) ** 2; if (P.t > P.dur) this.puff = null; }
+    this.windG.gain.setTargetAtTime(0.0015 + (P ? P.lvl * e : 0), t, 0.25);
+    if (P) { this.windBP.frequency.setTargetAtTime(P.f * (0.85 + 0.3 * e), t, 0.4); if (this.windPan) this.windPan.pan.setTargetAtTime(P.pan * (1 - e * 0.3), t, 0.6); }
+    this.leafG.gain.setTargetAtTime(P ? 0.006 * e * e * (0.5 + wk * 0.5) : 0, t, 0.3);
+    this.leafBP.frequency.setTargetAtTime(2600 + 800 * e, t, 0.5);
+    if (this.leafPan && P) this.leafPan.pan.setTargetAtTime(P.pan * 0.8, t, 0.5);
+    this.rainG.gain.setTargetAtTime(env.rain * 0.03, t, 1.2); /* a soft hush, under everything */
     const ws = this.spatial(env.waterX, env.waterY);
     this.waterG.gain.setTargetAtTime(0.012 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
     // trickle bubbles: sparse, soft and low, so the spring is heard without nagging
     this.nextBubble -= dt;
     while (this.nextBubble < 0) { this.nextBubble += rnd(0.25, 0.7); if (ws.g > 0.12) this.bubble(env.waterX + rnd(-30, 30), env.waterY, 0.35 * ws.g, rnd(450, 1300)); }
     // raindrops
-    if (env.rain > 0.05) { this.nextDrop -= dt; while (this.nextDrop < 0) { this.nextDrop += rnd(0.01, 0.08) / env.rain; this.click(this.cam.x + rnd(-1, 1) * this.cam.hw * 2, this.cam.y + rnd(-200, 200), rnd(2500, 7000), 3, 0.012, 0.035 * env.rain, 0.3); } }
+    if (env.rain > 0.05) { this.nextDrop -= dt; while (this.nextDrop < 0) { this.nextDrop += rnd(0.01, 0.08) / env.rain; this.click(this.cam.x + rnd(-1, 1) * this.cam.hw * 2, this.cam.y + rnd(-200, 200), rnd(2500, 7000), 3, 0.012, 0.016 * env.rain, 0.3); } }
     // crickets at night
     if (env.night > 0.4) {
       this.nextCricket -= dt;
@@ -2469,10 +2493,10 @@ function drawSky(ctx) {
     if (sx + w / 2 < 0 || sx - w / 2 > v.sw || sy + h / 2 < 0 || sy - h / 2 > v.sh) continue; // out of sight
     if (STORY.on && c.sprN) { // paper is opaque. Each cloud is kept cut at the size it is shown, so it is drawn as a plain copy
       const q = c.s * k * v.dpr, C = c.cut; if ((!C || Math.abs(C.q / q - 1) > 0.04) && cloudCuts-- > 0) { const t = CLOUD_TINT[c.layer]; if (C) { C.d.width = C.d.height = 0; if (C.n) C.n.width = C.n.height = 0; } c.cut = { q, d: makePaperCloud(CLOUD_SHAPES[c.k], false, t, q), n: null }; }
-      if (c.cut && !c.cut.n && W.night > 0.02 && cloudCuts-- > 0) c.cut.n = makePaperCloud(CLOUD_SHAPES[c.k], true, CLOUD_TINT[c.layer], c.cut.q); // (the night version only when it is needed)
+      if (c.cut && !c.cut.n && (W.night > 0.02 || W.rain > 0.02) && cloudCuts-- > 0) c.cut.n = makePaperCloud(CLOUD_SHAPES[c.k], true, CLOUD_TINT[c.layer], c.cut.q); // (the night version only when it is needed)
       const E = c.cut, D = v.dpr; ctx.globalAlpha = 1;
       if (E && Math.abs(E.q / q - 1) <= 0.04) { const X0 = Math.round((sx - w / 2) * D) / D, Y0 = Math.round((sy - h / 2) * D) / D, ew = E.d.width / D, eh = E.d.height / D;
-        ctx.drawImage(E.d, X0, Y0, ew, eh); if (W.night > 0.02 && E.n) { ctx.globalAlpha = W.night; ctx.drawImage(E.n, X0, Y0, ew, eh); } }
+        ctx.drawImage(E.d, X0, Y0, ew, eh); const dk = Math.max(W.night, W.rain * 0.8); if (dk > 0.02 && E.n) { ctx.globalAlpha = dk; ctx.drawImage(E.n, X0, Y0, ew, eh); } } /* (rain clouds take the night's grey-lilac card) */
       else { const a = E ? E.d : c.spr, b = E ? (E.n || c.sprN) : c.sprN, sc = E ? q / E.q : 1; ctx.drawImage(a, sx - w / 2, sy - h / 2, E ? a.width / D * sc : w, E ? a.height / D * sc : h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(b, sx - w / 2, sy - h / 2, E ? b.width / D * sc : w, E ? b.height / D * sc : h); } }
       continue; }
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
@@ -2773,11 +2797,16 @@ const Parts = {
 // ---------- rain (screen space) ----------
 const Rain = { drops: [], draw(ctx) {
   if (W.rain < 0.03) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-  const n = Math.floor(160 * W.rain); while (this.drops.length < n) this.drops.push([rnd(v.sw), rnd(v.sh), rnd(0.7, 1.3)]);
-  ctx.strokeStyle = `rgba(210,225,240,${0.28 * W.rain})`; ctx.lineWidth = 1; ctx.beginPath();
-  const wx = W.wind * 120; const dt = W.fdt || 0.016;
-  for (let i = 0; i < n; i++) { const d = this.drops[i]; d[1] += 900 * d[2] * dt; d[0] += wx * dt; if (d[1] > v.sh) { d[1] -= v.sh + 20; d[0] = rnd(v.sw); } ctx.moveTo(d[0], d[1]); ctx.lineTo(d[0] - wx * 0.025, d[1] - 16 * d[2]); }
-  ctx.stroke();
+  const n = Math.floor((STORY.on ? 110 : 160) * W.rain); while (this.drops.length < n) this.drops.push([rnd(v.sw), rnd(v.sh), rnd(0.7, 1.3)]);
+  const wx = W.wind * 120, dt = W.fdt || 0.016;
+  for (let i = 0; i < n; i++) { const d = this.drops[i]; d[1] += (STORY.on ? 620 : 900) * d[2] * dt; d[0] += wx * dt; if (d[1] > v.sh + 20) { d[1] -= v.sh + 40; d[0] = rnd(v.sw); } if (d[0] > v.sw + 20) d[0] -= v.sw + 40; else if (d[0] < -20) d[0] += v.sw + 40; }
+  if (!STORY.on) { ctx.strokeStyle = `rgba(210,225,240,${0.28 * W.rain})`; ctx.lineWidth = 1; ctx.beginPath(); for (let i = 0; i < n; i++) { const d = this.drops[i]; ctx.moveTo(d[0], d[1]); ctx.lineTo(d[0] - wx * 0.025, d[1] - 16 * d[2]); } ctx.stroke(); return; }
+  // paper rain: little cut slivers of pale blue card, each with its own crisp shadow, slanting with the wind
+  const a = Math.min(1, W.rain * 1.6), P = new Path2D(), sl = -wx * 0.02;
+  for (let i = 0; i < n; i++) { const d = this.drops[i], L = 9 * d[2], x = d[0], y = d[1]; P.moveTo(x, y); P.lineTo(x + sl * L / 16, y - L); }
+  ctx.lineCap = 'round'; ctx.globalAlpha = a;
+  ctx.save(); ctx.translate(1, 1.6); ctx.strokeStyle = 'rgba(70,70,120,0.35)'; ctx.lineWidth = 2.6; ctx.stroke(P); ctx.restore();
+  ctx.strokeStyle = '#eaf2ff'; ctx.lineWidth = 2.2; ctx.stroke(P); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
 } };
 
 // ---------- light shafts & grade ----------
@@ -3020,7 +3049,7 @@ const SB_LAND = [[0, '#4a4c9a', 0.58], [0.19, '#4a4c9a', 0.55], [0.235, '#f2a7b5
 function sbLandTint(t) {
   for (let i = 0; i < SB_LAND.length - 1; i++) { const a = SB_LAND[i], b = SB_LAND[i + 1];
     if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); let c = mixRgb(hexToRgb(a[1]), hexToRgb(b[1]), u), k = lerp(a[2], b[2], u);
-      if (W.rain > 0.02) { c = mixRgb(c, [150, 152, 178], W.rain * 0.7); k = Math.max(k, W.rain * 0.22); } return [c, k]; } }
+      if (W.rain > 0.02) { c = mixRgb(c, [118, 128, 168], W.rain * 0.8); k = Math.max(k, W.rain * 0.32); } return [c, k]; } } /* rain: a cool slate-lilac sheet over the land */
   return [hexToRgb('#4a4c9a'), 0.58];
 }
 function sbSkyCols(t) {
@@ -3033,7 +3062,7 @@ const SB_ARCS = 7;
 function sbSky(ctx, hy) {
   const v = View, s = Math.min(3, v.dpr), sw = v.sw, sh = v.sh;
   let [top, mid, bot, warm] = sbSkyCols(W.dayT);
-  if (W.rain > 0.02) { const gr = [176, 178, 196], k = W.rain * 0.55; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); warm = mixRgb(warm, gr, k); }
+  if (W.rain > 0.02) { const gr = [150, 156, 190], k = W.rain * 0.7; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); warm = mixRgb(warm, gr, k); }
   const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
   const sunUp = sp.u > -0.05 && sp.u < 1.05, sx = sunUp ? skyX(sp.x) : sw * 0.5;
   // the dome: centred under the sun, well below the horizon; arcs from just above the land to past the top corners
@@ -8541,12 +8570,12 @@ function render() {
   M('parts');
   drawMist(ctx);
   M('mist');
-  Rain.draw(ctx);
   M('rain');
   M('shafts');
   if (LAND.on) { if (!SK.grade && LT[1] > 0.01) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = rgbStr(LT[0], LT[1]); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.globalCompositeOperation = 'source-over'; }
     SCREEN.setTransform(1, 0, 0, 1, 0, 0); SCREEN.drawImage(LAND.c, 0, 0); ctx = SCREEN; }
   else if (!SK.grade && !STORY.on) drawGrade(ctx);
+  Rain.draw(ctx); /* over land and sky alike, in the room's light */
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   if (STORY.on) drawBookFrame(ctx);

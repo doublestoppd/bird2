@@ -103,10 +103,10 @@ function drawSky(ctx) {
     if (sx + w / 2 < 0 || sx - w / 2 > v.sw || sy + h / 2 < 0 || sy - h / 2 > v.sh) continue; // out of sight
     if (STORY.on && c.sprN) { // paper is opaque. Each cloud is kept cut at the size it is shown, so it is drawn as a plain copy
       const q = c.s * k * v.dpr, C = c.cut; if ((!C || Math.abs(C.q / q - 1) > 0.04) && cloudCuts-- > 0) { const t = CLOUD_TINT[c.layer]; if (C) { C.d.width = C.d.height = 0; if (C.n) C.n.width = C.n.height = 0; } c.cut = { q, d: makePaperCloud(CLOUD_SHAPES[c.k], false, t, q), n: null }; }
-      if (c.cut && !c.cut.n && W.night > 0.02 && cloudCuts-- > 0) c.cut.n = makePaperCloud(CLOUD_SHAPES[c.k], true, CLOUD_TINT[c.layer], c.cut.q); // (the night version only when it is needed)
+      if (c.cut && !c.cut.n && (W.night > 0.02 || W.rain > 0.02) && cloudCuts-- > 0) c.cut.n = makePaperCloud(CLOUD_SHAPES[c.k], true, CLOUD_TINT[c.layer], c.cut.q); // (the night version only when it is needed)
       const E = c.cut, D = v.dpr; ctx.globalAlpha = 1;
       if (E && Math.abs(E.q / q - 1) <= 0.04) { const X0 = Math.round((sx - w / 2) * D) / D, Y0 = Math.round((sy - h / 2) * D) / D, ew = E.d.width / D, eh = E.d.height / D;
-        ctx.drawImage(E.d, X0, Y0, ew, eh); if (W.night > 0.02 && E.n) { ctx.globalAlpha = W.night; ctx.drawImage(E.n, X0, Y0, ew, eh); } }
+        ctx.drawImage(E.d, X0, Y0, ew, eh); const dk = Math.max(W.night, W.rain * 0.8); if (dk > 0.02 && E.n) { ctx.globalAlpha = dk; ctx.drawImage(E.n, X0, Y0, ew, eh); } } /* (rain clouds take the night's grey-lilac card) */
       else { const a = E ? E.d : c.spr, b = E ? (E.n || c.sprN) : c.sprN, sc = E ? q / E.q : 1; ctx.drawImage(a, sx - w / 2, sy - h / 2, E ? a.width / D * sc : w, E ? a.height / D * sc : h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(b, sx - w / 2, sy - h / 2, E ? b.width / D * sc : w, E ? b.height / D * sc : h); } }
       continue; }
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
@@ -407,11 +407,16 @@ const Parts = {
 // ---------- rain (screen space) ----------
 const Rain = { drops: [], draw(ctx) {
   if (W.rain < 0.03) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-  const n = Math.floor(160 * W.rain); while (this.drops.length < n) this.drops.push([rnd(v.sw), rnd(v.sh), rnd(0.7, 1.3)]);
-  ctx.strokeStyle = `rgba(210,225,240,${0.28 * W.rain})`; ctx.lineWidth = 1; ctx.beginPath();
-  const wx = W.wind * 120; const dt = W.fdt || 0.016;
-  for (let i = 0; i < n; i++) { const d = this.drops[i]; d[1] += 900 * d[2] * dt; d[0] += wx * dt; if (d[1] > v.sh) { d[1] -= v.sh + 20; d[0] = rnd(v.sw); } ctx.moveTo(d[0], d[1]); ctx.lineTo(d[0] - wx * 0.025, d[1] - 16 * d[2]); }
-  ctx.stroke();
+  const n = Math.floor((STORY.on ? 110 : 160) * W.rain); while (this.drops.length < n) this.drops.push([rnd(v.sw), rnd(v.sh), rnd(0.7, 1.3)]);
+  const wx = W.wind * 120, dt = W.fdt || 0.016;
+  for (let i = 0; i < n; i++) { const d = this.drops[i]; d[1] += (STORY.on ? 620 : 900) * d[2] * dt; d[0] += wx * dt; if (d[1] > v.sh + 20) { d[1] -= v.sh + 40; d[0] = rnd(v.sw); } if (d[0] > v.sw + 20) d[0] -= v.sw + 40; else if (d[0] < -20) d[0] += v.sw + 40; }
+  if (!STORY.on) { ctx.strokeStyle = `rgba(210,225,240,${0.28 * W.rain})`; ctx.lineWidth = 1; ctx.beginPath(); for (let i = 0; i < n; i++) { const d = this.drops[i]; ctx.moveTo(d[0], d[1]); ctx.lineTo(d[0] - wx * 0.025, d[1] - 16 * d[2]); } ctx.stroke(); return; }
+  // paper rain: little cut slivers of pale blue card, each with its own crisp shadow, slanting with the wind
+  const a = Math.min(1, W.rain * 1.6), P = new Path2D(), sl = -wx * 0.02;
+  for (let i = 0; i < n; i++) { const d = this.drops[i], L = 9 * d[2], x = d[0], y = d[1]; P.moveTo(x, y); P.lineTo(x + sl * L / 16, y - L); }
+  ctx.lineCap = 'round'; ctx.globalAlpha = a;
+  ctx.save(); ctx.translate(1, 1.6); ctx.strokeStyle = 'rgba(70,70,120,0.35)'; ctx.lineWidth = 2.6; ctx.stroke(P); ctx.restore();
+  ctx.strokeStyle = '#eaf2ff'; ctx.lineWidth = 2.2; ctx.stroke(P); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
 } };
 
 // ---------- light shafts & grade ----------

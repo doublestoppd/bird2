@@ -27,7 +27,7 @@ const SB_LAND = [[0, '#4a4c9a', 0.58], [0.19, '#4a4c9a', 0.55], [0.235, '#f2a7b5
 function sbLandTint(t) {
   for (let i = 0; i < SB_LAND.length - 1; i++) { const a = SB_LAND[i], b = SB_LAND[i + 1];
     if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); let c = mixRgb(hexToRgb(a[1]), hexToRgb(b[1]), u), k = lerp(a[2], b[2], u);
-      if (W.rain > 0.02) { c = mixRgb(c, [150, 152, 178], W.rain * 0.7); k = Math.max(k, W.rain * 0.22); } return [c, k]; } }
+      if (W.rain > 0.02) { c = mixRgb(c, [118, 128, 168], W.rain * 0.8); k = Math.max(k, W.rain * 0.32); } return [c, k]; } } /* rain: a cool slate-lilac sheet over the land */
   return [hexToRgb('#4a4c9a'), 0.58];
 }
 function sbSkyCols(t) {
@@ -40,7 +40,7 @@ const SB_ARCS = 7;
 function sbSky(ctx, hy) {
   const v = View, s = Math.min(3, v.dpr), sw = v.sw, sh = v.sh;
   let [top, mid, bot, warm] = sbSkyCols(W.dayT);
-  if (W.rain > 0.02) { const gr = [176, 178, 196], k = W.rain * 0.55; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); warm = mixRgb(warm, gr, k); }
+  if (W.rain > 0.02) { const gr = [150, 156, 190], k = W.rain * 0.7; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); warm = mixRgb(warm, gr, k); }
   const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
   const sunUp = sp.u > -0.05 && sp.u < 1.05, sx = sunUp ? skyX(sp.x) : sw * 0.5;
   // the dome: centred under the sun, well below the horizon; arcs from just above the land to past the top corners
