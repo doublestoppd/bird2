@@ -8267,8 +8267,31 @@ function zoomAt(sx, sy, k) {
   const [wx, wy] = toWorld(sx, sy); View.z = clamp(View.z * k, Cam.zmin, Cam.zmax); Cam.zT = View.z; clampCam();
   const [wx2, wy2] = toWorld(sx, sy); View.cx += wx - wx2; View.cy += wy - wy2; clampCam();
 }
+// Idle watching: when nobody has touched the page for a minute, the camera picks an animal at random (a jay, the mate,
+// the young one, the squirrel, a visiting bird), glides over to it and follows it, and every minute or so moves on to
+// another; sooner if the one it watches leaves or goes into its den. Any touch, click, wheel or key gives it back.
+const IDLE_WATCH = 60;
+function watchables() { const L = [];
+  for (const f of FLOCK) if (f.role !== 'leaver' && isFinite(f.b.cx) && isFinite(f.b.cy)) L.push({ k: 'b', o: f.b });
+  if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd' && isFinite(SQ.x)) L.push({ k: 'sq', o: SQ });
+  for (const v of VISITORS) if (isFinite(v.x) && v.x > 40 && v.x < W.w - 40) L.push({ k: 'v', o: v });
+  return L; }
+const watchAt = w => w.k === 'b' ? [w.o.cx, w.o.cy - 20] : w.k === 'sq' ? [w.o.x, w.o.y - 24] : [w.o.x, w.o.y - 14];
+function idleWatch(dt) {
+  const L = watchables(); if (!L.length) return; let w = Cam.watch;
+  if (!w || W.t > w.until || !L.some(x => x.o === w.o)) {
+    const pool = L.filter(x => !w || x.o !== w.o); w = Cam.watch = Object.assign({}, pick(pool.length ? pool : L), { until: W.t + rnd(50, 80) });
+    const [x, y] = watchAt(w); Cam.chase = true; if (Math.abs(x - View.cx) > View.hw * 1.2 || Math.abs(y - View.cy) > View.hh * 1.2) { glideTo(x, y); return; } }
+  const [tx, ty] = watchAt(w); if (!isFinite(tx) || !isFinite(ty)) { Cam.watch = null; return; }
+  View.z = damp(View.z, autoZoom(), 0.6, dt); Cam.zT = View.z; clampCam();
+  const ex = Math.abs(tx - View.cx) / View.hw, ey = Math.abs(ty - View.cy) / View.hh; /* the same dead zone as the opening follow */
+  if (ex > 0.3 || ey > 0.35) Cam.chase = true; else if (ex < 0.12 && ey < 0.15) Cam.chase = false;
+  if (Cam.chase) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
+}
+window.addEventListener('keydown', () => { if (typeof Input !== 'undefined') Input.lastT = W.t; }); /* a key counts as being there too */
 function updateCam(dt) {
   if (Cam.glide) { const g = Cam.glide; g.t += dt; const u = ease(clamp(g.t / g.dur)); View.cx = lerp(g.x0, g.x, u); View.cy = lerp(g.y0, g.y, u); if (g.t >= g.dur) Cam.glide = null; }
+  else if (Cam.auto && W.t - Input.lastT > IDLE_WATCH) Cam.auto = false; /* (from the opening follow, too: after a minute, other animals get a turn) */
   else if (Cam.auto) {
     // until the player touches the screen, the camera keeps the bird near the centre, leading a little where it is
     // flying, at a wide-ish zoom
@@ -8282,9 +8305,10 @@ function updateCam(dt) {
   }
   else if (!Input.panning && !Cam.pinch) {
     View.cx -= Cam.vx * dt; View.cy -= Cam.vy * dt; Cam.vx *= Math.exp(-dt * 4); Cam.vy *= Math.exp(-dt * 4);
-    // gentle observer follow when the player is idle
+    // left alone for a minute, the camera goes to watch one of the animals (see idleWatch); otherwise a gentle follow when asked
     const idle = W.t - Input.lastT;
-    if (idle > 14 || Cam.follow > 0) {
+    if (Cam.follow <= 0 && started && idle > IDLE_WATCH) idleWatch(dt); else Cam.watch = null;
+    if (Cam.follow > 0) {
       const [sx, sy] = toScreen(bird.cx, bird.cy); const mx = View.sw * 0.28, my = View.sh * 0.25;
       let tx = View.cx, ty = View.cy;
       if (sx < mx) tx -= (mx - sx) / View.z; if (sx > View.sw - mx) tx += (sx - (View.sw - mx)) / View.z;
