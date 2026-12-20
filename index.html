@@ -6984,7 +6984,7 @@ function drawVisitors(ctx) { for (const v of VISITORS) drawVisitor(ctx, v, false
 //  - gouache: opaque matte poster paint: colour gathered into soft brushy patches (a Kuwahara filter), crisp shapes,
 //    faint brush streaks
 //  - stained glass: irregular panes of saturated glass, each coloured from the scene behind it, glowing toward the middle
-//    as if lit from behind, with streaks and ripples in the glass, set in dark lead came
+//    as if lit from behind, with streaks and ripples in the glass, fitted edge to edge
 //  - cinematic light: the art as it is, with soft glow around bright things (sun, water glints, fireflies, the moon),
 //    a filmic grade (cool shadows, warm highlights), and a little lens softness and colour fringing toward the edges
 // Paper is fixed to the screen, not the world, as a painting's would be (and replaces the film grain).
@@ -7084,10 +7084,7 @@ void main() {
   float ripple = texture2D(P, fc / 140.0 + r).r;
   col *= 0.78 + 0.32 * inner + 0.16 * (streak - 0.5) + 0.12 * (ripple - 0.5);
   col += vec3(1.0, 0.96, 0.85) * 0.07 * inner * (0.5 + N * 0.5);           // a little glow
-  // the lead came between the panes: dark, with a faint sheen along it
-  float lead = 1.0 - smoothstep(0.28, 0.7, edge);
-  vec3 came = vec3(0.07, 0.07, 0.08) + 0.08 * (1.0 - smoothstep(0.0, 0.3, abs(edge - 0.2))) * texture2D(P, fc / 60.0).r;
-  col = mix(clamp(col, 0.0, 1.0), came, lead);
+  col = clamp(col, 0.0, 1.0); // (no lead between the panes: they meet glass to glass)
   gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
 }`,
   cinematic: `
