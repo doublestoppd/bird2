@@ -899,7 +899,7 @@ function windAt(x, t = W.t) { return W.wind * (0.6 + 0.4 * vnoise(x * 0.004 - t 
 // authored; zooming in, a layer grows less the farther away it is (p: 1 for the main plane, toward 0 at the horizon), so
 // the meadow swells while the far hills hardly grow and the horizon stays near eye level. A camera that moves from
 // distance D1 to D1 - d sees a layer at distance D1 / p magnified by 1 / (1 - p d / D1); the main plane's zoom fixes d.
-function layerZoom(p) { const z = View.z, z0 = Math.min(z, View.zmin || z); return p >= 1 ? z : z0 / (1 - p * (1 - z0 / z)); }
+function layerZoom(p) { const z = View.z, z0 = Math.min(z, View.zmin || z); if (p >= 1) return z; const m = z0 / (1 - p * (1 - z0 / z)); return p <= 0.3 ? Math.exp(Math.round(Math.log(m) / 0.01) * 0.01) : m; } // (far layers step in 1% increments: they barely change with zoom, and this way a zoom re-uses their tiles)
 const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 300, frame: 0 };
 const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2, 5, 6, 7.2, 8.6, 10];
 function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
@@ -940,7 +940,9 @@ class TileLayer {
   // the cached cuts of tile (tx, ty), and the one closest in scale to res
   get(tx, ty) { return this.cache.get(tx + ',' + ty); }
   add(tx, ty, res) { const c = this.render(tx, ty, res), e = { c, r: res, last: View.frame }, key = tx + ',' + ty; let L = this.cache.get(key); if (!L) this.cache.set(key, L = []);
-    const old = L.findIndex(f => f.r === res); if (old >= 0) { this.px -= L[old].c.width * L[old].c.height; L[old].c.width = L[old].c.height = 0; L.splice(old, 1); }
+    const drop = f => { this.px -= f.c.width * f.c.height; this.n--; f.c.width = f.c.height = 0; L.splice(L.indexOf(f), 1); };
+    const old = L.find(f => f.r === res); if (old) drop(old);
+    while (L.length >= 2) drop(L.reduce((a, f) => Math.abs(f.r - res) > Math.abs(a.r - res) ? f : a)); // (at most two cuts of a tile are kept: the one wanted and the nearest other)
     L.push(e); this.n++; this.px += c.width * c.height; this.evict(); return e; }
   draw(ctx, scale = 1) {
     const v = View, p = this.p, T = this.T, z = layerZoom(p), d = v.dpr * scale, hw = v.sw / 2 / z, hh = v.sh / 2 / z;
@@ -1164,11 +1166,11 @@ function paperSh(g, d) { if (!STORY.on) return; if (d) shadowOn(g, d, 'rgba(70,4
 function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   const v = View, k = v.z * v.dpr, W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
   if (W < 4 || H < 4 || W > 2400 || H > 2400) { fn(storyCtx(ctx, PUP_O)); return; }
-  if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { PUP.c = makeCanvas(Math.max(W, PUP.c ? PUP.c.width : 0), Math.max(H, PUP.c ? PUP.c.height : 0)); PUP.s = makeCanvas(PUP.c.width, PUP.c.height); }
+  if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { const w = Math.max(W, PUP.c ? PUP.c.width : 0), h = Math.max(H, PUP.c ? PUP.c.height : 0); if (PUP.c) { PUP.c.width = PUP.c.height = PUP.s.width = PUP.s.height = 0; } PUP.c = makeCanvas(w, h); PUP.s = makeCanvas(w, h); }
   const c = PUP.c, g = c.getContext('2d'), s = PUP.s, sg = s.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W + 2, H + 2);
   g.save(); g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O)); g.restore(); g.setTransform(1, 0, 0, 1, 0, 0); // (save/restore: a clip the animal sets must not outlive it)
-  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0);
+  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0, W, H, 0, 0, W, H);
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
   const X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * v.dpr * Math.min(1.6, v.z)), zk = v.dpr * Math.min(1.6, v.z);
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1840,7 +1842,7 @@ function drawCrown(ctx) {
   const every = typeof Q !== 'undefined' && Q.ft > 15 ? 3 : 2;
   if (key !== crownKey || crownPend || ++crownN >= every) {
     crownN = 0; crownKey = key; crownPend = false;
-    const g = crownG, res = quantRes(v.z * D, 9), k = v.z * D; // (sharp at any zoom: never stretched) CROWN.renders = v.frame < 3 ? -99 : 0;
+    const g = crownG, res = quantRes(v.z * D, 9), k = v.z * D; /* sharp at any zoom: never stretched */ CROWN.renders = v.frame < 3 ? -99 : 0;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, bw, bh);
     const pass = (front) => {
       g.setTransform(1, 0, 0, 1, -bx0, -by0);
@@ -2494,11 +2496,12 @@ function drawSky(ctx) {
     const sx = v.sw / 2 + X * zc, sy = hy - (1 - c.y * 1.2) * H0 * rel, w = 640 * c.s * k, h = 220 * c.s * k;
     if (sx + w / 2 < 0 || sx - w / 2 > v.sw || sy + h / 2 < 0 || sy - h / 2 > v.sh) continue; // out of sight
     if (STORY.on && c.sprN) { // paper is opaque. Each cloud is kept cut at the size it is shown, so it is drawn as a plain copy
-      const q = c.s * k * v.dpr, C = c.cut; if ((!C || Math.abs(C.q / q - 1) > 0.04) && cloudCuts-- > 0) { const t = CLOUD_TINT[c.layer]; c.cut = { q, d: makePaperCloud(CLOUD_SHAPES[c.k], false, t, q), n: makePaperCloud(CLOUD_SHAPES[c.k], true, t, q) }; }
+      const q = c.s * k * v.dpr, C = c.cut; if ((!C || Math.abs(C.q / q - 1) > 0.04) && cloudCuts-- > 0) { const t = CLOUD_TINT[c.layer]; if (C) { C.d.width = C.d.height = 0; if (C.n) C.n.width = C.n.height = 0; } c.cut = { q, d: makePaperCloud(CLOUD_SHAPES[c.k], false, t, q), n: null }; }
+      if (c.cut && !c.cut.n && W.night > 0.02 && cloudCuts-- > 0) c.cut.n = makePaperCloud(CLOUD_SHAPES[c.k], true, CLOUD_TINT[c.layer], c.cut.q); // (the night version only when it is needed)
       const E = c.cut, D = v.dpr; ctx.globalAlpha = 1;
       if (E && Math.abs(E.q / q - 1) <= 0.04) { const X0 = Math.round((sx - w / 2) * D) / D, Y0 = Math.round((sy - h / 2) * D) / D, ew = E.d.width / D, eh = E.d.height / D;
-        ctx.drawImage(E.d, X0, Y0, ew, eh); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(E.n, X0, Y0, ew, eh); } }
-      else { const a = E ? E.d : c.spr, b = E ? E.n : c.sprN, sc = E ? q / E.q : 1; ctx.drawImage(a, sx - w / 2, sy - h / 2, E ? a.width / D * sc : w, E ? a.height / D * sc : h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(b, sx - w / 2, sy - h / 2, E ? b.width / D * sc : w, E ? b.height / D * sc : h); } }
+        ctx.drawImage(E.d, X0, Y0, ew, eh); if (W.night > 0.02 && E.n) { ctx.globalAlpha = W.night; ctx.drawImage(E.n, X0, Y0, ew, eh); } }
+      else { const a = E ? E.d : c.spr, b = E ? (E.n || c.sprN) : c.sprN, sc = E ? q / E.q : 1; ctx.drawImage(a, sx - w / 2, sy - h / 2, E ? a.width / D * sc : w, E ? a.height / D * sc : h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(b, sx - w / 2, sy - h / 2, E ? b.width / D * sc : w, E ? b.height / D * sc : h); } }
       continue; }
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
   }
@@ -3668,7 +3671,7 @@ function drawBird(ctx, p, o = {}) {
   const gN = wingGeom(p.wings[0], 1, p.ba), gF = wingGeom(p.wings[1], -1, p.ba);
   // fast wingbeats leave a faint smear: ghosts of the wing where it was a moment ago
   const ghosts = (k, side, isFar) => {
-    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror || STORY.on) return; // (no motion blur on paper) const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
+    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror || STORY.on) return; /* no motion blur on paper */ const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
     const s = Math.min(1, (d - 0.12) / 0.3);
     for (const [u, al] of [[0.15, 0.07], [0.4, 0.1], [0.65, 0.15]]) { const w = {}; for (const key in b) w[key] = typeof b[key] === 'number' && typeof a[key] === 'number' ? lerp(a[key], b[key], u) : b[key];
       BA = base * al * s; ctx.globalAlpha = BA; drawWing(ctx, wingGeom(w, side, p.ba), isFar, wet, w.fold); }
@@ -4203,7 +4206,7 @@ class Fly {
     }
     if (this.ph === 'fly') {
       // replan target end if the surface moves
-      const ty = this.targetY() - 22 * BS; { const e = this.P[3], k = 1 - Math.exp(-9 * dt); this.P[3] = [e[0] + (this.tx - e[0]) * k, e[1] + (ty - e[1]) * k]; } // a moving target is followed, not jumped to b.flyGaze = this.hover ? null : [this.tx + this.dir * 30, ty + 10]; this.P[2][0] = this.tx - this.dir * 50; this.P[2][1] = Math.min(this.P[2][1], ty - 15);
+      const ty = this.targetY() - 22 * BS; { const e = this.P[3], k = 1 - Math.exp(-9 * dt); this.P[3] = [e[0] + (this.tx - e[0]) * k, e[1] + (ty - e[1]) * k]; } /* a moving target is followed, not jumped to */ b.flyGaze = this.hover ? null : [this.tx + this.dir * 30, ty + 10]; this.P[2][0] = this.tx - this.dir * 50; this.P[2][1] = Math.min(this.P[2][1], ty - 15);
       const prev = this.u; const k = this.t / this.dur; this.u = clamp(k < 0.15 && !this.cruise ? k * k / 0.3 * 2.0 : k, 0, 1);
       if (this.u < prev) this.u = prev;
       const u = this.u, P = this.P, iu = 1 - u;
@@ -8326,9 +8329,9 @@ const SAFE = { t: 0, r: 0, b: 0, l: 0, at: 0 }; // the screen's safe-area insets
 function readSafe() { let p = document.getElementById('safeProbe'); if (!p) { p = document.createElement('div'); p.id = 'safeProbe'; p.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(p); }
   const c = getComputedStyle(p); SAFE.t = parseFloat(c.paddingTop) || 0; SAFE.r = parseFloat(c.paddingRight) || 0; SAFE.b = parseFloat(c.paddingBottom) || 0; SAFE.l = parseFloat(c.paddingLeft) || 0; }
 const Indicator = {
-  marks: new Map(), R: 16,
+  marks: new Map(), R: 16, uid: 0,
   targets() { const L = [];
-    for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.id || ''), kind: f.role === 'main' ? 'jay' : f.role === 'mate' ? 'mate' : 'juv', x: f.b.cx, y: f.b.cy }); }
+    for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.uid || (f.b.uid = ++Indicator.uid)), kind: f.role === 'main' ? 'jay' : f.role === 'mate' ? 'mate' : 'juv', x: f.b.cx, y: f.b.cy }); }
     if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', kind: 'sq', x: SQ.x, y: SQ.y - 10 });
     return L; },
   // the window inside the book's frame, less the safe areas and the sound label when it shows
@@ -8405,6 +8408,7 @@ function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 
 // of the main plane) is rendered into one cached image, refreshed when the camera moves, every 1.2 s for
 // the slow changes of light, or when sharper tiles have finished loading
 const BGC = { c: null, g: null, key: '', t: -9, pending: false };
+const FARC = { c: null, g: null };
 const submerged = o => o.inWater && !o.held && !o.inJar && !o.cached && o.y - o.r * 0.5 > W.waterY + 1; // wholly under the surface
 // The landscape (far layers, middle distance, near rise, main plane) goes through a full-screen buffer, redrawn only
 // when the view changes or the light on the far layers does (not on a timer, which made a hitch every second). While the
@@ -8418,7 +8422,11 @@ function drawStatic(ctx) {
   const cam = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
   const key = cam + '|' + Math.round(wa * 60) + '|' + mixRgb(s.bot, s.top, 0.35).map(x => x >> 3).join('.');
   const moving = cam !== BGC.cam; BGC.cam = cam;
-  if (moving && wa < 0.05 && !(window.__skip && window.__skip.nocache)) { tilePending = false; drawLayers(ctx, false); BGC.key = ''; return; }
+  if (moving && !(window.__skip && window.__skip.nocache)) { // the camera is moving: the far layers go through a buffer of their own (for the sky's wash), the rest straight to the screen
+    tilePending = false; BGC.key = '';
+    if (!FARC.c || FARC.c.width !== w || FARC.c.height !== h) { FARC.c = makeCanvas(w, h); FARC.g = FARC.c.getContext('2d'); }
+    const fg = FARC.g; fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, w, h); drawFar(fg, true); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(FARC.c, 0, 0);
+    BG.mid.draw(ctx); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12); MAIN.draw(ctx); return; }
   if (key !== BGC.key || BGC.pending || (window.__skip && window.__skip.nocache)) {
     const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
     drawLayers(g, true); BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
@@ -8440,7 +8448,7 @@ function drawFar(g, wash = true) {
 function render() {
   const SK = window.__skip || {};
   const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
-  View.frame++; tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
+  View.frame++; View.t0 = performance.now(); tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
   const SP = STORY.on ? storyCtx(ctx, PUP_O) : ctx; // and objects in the animals' paper colours
@@ -8514,7 +8522,7 @@ function render() {
   if (STORY.on) drawBookFrame(ctx);
   Indicator.draw(ctx);
   // spare time this frame: cut a tile or two just beyond the screen, so panning rarely has to wait for one
-  if ((Q.work || 0) < 12) { const L = [MAIN, PROPS, LIMBS, BG.near, BG.mid, BG.forest, BG.ridge, BG.hills]; L[View.frame % L.length].prefetch(220); } // (only if no tile was cut this frame)
+  if (performance.now() - View.t0 < 9) { const L = [MAIN, PROPS, LIMBS, BG.near, BG.mid, BG.forest, BG.ridge, BG.hills]; L[View.frame % L.length].prefetch(220); } // (only if no tile was cut this frame)
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;

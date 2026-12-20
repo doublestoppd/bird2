@@ -365,7 +365,7 @@ class Fly {
     }
     if (this.ph === 'fly') {
       // replan target end if the surface moves
-      const ty = this.targetY() - 22 * BS; { const e = this.P[3], k = 1 - Math.exp(-9 * dt); this.P[3] = [e[0] + (this.tx - e[0]) * k, e[1] + (ty - e[1]) * k]; } // a moving target is followed, not jumped to b.flyGaze = this.hover ? null : [this.tx + this.dir * 30, ty + 10]; this.P[2][0] = this.tx - this.dir * 50; this.P[2][1] = Math.min(this.P[2][1], ty - 15);
+      const ty = this.targetY() - 22 * BS; { const e = this.P[3], k = 1 - Math.exp(-9 * dt); this.P[3] = [e[0] + (this.tx - e[0]) * k, e[1] + (ty - e[1]) * k]; } /* a moving target is followed, not jumped to */ b.flyGaze = this.hover ? null : [this.tx + this.dir * 30, ty + 10]; this.P[2][0] = this.tx - this.dir * 50; this.P[2][1] = Math.min(this.P[2][1], ty - 15);
       const prev = this.u; const k = this.t / this.dur; this.u = clamp(k < 0.15 && !this.cruise ? k * k / 0.3 * 2.0 : k, 0, 1);
       if (this.u < prev) this.u = prev;
       const u = this.u, P = this.P, iu = 1 - u;

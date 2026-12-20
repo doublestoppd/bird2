@@ -3,7 +3,7 @@
 // authored; zooming in, a layer grows less the farther away it is (p: 1 for the main plane, toward 0 at the horizon), so
 // the meadow swells while the far hills hardly grow and the horizon stays near eye level. A camera that moves from
 // distance D1 to D1 - d sees a layer at distance D1 / p magnified by 1 / (1 - p d / D1); the main plane's zoom fixes d.
-function layerZoom(p) { const z = View.z, z0 = Math.min(z, View.zmin || z); return p >= 1 ? z : z0 / (1 - p * (1 - z0 / z)); }
+function layerZoom(p) { const z = View.z, z0 = Math.min(z, View.zmin || z); if (p >= 1) return z; const m = z0 / (1 - p * (1 - z0 / z)); return p <= 0.3 ? Math.exp(Math.round(Math.log(m) / 0.01) * 0.01) : m; } // (far layers step in 1% increments: they barely change with zoom, and this way a zoom re-uses their tiles)
 const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 300, frame: 0 };
 const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2, 5, 6, 7.2, 8.6, 10];
 function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
@@ -44,7 +44,9 @@ class TileLayer {
   // the cached cuts of tile (tx, ty), and the one closest in scale to res
   get(tx, ty) { return this.cache.get(tx + ',' + ty); }
   add(tx, ty, res) { const c = this.render(tx, ty, res), e = { c, r: res, last: View.frame }, key = tx + ',' + ty; let L = this.cache.get(key); if (!L) this.cache.set(key, L = []);
-    const old = L.findIndex(f => f.r === res); if (old >= 0) { this.px -= L[old].c.width * L[old].c.height; L[old].c.width = L[old].c.height = 0; L.splice(old, 1); }
+    const drop = f => { this.px -= f.c.width * f.c.height; this.n--; f.c.width = f.c.height = 0; L.splice(L.indexOf(f), 1); };
+    const old = L.find(f => f.r === res); if (old) drop(old);
+    while (L.length >= 2) drop(L.reduce((a, f) => Math.abs(f.r - res) > Math.abs(a.r - res) ? f : a)); // (at most two cuts of a tile are kept: the one wanted and the nearest other)
     L.push(e); this.n++; this.px += c.width * c.height; this.evict(); return e; }
   draw(ctx, scale = 1) {
     const v = View, p = this.p, T = this.T, z = layerZoom(p), d = v.dpr * scale, hw = v.sw / 2 / z, hh = v.sh / 2 / z;

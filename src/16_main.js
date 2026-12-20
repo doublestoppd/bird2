@@ -214,9 +214,9 @@ const SAFE = { t: 0, r: 0, b: 0, l: 0, at: 0 }; // the screen's safe-area insets
 function readSafe() { let p = document.getElementById('safeProbe'); if (!p) { p = document.createElement('div'); p.id = 'safeProbe'; p.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(p); }
   const c = getComputedStyle(p); SAFE.t = parseFloat(c.paddingTop) || 0; SAFE.r = parseFloat(c.paddingRight) || 0; SAFE.b = parseFloat(c.paddingBottom) || 0; SAFE.l = parseFloat(c.paddingLeft) || 0; }
 const Indicator = {
-  marks: new Map(), R: 16,
+  marks: new Map(), R: 16, uid: 0,
   targets() { const L = [];
-    for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.id || ''), kind: f.role === 'main' ? 'jay' : f.role === 'mate' ? 'mate' : 'juv', x: f.b.cx, y: f.b.cy }); }
+    for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.uid || (f.b.uid = ++Indicator.uid)), kind: f.role === 'main' ? 'jay' : f.role === 'mate' ? 'mate' : 'juv', x: f.b.cx, y: f.b.cy }); }
     if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', kind: 'sq', x: SQ.x, y: SQ.y - 10 });
     return L; },
   // the window inside the book's frame, less the safe areas and the sound label when it shows
@@ -293,6 +293,7 @@ function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 
 // of the main plane) is rendered into one cached image, refreshed when the camera moves, every 1.2 s for
 // the slow changes of light, or when sharper tiles have finished loading
 const BGC = { c: null, g: null, key: '', t: -9, pending: false };
+const FARC = { c: null, g: null };
 const submerged = o => o.inWater && !o.held && !o.inJar && !o.cached && o.y - o.r * 0.5 > W.waterY + 1; // wholly under the surface
 // The landscape (far layers, middle distance, near rise, main plane) goes through a full-screen buffer, redrawn only
 // when the view changes or the light on the far layers does (not on a timer, which made a hitch every second). While the
@@ -306,7 +307,11 @@ function drawStatic(ctx) {
   const cam = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
   const key = cam + '|' + Math.round(wa * 60) + '|' + mixRgb(s.bot, s.top, 0.35).map(x => x >> 3).join('.');
   const moving = cam !== BGC.cam; BGC.cam = cam;
-  if (moving && wa < 0.05 && !(window.__skip && window.__skip.nocache)) { tilePending = false; drawLayers(ctx, false); BGC.key = ''; return; }
+  if (moving && !(window.__skip && window.__skip.nocache)) { // the camera is moving: the far layers go through a buffer of their own (for the sky's wash), the rest straight to the screen
+    tilePending = false; BGC.key = '';
+    if (!FARC.c || FARC.c.width !== w || FARC.c.height !== h) { FARC.c = makeCanvas(w, h); FARC.g = FARC.c.getContext('2d'); }
+    const fg = FARC.g; fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, w, h); drawFar(fg, true); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(FARC.c, 0, 0);
+    BG.mid.draw(ctx); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12); MAIN.draw(ctx); return; }
   if (key !== BGC.key || BGC.pending || (window.__skip && window.__skip.nocache)) {
     const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
     drawLayers(g, true); BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
@@ -328,7 +333,7 @@ function drawFar(g, wash = true) {
 function render() {
   const SK = window.__skip || {};
   const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
-  View.frame++; tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
+  View.frame++; View.t0 = performance.now(); tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
   const SP = STORY.on ? storyCtx(ctx, PUP_O) : ctx; // and objects in the animals' paper colours
@@ -402,7 +407,7 @@ function render() {
   if (STORY.on) drawBookFrame(ctx);
   Indicator.draw(ctx);
   // spare time this frame: cut a tile or two just beyond the screen, so panning rarely has to wait for one
-  if ((Q.work || 0) < 12) { const L = [MAIN, PROPS, LIMBS, BG.near, BG.mid, BG.forest, BG.ridge, BG.hills]; L[View.frame % L.length].prefetch(220); } // (only if no tile was cut this frame)
+  if (performance.now() - View.t0 < 9) { const L = [MAIN, PROPS, LIMBS, BG.near, BG.mid, BG.forest, BG.ridge, BG.hills]; L[View.frame % L.length].prefetch(220); } // (only if no tile was cut this frame)
 }
 // ---------- loop ----------
 let lastT = 0, saveT = 0, timeScale = 1;

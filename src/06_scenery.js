@@ -659,7 +659,7 @@ function drawCrown(ctx) {
   const every = typeof Q !== 'undefined' && Q.ft > 15 ? 3 : 2;
   if (key !== crownKey || crownPend || ++crownN >= every) {
     crownN = 0; crownKey = key; crownPend = false;
-    const g = crownG, res = quantRes(v.z * D, 9), k = v.z * D; // (sharp at any zoom: never stretched) CROWN.renders = v.frame < 3 ? -99 : 0;
+    const g = crownG, res = quantRes(v.z * D, 9), k = v.z * D; /* sharp at any zoom: never stretched */ CROWN.renders = v.frame < 3 ? -99 : 0;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, bw, bh);
     const pass = (front) => {
       g.setTransform(1, 0, 0, 1, -bx0, -by0);

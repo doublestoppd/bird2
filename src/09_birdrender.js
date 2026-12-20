@@ -213,7 +213,7 @@ function drawBird(ctx, p, o = {}) {
   const gN = wingGeom(p.wings[0], 1, p.ba), gF = wingGeom(p.wings[1], -1, p.ba);
   // fast wingbeats leave a faint smear: ghosts of the wing where it was a moment ago
   const ghosts = (k, side, isFar) => {
-    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror || STORY.on) return; // (no motion blur on paper) const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
+    const a = p.wingsPrev && p.wingsPrev[k], b = p.wings[k]; if (!a || o.mirror || STORY.on) return; /* no motion blur on paper */ const d = Math.abs(b.flap - a.flap); if (d < 0.12) return;
     const s = Math.min(1, (d - 0.12) / 0.3);
     for (const [u, al] of [[0.15, 0.07], [0.4, 0.1], [0.65, 0.15]]) { const w = {}; for (const key in b) w[key] = typeof b[key] === 'number' && typeof a[key] === 'number' ? lerp(a[key], b[key], u) : b[key];
       BA = base * al * s; ctx.globalAlpha = BA; drawWing(ctx, wingGeom(w, side, p.ba), isFar, wet, w.fold); }
