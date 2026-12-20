@@ -161,10 +161,11 @@ BEH({ name: 'bathbathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || 
   const p = m.pickSpot('sun', p => rnd(0, 200) - Math.abs(p.x - b.x) * 0.3); yield* m.goTo(p.x, p.surf); yield* m.preenBout(rndi(3, 5));
   if (W.sunUp && chance(0.5)) yield* m.doG(G.sunbathe(rnd(5, 9)));
 } });
-BEH({ name: 'feeder', lock: 4, score: m => (W.night > 0.6 || EAST.feeder.seeds < 2 || m.d.hunger < 0.12 || feederBusy()) ? null : { s: (m.d.hunger * 0.85 + 0.08) * (1 - m.e.fear) * nearFactor(m, SCN.feeder.x) }, run: function* (m) {
+BEH({ name: 'feeder', lock: 4, score: m => (W.night > 0.6 || EAST.feeder.seeds < 2 || m.d.hunger < 0.12 || feederBusy()) ? null : { s: (m.d.hunger * 0.85 + 0.08) * (1 - m.e.fear) * nearFactor(m, SCN.feeder.x) * m.socPlaceK('feeder', SCN.feeder.x) }, run: function* (m) {
+  // (what it knows of the feeder, and who is already on it, weigh in: a young bird learns it by watching its parents)
   const b = m.b, x = SCN.feeder.x, side = chance(0.5) ? -1 : 1; yield* m.goTo(x + side * 18, SURFMAP.feeder); yield* m.face(x);
   for (let i = 0; i < rndi(3, 7) && EAST.feeder.seeds > 0 && !feederBusy(); i++) {
-    yield* m.peck(x + rnd(-10, 10), SCN.feeder.tray - 2, 'wood', 0.35); if (EAST.feeder.seeds <= 0) break; EAST.feeder.seeds--;
+    yield* m.peck(x + rnd(-10, 10), SCN.feeder.tray - 2, 'wood', 0.35); if (EAST.feeder.seeds <= 0) break; EAST.feeder.seeds--; if (i === 0) m.socAte('feeder', x, SCN.feeder.tray, EAST.feeder.seeds / EAST.feeder.max);
     if (chance(0.25)) Parts.add({ kind: 'crumb', x: x + rnd(-20, 20), y: SCN.feeder.tray, vx: rnd(-40, 40), vy: rnd(-40, 0), life: 1.5, c: '#e9c98f' }); // spilled, for the ground birds
     yield* m.doG(G.mandibulate(0.3)); yield* m.doG(G.swallow()); m.d.hunger = clamp(m.d.hunger - 0.05);
     if (chance(0.3)) { m.lockGaze({ x: b.x + rnd(-300, 300), y: b.y - rnd(0, 120) }, 0.6, 2); yield* m.wait(0.6); }
@@ -213,12 +214,12 @@ BEH({ name: 'acorns', lock: 5, score: m => {
 } });
 BEH({ name: 'sunflower', lock: 4, score: m => {
   if (W.night > 0.6 || m.d.hunger < 0.1) return null; const ripe = EAST.sun.filter(s => s.seeds > 3); if (!ripe.length) return null;
-  return { s: (m.d.hunger * 0.6 + 0.07) * (1 - m.e.fear) * nearFactor(m, 5220), arg: pick(ripe) };
+  return { s: (m.d.hunger * 0.6 + 0.07) * (1 - m.e.fear) * nearFactor(m, 5220) * m.socPlaceK('sunflower', 5220), arg: pick(ripe) };
 }, run: function* (m, s) {
   const b = m.b; let n = rndi(1, 3);
   while (n-- > 0 && s.seeds > 0) { const [hx, hy] = sunHead(s); let took = 0; // (a jay is too heavy to cling to the head for long: a brief flutter at it for a few seeds, then off to a perch to eat them)
     yield* m.hoverAt(() => sunHead(s), 0, 1.1, t => { s.load = clamp((s.load || 0) + (W.fdt || 0.016) * 0.6 * sign(b.cx - hx), -0.8, 0.8); s.heldUntil = W.t + 0.25; if (t > took * 0.45 + 0.35 && took < 3 && s.seeds > 0) { took++; s.seeds--; Snd.peck(hx, hy, 'soft', 0.3); Parts.add({ kind: 'crumb', x: hx, y: hy + 6, vx: rnd(-30, 30), vy: rnd(-20, 20), life: 1, c: '#c99068' }); } return false; });
-    m.d.hunger = clamp(m.d.hunger - 0.04 * took);
+    m.d.hunger = clamp(m.d.hunger - 0.04 * took); if (took && n === 0 || took && chance(0.3)) m.socAte('sunflower', hx, hy, EAST.sun.reduce((a, q) => a + q.seeds / q.max, 0) / EAST.sun.length);
     const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 80)); yield* m.goTo(p.x, p.surf); yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow());
   }
 } });

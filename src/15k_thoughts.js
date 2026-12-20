@@ -284,3 +284,5 @@ const Thoughts = {
 Object.assign(TH_SQ, { recache: 'walnut', followJay: 'jay', handWait: 'hand', freeze: 'alarm', scoldOwl: 'alarm' });
 Object.assign(TH_VIS, { mobOwl: 'alarm' });
 { const T0 = thSq; thSq = function () { const L = T0(); if (sqMind && sqMind.task && sqMind.task.name === 'flee' && sqMind.fleeWho && sqMind.fleeWho !== 'bird') for (const t of L) if (t.icon === 'jay' && t.why.startsWith('task')) t.icon = 'alarm'; return L; }; } /* (fleeing the owl or on an alarm: not the jay) */
+// ---- the jays' social life (15_social.js, 13_behaviors.js): what its new motives are about ----
+Object.assign(TH_JAY, { recache: 'walnut', pilferJay: 'walnut', stealBack: 'walnut', supplant: 'jay', contest: 'jay', yieldFood: 'jay', falseAlarm: 'alarm', joinMob: 'alarm', joinFood: 'seeds', rejoin: 'heart' });

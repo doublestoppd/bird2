@@ -20,6 +20,7 @@ function defaultMemory() {
     counts: { fed: 0, poked: 0, petted: 0, gifts: 0, stolen: 0, thrownAt: 0, nutsCracked: 0, jarSolved: 0, tinOpened: 0 },
     anvil: null, objects: null, bird: null, heard: {}, fav: null, hints: {}, sqCaches: [],
     sqRel: { fam: 0, val: 0, robbed: 0, raided: 0, chasedBy: 0, teased: 0, stole: 0, fakes: 0 },
+    soc: socDefault(), // its social life: what it thinks of the others, whose calls it believes, what it has seen (15_social.js)
   };
 }
 class Mind {
@@ -174,7 +175,7 @@ class Mind {
     if (threat > 0.62 && this.t - this.lastStartle > 0.8) {
       this.lastStartle = this.t; this.e.fear = clamp(this.e.fear + threat * 0.7); this.e.surprise = 1;
       if (H.vis > 0.9) this.trustDelta(-0.02 * threat, 'looming hand'); // the first flinch as it appears costs nothing
-      if (threat > 0.8 || d < tol * 0.5 || perched) this.flee(H.x, H.y, threat);
+      if (threat > 0.8 || d < tol * 0.5 || perched) this.flee(H.x, H.y, threat, 'hand');
       else this.flinch(threat, H.x, H.y);
     } else if (threat > 0.35) { this.e.wary = clamp(this.e.wary + dt * 0.8); this.e.fear = clamp(this.e.fear + dt * 0.25 * threat); }
     // habituation: a hand that stays still and keeps its distance slowly becomes part of the scenery
@@ -189,11 +190,16 @@ class Mind {
       if (b.surf && b.surf.top(nx) !== null && !b.surf.dynamic) b.action = new Hop(nx, b.surf, { small: true });
     }
   }
-  flee(x, y, s) {
+  flee(x, y, s, about) {
+    this.fleeAbout = about || (Hand.present && dist(Hand.x, Hand.y, x, y) < 120 ? 'hand' : null);
     this.startTask('flee', this.runFlee(x, y, s), 9);
   }
   *runFlee(x, y, s) {
-    const b = this.b; this.say(s > 0.85 ? 'alarm' : 'squawk', { val: -0.8, aro: 1 }, { n: rndi(2, 3) });
+    const b = this.b, about = this.fleeAbout; this.fleeAbout = null;
+    // a real fright (not one taken on another's word) is a lesson for anyone watching, and a call about what it was
+    if (about && about !== 'alarm' && this.socShow) { this.socShow('fled', b.cx, b.cy, { about }); KNOW.note(this, 'danger', b.x, b.y, 0.5 * s, 'self'); REL.add(this, about, { fear: 0.08 * s }); }
+    if (s > 0.85 && about && about !== 'alarm' && this.alarmCall) this.alarmCall(about, { tx: x, ty: y, n: rndi(2, 3) });
+    else this.say(s > 0.85 ? 'alarm' : 'squawk', { val: -0.8, aro: 1 }, { n: rndi(2, 3) });
     if (b.held && chance(0.7)) b.drop(0, -40);
     const spot = this.safePerch(x, y);
     yield* this.goTo(spot.x, spot.surf, { quick: true, speed: 420 });
@@ -216,7 +222,11 @@ class Mind {
     }
     return best || { x: 700, surf: TREE.perches[0] };
   }
-  wake(s) { const b = this.b; b.sleeping = 0; this.e.surprise = s; if (this.task && this.task.name === 'sleep') this.abortTask(); this.say('purr', { val: -0.1, aro: 0.3 }); }
+  wake(s) { const b = this.b; b.sleeping = 0; this.e.surprise = s; if (this.task && this.task.name === 'sleep') this.abortTask(); this.say('purr', { val: -0.1, aro: 0.3 });
+    if (typeof OWL !== 'undefined' && OWL.here && dist(OWL.x, OWL.y - 20, b.cx, b.cy) < 160 && this.t - (this.owlWokeT || -99) > 30) { // woken by the owl beside it: that is not forgotten soon
+      this.owlWokeT = this.t; REL.add(this, 'owl', { fam: 0.1, fear: 0.3, like: -0.1 }, 'woke me in the night'); KNOW.note(this, 'danger', OWL.x, OWL.y, 0.9, 'self');
+      chronicle(this.relId + ' woken by the owl at x=' + Math.round(OWL.x) + ' → fear of owl ' + REL.get(this, 'owl').fear.toFixed(2) + ', remembers the place'); }
+  }
   // ---------- emotions → body ----------
   updateEmotion(dt) {
     const e = this.e, d = this.d, tr = this.mem.trust;
@@ -240,7 +250,8 @@ class Mind {
   lockGaze(target, dur, pri = 1) { if (this.gazeLock && this.gazeLock.pri > pri && this.gazeLock.until > this.t) return; this.gazeLock = { target, until: this.t + dur, pri }; }
   resolve(tg) {
     if (!tg) return null; if (tg === 'hand') return Hand.present ? [Hand.x, Hand.y - 6] : null;
-    if (tg === 'viewer') return null; if (tg === 'sq') return typeof SQ !== 'undefined' && SQ && SQ.visible ? [SQ.headW[0], SQ.headW[1]] : null; if (tg instanceof Obj) return tg.removed ? null : [tg.x, tg.y]; if (tg.x !== undefined) return [tg.x, tg.y]; return null;
+    if (tg === 'viewer') return null; if (tg === 'sq') return typeof SQ !== 'undefined' && SQ && SQ.visible ? [SQ.headW[0], SQ.headW[1]] : null; if (tg instanceof Obj) return tg.removed ? null : [tg.x, tg.y];
+    if (tg.x !== undefined) return !Number.isFinite(tg.x) ? null : Number.isFinite(tg.y) ? [tg.x, tg.y] : [tg.x, groundAt(tg.x) - 10]; return null; // (a remembered spot may have no height: a cache's place on the ground)
   }
   attention(dt) {
     const b = this.b, a = this.att;
@@ -282,6 +293,7 @@ class Mind {
         g = this.scanPt ? [this.scanPt.x, this.scanPt.y] : null;
       }
     }
+    if (g && !(Number.isFinite(g[0]) && Number.isFinite(g[1]))) g = null; // (never look at a point that isn't one: it would poison the pose)
     if (g) { b.gaze.x = g[0]; b.gaze.y = g[1]; } else if (yaw) { b.gaze.x = b.hx + b.F * 60; b.gaze.y = b.hy + 4; }
     b.T.yaw = yaw; this.viewerYaw = yaw;
   }
