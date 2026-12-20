@@ -320,7 +320,8 @@ const Indicator = {
     for (const t of this.targets()) {
       seen.add(t.key); let k = this.marks.get(t.key); if (!k) this.marks.set(t.key, k = { a: 0, root: null });
       const [sx, sy] = toScreen(t.x, t.y);
-      k.off = sx < G.x0 - 4 || sx > G.x1 + 4 || sy < G.top(clamp(sx, G.x0, G.x1)) - 4 || sy > G.yb + 4;
+      const mg = 4 + clamp(16 * v.z, 6, 30); /* (a tab only once the animal is mostly out of the window: not over a half-visible bird) */
+      k.off = sx < G.x0 - mg || sx > G.x1 + mg || sy < G.top(clamp(sx, G.x0, G.x1)) - mg || sy > G.yb + mg;
       k.a = k.off && show ? damp(k.a, 1, 4, dt) : damp(k.a, 0, 16, dt); k.t = t; k.kind = t.kind; // out quickly once the animal is in view
       if (!k.off) continue;
       // the edge the animal is furthest beyond (as a share of the screen), and the place along it nearest the animal

@@ -288,7 +288,8 @@ class SqMind {
     if (kind !== 'ground') { const mine = this.q.loc.k === 's' && this.q.x > 2094 ? 1 : 0, side = p => p.k === 's' && p.s !== GROUND && !(p.s.id || '').startsWith('sq') && p.x > 2094 ? 1 : 0; const F = L.filter(p => side(p) === mine); if (F.length) return F; }
     return L;
   }
-  pickSpot(kind, fn) { let best = null, bs = -1e9; for (const p of this.spot(kind)) { const s = fn ? fn(p) : rnd(); if (s > bs) { bs = s; best = p; } } return best; }
+  pickSpot(kind, fn) { let best = null, bs = -1e9; const mb = this.mobAt && this.t - this.mobGiveT < 150 ? this.mobAt : null; /* (not straight back to where the jays have just mobbed it) */
+    for (const p of this.spot(kind)) { let s = fn ? fn(p) : rnd(); if (mb && Math.abs(p.x - mb[0]) < 170 && Math.abs(this.locY(p) - mb[1]) < 140) s -= 1e5; if (s > bs) { bs = s; best = p; } } return best; }
   locY(p) { return p.k === 's' ? p.s.top(p.x) : p.k === 't' ? p.y : SQNAV.den.y; }
   // the mouth is well ahead of the feet: something is in reach if it lies in front, between the forepaws and the nose, low enough to bend down to
   canReach(o) { const q = this.q; if (q.loc.k !== 's' || q.action) return false; const ahead = (o.x - q.x) * q.F, dy = o.y - q.y; return ahead > 6 && ahead < SQ_REACH + 12 + o.r && dy > -34 && dy < 14; }
@@ -364,7 +365,9 @@ class SqMind {
         // a feint: dig, pretend to bury, keep the nut and go elsewhere
         const site = q.x + q.F * 12; yield* this.doG(SG.dig(rnd(1.2, 1.8), site)); this.mem.counts.fakes++; this.dug.push({ x: site, t: this.t }); if (this.dug.length > 8) this.dug.shift();
         socCount('sq.fakeCache'); chronicle('squirrel fakes a burial at x=' + Math.round(site) + ': ' + who + ' watching (thefts ' + (worst ? worst.thief : 0) + ', risk ' + risk.toFixed(2) + ')');
-        if (DEBUG) this.note('fake cache: the bird is watching'); World_onCache && World_onCache('sqFake', o, site); continue;
+        if (DEBUG) this.note('fake cache: the bird is watching'); World_onCache && World_onCache('sqFake', o, site);
+        if (worst && worst.f) { this.lockGaze({ x: worst.f.b.cx, y: worst.f.b.cy - 10 }, 1.2, 3); if (typeof Thoughts !== 'undefined') Thoughts.moment(this, 'jay', 'feint, watched by ' + who); yield* this.doG(SG.alert(rnd(0.7, 1))); } /* (a look back at the watcher, the nut still in its mouth) */
+        continue;
       }
       if (worst && worst.thief >= 2 && worst.d < 260 && attempt < 2 && chance(0.6)) { socCount('sq.carryOff'); chronicle('squirrel carries its ' + o.type + ' away from ' + who + '\'s eyes (thefts ' + worst.thief + ')'); yield* this.doG(SG.alert(rnd(0.4, 0.8))); continue; }
       const site = q.x + q.F * 12; if (!sqStandable(site, GROUND)) continue;
@@ -489,12 +492,19 @@ Object.assign(SqMind.prototype, {
         KNOW.note(q, 'danger', g.x, g.y, -0.6); if (this.denHold < this.t + 30 && chance(1.1 - this.P.bold)) { this.denHold = this.t + rnd(40, 90); this.denHeldBy = 'it heard the owl ' + (g.kind === 'hunt' ? 'hunting' : 'hooting') + ' near its tree in the night'; socCount('sq.heardOwl'); } continue; }
       if (asleep) continue;
       if (g.kind === 'food') { this.heardFood = { g, ck, t: this.t }; continue; }
-      if (g.about === 'squirrel') { if (ck.startsWith('jay:')) this.spotted = { by: ck, t: this.t }; continue; } // about itself: it has been seen
+      if (g.about === 'squirrel') { if (ck.startsWith('jay:')) { this.spotted = { by: ck, t: this.t }; this.mobbedBy(g); } continue; } // about itself: it has been seen
       if (ck.startsWith('jay:') && this.t - (this.jayCallT || -9) < 1.5) continue; // (already heard as that jay's call)
       if (g.kind === 'song') continue;
       const I = this.alarmI(g, ck); if (I > bi) { bi = I; best = g; bk = ck; } }
     this.sigT = W.t; if (best && bi > 0.08) this.onAlarm(best, bk, bi);
   },
+  // jays keep on scolding it where it sits (by their nest, say): after a few calls it gives way, off up the trunk or home,
+  // rather than sitting on through a minute of mobbing
+  mobbedBy(g) { const q = this.q; if (q.inDen || (q.loc && q.loc.k === 'd') || dist(g.x, g.y, q.x, q.y) > 320) return;
+    const n = SIG.near(q.x, q.y, 320, ['alarm', 'scold'], 8).filter(h => h.about === 'squirrel' && callerKey(h.from).startsWith('jay:')).length;
+    if (n < 4 || (this.task && (this.task.pri >= 8 || this.task.name === 'flee')) || this.t - (this.mobGiveT || -99) < 25) return;
+    this.mobGiveT = this.t; this.mobAt = [q.x, q.y]; this.e.fear = clamp(Math.max(this.e.fear, 0.55)); socCount('sq.mobbedOff'); if (typeof Thoughts !== 'undefined') Thoughts.moment(this, 'jay', 'mobbed'); chronicle('squirrel gives way to the jays mobbing it at x=' + Math.round(q.x) + ' (' + n + ' calls)');
+    this.flee(g.x, g.y, 0.6, 'alarm'); },
   callRel(ck) { const c = this.mem.soc.calls; return c[ck] === undefined ? (ck.startsWith('jay:') ? 0.6 : 0.5) : c[ck]; },
   alarmI(g, ck) { const q = this.q, base = SQ_DANGER[g.about] ?? 0.5, k = clamp(1 - dist(g.x, g.y, q.x, q.y) / 750);
     return base * this.callRel(ck) * (0.35 + 0.65 * k) * (g.s ?? 1) * (g.kind === 'scold' ? 0.55 : g.kind === 'hunt' ? 1.2 : 1); },
@@ -667,7 +677,7 @@ SQBEH({ name: 'retrieve', busy: true, score: m => { if (!m.mem.caches.length || 
   m.mem.counts.lost++; m.e.frustr = clamp(m.e.frustr + 0.3);
   const suspect = mind && mind.dugNear && mind.dugNear(c.x), seer = c.seen && c.seen[0];
   KNOW.note(m.q, 'theft', c.x, groundAt(c.x), -0.7);
-  if (suspect || seer) { const f = suspect && typeof memberOf === 'function' && memberOf(bird), k = f ? jayKey(f) : seer; m.jayDid('raided', { like: -0.15 }, 'its cache was gone', k); socCount('sq.blames'); chronicle('squirrel finds its cache at x=' + Math.round(c.x) + ' empty and blames ' + k + (f ? ' (seen digging there)' : ' (it watched the burial)'));
+  if (suspect || seer) { const f = suspect && typeof memberOf === 'function' && memberOf(bird), k = f ? jayKey(f) : seer; m.jayDid('raided', { like: -0.15 }, 'its cache was gone', k); socCount('sq.blames'); if (typeof Thoughts !== 'undefined') Thoughts.moment(m, 'jay', 'cache empty, blames ' + k); chronicle('squirrel finds its cache at x=' + Math.round(c.x) + ' empty and blames ' + k + (f ? ' (seen digging there)' : ' (it watched the burial)'));
   }
   if (suspect) { m.rel.robbed++; m.rel.val = clamp(m.rel.val - 0.1, -1, 1); m.e.anger = clamp(m.e.anger + 0.4); m.lockGaze('bird', 2, 2); m.say('chatter', { dur: 1.2 }); m.q.flick(1.2); if (DEBUG) m.note('the bird stole its cache'); }
   else yield* m.doG(SG.alert(1));

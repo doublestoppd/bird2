@@ -343,6 +343,7 @@ Mind.prototype.socCacheLost = function (c) { // a cache found empty: suspicion, 
   const S = this.socS(); S.lost = Math.min(99, S.lost + 1); S.susp = clamp(S.susp + (c.w && c.w.length ? 0.2 : 0.1));
   const L = (c.w || []).filter(id => typeof id === 'string');
   for (const id of L) { S.blame[id] = Math.min(20, (S.blame[id] || 0) + 0.5); if (id === 'squirrel') { const r = this.sqRel(); r.val = clamp(r.val - 0.05, -1, 1); } else REL.add(this, id, { like: -0.06 }, 'blamed for a lost cache'); }
+  if (L.length && typeof Thoughts !== 'undefined') Thoughts.moment(this, L.includes('squirrel') ? 'squirrel' : 'jay', 'cache empty, blames ' + L.join(' & ')); /* (whom it suspects, as it stands over the empty hole) */
   chronicle(this.relId + ' finds its cache at x=' + Math.round(c.x) + ' empty' + (L.length ? ' → blames ' + L.join(' & ') + ' (watched it bury it)' : '') + '; suspicion ' + S.susp.toFixed(2));
 };
 Mind.prototype.onCachePilfered = function (o, thief, c) { // another jay dug up one of its caches: did it see?

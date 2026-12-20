@@ -53,6 +53,7 @@ function thSq() {
     if (tn === 'eat' || tn === 'forage') ic = q.held ? thObjIcon(q.held) || 'walnut' : 'walnut';
     if (tn === 'flee') ic = m.hand && m.hand.d < 420 ? 'alarm' : 'jay';
     if ((tn === 'rest' || tn === 'sploot') && W.sunUp && m.day.siesta > 0.3) ic = 'sun';
+    if (tn === 'den' && m.e.fear > 0.4) ic = 'alarm'; /* (bolting home from trouble, not off to bed) */
     add(ic, 0.5, 'task ' + tn); }
   if (m.hand && m.hand.d < 400 && thHandFood() && (m.mem.handTrust || 0) > 0.05 && m.e.fear < 0.3) add('hand', 0.5, 'hand holds food');
   if (d.hunger > 0.6) add(m.side && W.dayT > 0.3 ? pick(['walnut', 'acorn']) : 'walnut', (d.hunger - 0.45) * 1.3, 'hunger ' + d.hunger.toFixed(2));
@@ -105,10 +106,13 @@ function thUpdate(dt) {
     else {
       const L = a.kind === 'jay' ? thJay(a.o) : a.kind === 'sq' ? thSq() : thVis(a.o);
       // something changed: a new task with something on its mind, a fright, its mate gone far off
-      if (a.task !== r.task && a.task) { const th = L.find(t => t.why === 'task ' + a.task || t.why.startsWith('task ' + a.task + ' ')); if (th) r.pend = { th, until: now + 6, ev: 'started ' + a.task }; }
+      if (a.task !== r.task && a.task) { const th = L.find(t => t.why === 'task ' + a.task || t.why.startsWith('task ' + a.task + ' ')); if (th) r.pend = { th, until: now + 6, ev: 'started ' + a.task, task: a.task }; }
+      if (r.pend && r.pend.task && r.pend.task !== a.task) r.pend = null; /* (that task is over already: a thought about it now would not match what the animal is doing) */
       if (a.fear - r.fear > 0.28) { const th = L.find(t => t.icon === 'alarm' || t.icon === 'jay' || t.icon === 'squirrel') || { icon: 'alarm', sal: 0.6, why: 'fear ' + a.fear.toFixed(2) }; r.pend = { th, until: now + 6, ev: 'fright +' + (a.fear - r.fear).toFixed(2) }; }
       if (a.kind === 'jay') { const far = L.some(t => t.why.startsWith('mate far')), pt = a.o.m.partner && a.o.m.partner(), near = !pt || dist(pt.b.cx, pt.b.cy, a.o.b.cx, a.o.b.cy) < 400; /* (back near before it counts as leaving again) */
-        if (far && !r.far) r.pend = { th: L.find(t => t.why.startsWith('mate far')), until: now + 8, ev: 'mate flew off' }; r.far = far || (r.far && !near); }
+        /* it misses its mate only once the mate has been gone a good while (at the nest the pair come and go all day), and not in the middle of something urgent */
+        r.farT = far ? (r.farT || 0) + DT : near ? 0 : (r.farT || 0); const busy = /^(evade|flee|scold|mob|joinMob|chase|steal|stealBack|raid|guardNest|supplant|contest)/.test(a.task) || a.fear > 0.3;
+        if (far && !r.far && r.farT >= (nestActive() ? 60 : 25) && !busy) { r.pend = { th: L.find(t => t.why.startsWith('mate far')), until: now + 8, ev: 'mate gone a while' }; r.far = true; } else if (near) r.far = false; }
       if (a.kind === 'jay' && thHandFood() && a.o.m.hand.d < 450 && !r.handFood) { const th = L.find(t => t.icon === 'hand'); if (th) r.pend = { th, until: now + 6, ev: 'hand shows food' }; }
       r.handFood = a.kind === 'jay' && thHandFood() && a.o.m.hand.d < 450;
       r.task = a.task; r.fear = a.fear; if (r.pend && r.pend.until < now) r.pend = null;
@@ -278,6 +282,14 @@ const Thoughts = {
   // for testing: make an animal think something now (key: 'main', 'sq', 'v12', ... as in the log)
   show(key, icon, o = {}) { const a = thAnimals().find(a => a.key === key); if (!a) return null; return thPop(a, { icon, treat: o.treat, dream: o.dream }, 'forced'); },
   what(key) { const a = thAnimals().find(a => a.key === key); return !a ? null : a.asleep ? 'asleep' : a.kind === 'jay' ? thJay(a.o) : a.kind === 'sq' ? thSq() : thVis(a.o); }, /* what it would think now */
+  // the key beat of a little story (a pretend burial under a watcher's eyes, a cache found empty, giving way to a mob):
+  // show it now, if that animal is in view, awake and not thinking something already, and the scene is not crowded
+  moment(who, icon, why) { if (THINK.off || !who) return null; try { const T = THINK, A = thAnimals();
+    const a = A.find(a => a.kind === 'jay' ? a.o === who || a.o.m === who : a.kind === 'sq' ? who === SQ || who === sqMind : a.o === who);
+    if (!a || a.asleep || T.list.length >= 2 || T.list.some(B => B.a.key === a.key)) return null;
+    const G = Indicator.geo(), g = thGeom(a), [sx, sy] = toScreen(g.x, g.y); if (sx < G.x0 + 8 || sx > G.x1 - 8 || sy > G.yb - 8 || sy < G.top(clamp(sx, G.x0, G.x1)) + 8) return null;
+    const r = T.rec.get(a.key); if (r) { r.pend = null; r.cool = Math.max(r.cool, rnd(30, 60)); } T.gap = Math.max(T.gap, rnd(8, 14));
+    return thPop(a, { icon }, 'moment / ' + why); } catch (err) { return null; } },
   S: THINK, icons: TH_ICONS, sprite: thSprite,
 };
 // ---- (emergent behaviour: the squirrel's, the visitors' new motives) ----

@@ -133,6 +133,9 @@ Mind.prototype.cacheHeld = function* (k = 1100) { // k: how far it will carry it
     if (k === 0 && (watched && chance(0.55 + this.mem.counts.stolen * 0.15) || risk > 0.1 && chance(feint))) {
       yield* this.doG(G.dig([site, groundAt(site)])); // a feint: pretend, then leave with it
       if (DEBUG) this.note('fake cache (watched)');
+      if (wl.length && !watched) { /* (a look back at whoever is watching, with it on its mind: the pretence reads as one) */
+        const w = wl.reduce((a, c) => !a || c.risk > a.risk ? c : a, null), wf = w.id === 'squirrel' ? null : FLOCK.find(f => f.m && f.m.relId === w.id), wx = wf ? wf.b.cx : w.x, wy = wf ? wf.b.cy - 10 : (typeof SQ !== 'undefined' && SQ ? SQ.y - 30 : b.y - 30);
+        this.lockGaze({ x: wx, y: wy }, 1.1, 3); if (typeof Thoughts !== 'undefined') Thoughts.moment(this, w.id === 'squirrel' ? 'squirrel' : 'jay', 'feint, watched by ' + w.id); yield* this.wait(rnd(0.8, 1.1)); }
       if (wl.length && !watched && this.relId) chronicle(this.relId + ', watched by ' + wl.map(w => w.id).join(' & ') + ', pretended to bury its ' + o.type + ' at x=' + Math.round(site) + ' and carried it off (risk ' + risk.toFixed(2) + ')');
       if (watched) yield* this.glanceViewer(0.7); continue;
     }
