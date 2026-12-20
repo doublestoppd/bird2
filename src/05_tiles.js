@@ -63,7 +63,7 @@ class TileLayer {
       const L = this.get(tx, ty); let e = L && L.find(f => f.r === res);
       if (!e) {
         let fb = null; if (L) for (const f of L) if (!fb || Math.abs(f.r - res) < Math.abs(fb.r - res)) fb = f;
-        if (fb && (tileBudget <= 0 || settling)) { e = fb; tilePending = true; } else { tileBudget--; e = this.add(tx, ty, res); }
+        if (fb && (settling || (tileBudget <= 0 && performance.now() - View.t0 > 5))) { e = fb; tilePending = true; } else { tileBudget--; e = this.add(tx, ty, res); } /* a stand-in (resampled) only while a zoom settles or the frame has no time left: a sharp cut as soon as there is */
       }
       e.last = v.frame;
       const X0 = Math.round((ox + tx * T * z) * d), Y0 = Math.round((oy + ty * T * z) * d);

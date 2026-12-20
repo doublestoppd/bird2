@@ -102,7 +102,7 @@ function updateCam(dt) {
     // and move once it strays, until it is nearly centred again
     const ex = Math.abs(tx - View.cx) / View.hw, ey = Math.abs(ty - View.cy) / View.hh;
     if (ex > 0.3 || ey > 0.35) Cam.chase = true; else if (ex < 0.12 && ey < 0.15) Cam.chase = false;
-    if (Cam.chase) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
+    if (Cam.chase && isFinite(tx) && isFinite(ty)) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
   }
   else if (!Input.panning && !Cam.pinch) {
     View.cx -= Cam.vx * dt; View.cy -= Cam.vy * dt; Cam.vx *= Math.exp(-dt * 4); Cam.vy *= Math.exp(-dt * 4);
@@ -222,9 +222,9 @@ const Indicator = {
     if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', kind: 'sq', x: SQ.x, y: SQ.y - 10 });
     return L; },
   // the window inside the book's frame, less the safe areas and the sound label when it shows
-  box() { const v = View, u = Math.min(v.sw, v.sh), t = clamp(u * 0.012, 4, 8), pb = clamp(u * 0.04, 14, 28), R = this.R + 6;
+  box() { const v = View, { t, pb, ah } = bookMetrics(), R = this.R + 6;
     if (performance.now() - SAFE.at > 2000) { SAFE.at = performance.now(); readSafe(); }
-    return { x0: Math.max(t * 3, SAFE.l) + R, x1: v.sw - Math.max(t * 3, SAFE.r) - R, y0: Math.max(t * 3, SAFE.t) + R, y1: v.sh - Math.max(pb, SAFE.b) - R }; },
+    return { x0: Math.max(t * 3, SAFE.l) + R, x1: v.sw - Math.max(t * 3, SAFE.r) - R, y0: Math.max(t * 3 + ah, SAFE.t) + R, y1: v.sh - Math.max(pb, SAFE.b) - R }; },
   update(dt) {
     const B = this.box(), seen = new Set(), placed = [], snd = document.getElementById('snd'), sr = snd && snd.classList.contains('on') ? snd.getBoundingClientRect() : null;
     for (const t of this.targets()) {
@@ -404,6 +404,7 @@ function render() {
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx, 'front');
   M('fol');
+  if (STORY.on && !SK.hedge) drawHedge(ctx); /* the book's foreground flat, nearer than anything in the world */
   Hand.draw(S); if (Hand.holding) drawObj(SP, Hand.holding);
   M('hand');
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
@@ -439,7 +440,7 @@ function step(dt) {
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
   { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
     if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
-    const pb = bird, pm = mind; bird = best.b; mind = best.m; try { sqMind.update(dt); SQ.update(dt); } finally { bird = pb; mind = pm; } }
+    if (best) { const pb = bird, pm = mind; bird = best.b; mind = best.m; try { sqMind.update(dt); SQ.update(dt); } finally { bird = pb; mind = pm; } } }
   physics(dt); bushUpdate(dt); Tin.update(dt); Jar.tipping = Math.max(0, Jar.tipping - dt);
   Water.update(dt); Parts.update(dt); Parts.ambient(dt); Ambient.update(dt); Spawner.update(dt);
   Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });
