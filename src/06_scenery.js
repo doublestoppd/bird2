@@ -292,7 +292,7 @@ function ruin(g, k, x, y, s, C) {
     g.fill('evenodd');
     if (d.lit) { g.fillStyle = C.lit; g.beginPath(); polyPts(g, P(d.lit)); g.fill(); }
     if (d.dark) { g.fillStyle = C.dk; g.beginPath(); for (const h of d.dark) polyPts(g, P(h)); g.fill(); }
-    if (s > 0.7) { // faint courses of masonry, kept inside the outline
+    if (s > 0.7 && !STORY.on) { // faint courses of masonry, kept inside the outline
       g.save(); g.beginPath(); polyPts(g, P(d.body)); g.clip(); g.strokeStyle = C.dk; g.globalAlpha = 0.18; g.lineWidth = 0.5; g.beginPath();
       for (let v = -3; v > -50; v -= 3.5) { g.moveTo(x - 45 * s, y + v * s); g.lineTo(x + 45 * s, y + v * s); } g.stroke(); g.restore(); g.globalAlpha = 1;
     }
@@ -586,15 +586,15 @@ function drawTreeBack(g, r) {
 }
 function drawTrunk(g) {
   barkFill(g, TREE.limbs[0].pts, TREE.limbs[0].w, 0, 0.12);
-  g.fillStyle = '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill(); // knot hollow
-  g.strokeStyle = 'rgba(160,130,95,0.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(653, 905, 11, 16, 0.05, 0, TAU); g.stroke();
+  g.fillStyle = STORY.on ? '#6e4658' : '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill(); // knot hollow
+  g.strokeStyle = STORY.on ? '#dcaa90' : 'rgba(160,130,95,0.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(653, 905, 11, 16, 0.05, 0, TAU); g.stroke();
 }
 const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1060],
   draw(g, r) {
     g.save(); g.beginPath(); g.rect(r.x0, r.y0, r.x1 - r.x0, Math.min(r.y1, 1060) - r.y0); g.clip(); // the trunk's foot stays in the static layer, under the soil line
     const limbs = TREE.limbs;
     for (let i = 1; i < limbs.length; i++) barkFill(g, limbs[i].pts, limbs[i].w, i, 1);
-    for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); }
+    for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = STORY.on ? PAL.bark : '#4e3f33'; g.fill(); }
     drawTrunk(g); g.restore();
   } });
 // leaves along one twig, and a small mass at its tip
@@ -607,6 +607,7 @@ function drawSpray(g, t) {
     leafShape(P[tone], x, y, len, len * 0.32, a + side * (0.7 + (i % 3) * 0.18));
   });
   g.fillStyle = CANOPY_C.lit; g.fill(P[1]); g.fillStyle = CANOPY_C.sun; g.fill(P[2]); g.fillStyle = CANOPY_C.hi; g.fill(P[3]);
+  if (STORY.on) return; // (the storybook's twigs end in leaves, not another little clump)
   const cx = e[0] + Math.cos(a) * 6, cy = e[1] + Math.sin(a) * 6 - 2;
   leafMass(g, [[cx - 4, cy + 3, 7, 1], [cx + 2, cy - 1, 9, 3]], CANOPY_C, { n: 8, leaf: 6 });
 }
@@ -712,7 +713,7 @@ const BUSH_LOBES = [[-85, -33, 26, 1], [-60, -55, 40, 1], [0, -38, 40, 1], [65, 
 const BUSH_C = { dk: '#1f3520', mid: '#2f5229', lit: '#4c7834', sun: '#7ea044', hi: '#b4bf5a' };
 function drawBushBody(g) {
   const b = SCN.bush;
-  g.strokeStyle = '#4a3a2a'; g.lineWidth = 3; g.lineCap = 'round';
+  g.strokeStyle = STORY.on ? PAL.bark : '#4a3a2a'; g.lineWidth = 3; g.lineCap = 'round';
   for (const s of BUSH_STEMS) { g.beginPath(); g.moveTo(b.x + s[0][0], b.y + s[0][1]); g.quadraticCurveTo(b.x + s[1][0], b.y + s[1][1], b.x + s[2][0], b.y + s[2][1]); g.stroke(); }
   leafMass(g, BUSH_LOBES.map(([dx, dy, r, t]) => [b.x + dx, b.y + dy, r, t]), BUSH_C, { n: 10, leaf: 7.5 });
 }
@@ -747,11 +748,11 @@ function drawPondRocks(g) {
     base: '#7c7a70', litFace: [[2357, 1114], [2366, 1104], [2380, 1100], [2393, 1103], [2384, 1108], [2366, 1110]], moss: [[2372, 1103, 6, 2], [2394, 1106, 4, 2]] });
   // the cleft
   { const st = g.createRadialGradient(2391, 1066, 0, 2391, 1066, 14); st.addColorStop(0, 'rgba(30,34,30,0.45)'); st.addColorStop(1, 'rgba(30,34,30,0)'); g.fillStyle = st; g.beginPath(); g.ellipse(2390, 1070, 9, 15, 0.15, 0, TAU); g.fill(); }
-  g.fillStyle = '#211e1a'; g.beginPath(); g.moveTo(2397, 1053); g.lineTo(2394.5, 1058); g.lineTo(2395.5, 1060); g.lineTo(2392, 1065.5); g.lineTo(2391.2, 1064.8); g.lineTo(2393.6, 1059.5); g.lineTo(2392.8, 1058); g.closePath(); g.fill();
+  g.fillStyle = STORY.on ? '#9b7680' : '#211e1a'; g.beginPath(); g.moveTo(2397, 1053); g.lineTo(2394.5, 1058); g.lineTo(2395.5, 1060); g.lineTo(2392, 1065.5); g.lineTo(2391.2, 1064.8); g.lineTo(2393.6, 1059.5); g.lineTo(2392.8, 1058); g.closePath(); g.fill();
   g.strokeStyle = 'rgba(235,230,210,0.3)'; g.lineWidth = 0.5; g.beginPath(); g.moveTo(2397.4, 1053.5); g.lineTo(2395.2, 1058.2); g.lineTo(2396, 1060.2); g.lineTo(2392.6, 1066); g.stroke();
   // lush moss and ferns where the ground stays wet
-  g.fillStyle = 'rgba(80,112,44,0.75)'; g.beginPath(); SPRING_MOSS.forEach(([x, y, rx, ry], i) => lobe(g, x, y, rx, ry, 6, i)); g.fill();
-  g.fillStyle = 'rgba(120,150,60,0.7)'; g.beginPath(); SPRING_MOSS.forEach(([x, y, rx, ry], i) => lobe(g, x + rx * 0.2, y - ry * 0.3, rx * 0.5, ry * 0.5, 5, i + 3)); g.fill();
+  g.fillStyle = STORY.on ? PAL.moss : 'rgba(80,112,44,0.75)'; g.beginPath(); SPRING_MOSS.forEach(([x, y, rx, ry], i) => lobe(g, x, y, rx, ry, 6, i)); g.fill();
+  g.fillStyle = STORY.on ? PAL.mossLit : 'rgba(120,150,60,0.7)'; g.beginPath(); SPRING_MOSS.forEach(([x, y, rx, ry], i) => lobe(g, x + rx * 0.2, y - ry * 0.3, rx * 0.5, ry * 0.5, 5, i + 3)); g.fill();
   for (const [fx, fy, a, L] of [[2492, 1103, -PI / 2 + 0.5, 30], [2499, 1104, -PI / 2 + 0.9, 24], [2404, 1106, -PI / 2 - 0.2, 20], [2464, 1037, -PI / 2 + 0.3, 18]]) fern(g, fx, fy, L, a, fx | 0, '#3f6029', '#7c9a3e');
   for (const [x, rx, ry] of PEBBLES) pebble(g, x, rx, ry);
 }
@@ -822,8 +823,8 @@ function drawWall(g) {
   });
   for (const [x0, pts] of IVY) {
     const y0 = topAt(x0), P = pts.map(([dx, dy]) => [x0 + dx, y0 + dy]);
-    g.strokeStyle = '#3e4a26'; g.lineWidth = 1.2; g.beginPath(); pathOpen(g, P, 0.8); g.stroke();
-    P.forEach(([x, y], i) => { if (!i) return; g.fillStyle = i % 2 ? '#3c5e2a' : '#5d7f36'; g.beginPath(); leafShape(g, x, y, 7, 3.5, i % 2 ? 0.5 + i * 0.3 : PI - 0.5 - i * 0.2); g.fill(); });
+    g.strokeStyle = STORY.on ? '#4e9a86' : '#3e4a26'; g.lineWidth = 1.2; g.beginPath(); pathOpen(g, P, 0.8); g.stroke();
+    P.forEach(([x, y], i) => { if (!i) return; g.fillStyle = STORY.on ? (i % 2 ? '#4e9a86' : '#86c6a4') : i % 2 ? '#3c5e2a' : '#5d7f36'; g.beginPath(); leafShape(g, x, y, 7, 3.5, i % 2 ? 0.5 + i * 0.3 : PI - 0.5 - i * 0.2); g.fill(); });
   }
 }
 // dense forest margins at both ends of the meadow

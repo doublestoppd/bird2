@@ -28,14 +28,7 @@ function makeCloud(puffs) {
   const cut = g.createLinearGradient(0, base - 6, 0, base + 14); cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(1, 'rgba(0,0,0,1)'); g.fillStyle = cut; g.fillRect(0, base - 6, w, h);
   return c;
 }
-// the storybook's clouds: flat cut paper, a little shade printed along the bottom, a cut edge and a shadow
-function makePaperCloud(puffs) {
-  const w = 640, h = 220, base = 150, c = makeCanvas(w, h), g = c.getContext('2d');
-  const shape = (x, m) => { x.setTransform(1, 0, 0, 1, m, m); x.fillStyle = 'rgb(250,248,242)'; x.beginPath(); for (const [px, py, r] of puffs) { x.moveTo(px + r * 0.92, py); x.arc(px, py, r * 0.92, 0, TAU); } x.fill(); x.clearRect(-m, base + 4, w + m * 2, h); };
-  shape(g, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(176,186,206,0.55)'; g.fillRect(0, base - 26, w, 40); g.globalCompositeOperation = 'source-over';
-  storyCut(c, 1, shape, 0, 0, CUT_CLOUD); return c;
-}
-function rebuildClouds() { for (const cl of CLOUDS) cl.spr = makeCloud(CLOUD_SHAPES[cl.k]); }
+function rebuildClouds() { for (const cl of CLOUDS) { cl.spr = makeCloud(CLOUD_SHAPES[cl.k]); cl.sprN = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], true) : null; } }
 // the night sky: a fixed star chart [x 0-999, height 0-750, size]
 const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199 37 5,223 248 10,246 610 4,268 140 6,291 377 8,315 22 4,338 205 5,359 466 11,383 89 6,404 318 4,' +
   '428 555 5,451 171 9,470 41 5,493 262 6,517 690 4,539 128 7,560 401 5,584 9 10,606 233 4,627 506 6,649 77 5,672 351 13,694 160 4,716 598 6,739 28 7,760 286 5,783 441 4,' +
@@ -46,6 +39,7 @@ const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199
 const STARS = STAR_CHART.split(',').map((t, i) => { const [x, y, r] = t.split(' ').map(Number); return [x / 1000, y / 1000, r / 10, (i * 2.39996) % TAU]; });
 function initDynamic() {
   for (const [k, x, y, sc, v] of CLOUD_PLACES) CLOUDS.push({ k, spr: makeCloud(CLOUD_SHAPES[k]), x, y, s: sc, v });
+  if (STORY.on) rebuildClouds();
   initGrass(); initReeds(); initFlowers(); initFoliageSprites(); Water.init();
 }
 function horizonY() { return (1000 - W.cy0 * (1 - 0.1) - View.cy * 0.1) * View.z + View.sh / 2; }
@@ -53,6 +47,7 @@ function drawSky(ctx) {
   const v = View, s = skyAt(W.dayT); W.sky = s;
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   const hy = horizonY();
+  if (STORY.on) sbSky(ctx, hy); else {
   const gr = ctx.createLinearGradient(0, Math.min(0, hy - v.sh * 1.2), 0, hy);
   gr.addColorStop(0, rgbStr(s.top)); gr.addColorStop(1, rgbStr(s.bot));
   const rainGrey = [150, 160, 170];
@@ -90,12 +85,14 @@ function drawSky(ctx) {
       W.moonScreen = [x, y];
     }
   }
+  }
   // clouds
   const ca = 0.85 + W.rain * 0.15;
   for (const c of CLOUDS) {
     c.x += c.v * (1 + W.wind) * (W.fdt || 0.016);
     const span = v.sw / v.z + 1400; let x = ((c.x - v.cx * 0.05) % span + span) % span - 700;
     const sx = x * v.z, sy = c.y * hy * 1.2, w = c.spr.width * c.s * Math.max(0.7, v.z * 0.8), h = c.spr.height * c.s * Math.max(0.7, v.z * 0.8);
+    if (STORY.on && c.sprN) { ctx.globalAlpha = 1; ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(c.sprN, sx - w / 2, sy - h / 2, w, h); } continue; } // paper is opaque
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
   }
   ctx.globalAlpha = 1;
@@ -167,12 +164,12 @@ function drawReeds(ctx, mirror) {
     let push = 0; for (const p of pushers) { const dx = r.x - p.x; if (Math.abs(dx) < p.r * 1.2 && p.y > W.waterY - r.h) push += sign(dx) * p.s * 0.6 * (1 - Math.abs(dx) / (p.r * 1.2)); } r.b = damp(r.b || 0, push, 6, W.fdt || 0.016);
     const [by, a, tx, ty] = reedGeom(r);
     const Y = y => mirror ? 2 * W.waterY - y : y;
-    ctx.strokeStyle = mirror ? 'rgba(60,80,40,0.35)' : '#5e7333'; ctx.lineWidth = r.w;
+    const sb = STORY.on; ctx.strokeStyle = mirror ? (sb ? 'rgba(70,130,110,0.3)' : 'rgba(60,80,40,0.35)') : sb ? '#5fa58a' : '#5e7333'; ctx.lineWidth = r.w;
     ctx.beginPath(); ctx.moveTo(r.x, Y(by)); ctx.quadraticCurveTo(r.x + Math.sin(a * 0.5) * r.h * 0.5, Y(by - r.h * 0.5), tx, Y(ty)); ctx.stroke();
-    if (!mirror) { ctx.strokeStyle = '#87994a'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(r.x + 0.5, by - 4); ctx.quadraticCurveTo(r.x + Math.sin(a * 0.5) * r.h * 0.5 + 0.5, by - r.h * 0.5, tx, ty); ctx.stroke(); }
-    if (r.cat) { const cx = lerp(r.x, tx, 0.82), cy = lerp(by, ty, 0.82); ctx.save(); ctx.translate(cx, Y(cy)); ctx.rotate(mirror ? -a : a); ctx.fillStyle = mirror ? 'rgba(80,50,30,0.35)' : '#5a3a22'; ctx.beginPath(); ctx.ellipse(0, 0, 3, 10, 0, 0, TAU); ctx.fill(); ctx.restore(); }
+    if (!mirror) { ctx.strokeStyle = sb ? '#9fd2a8' : '#87994a'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(r.x + 0.5, by - 4); ctx.quadraticCurveTo(r.x + Math.sin(a * 0.5) * r.h * 0.5 + 0.5, by - r.h * 0.5, tx, ty); ctx.stroke(); }
+    if (r.cat) { const cx = lerp(r.x, tx, 0.82), cy = lerp(by, ty, 0.82); ctx.save(); ctx.translate(cx, Y(cy)); ctx.rotate(mirror ? -a : a); ctx.fillStyle = mirror ? 'rgba(80,50,30,0.35)' : sb ? '#c07a6c' : '#5a3a22'; ctx.beginPath(); ctx.ellipse(0, 0, 3, 10, 0, 0, TAU); ctx.fill(); ctx.restore(); }
     // a leaf blade
-    if (!mirror) { ctx.fillStyle = '#4d6a2c'; ctx.beginPath(); ctx.moveTo(r.x - 1, by); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3 - 3, by - r.h * 0.35, r.x + Math.sin(a + 0.5) * r.h * 0.6, by - r.h * 0.55); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3, by - r.h * 0.3, r.x + 2, by); ctx.fill(); }
+    if (!mirror) { ctx.fillStyle = sb ? '#4e9a86' : '#4d6a2c'; ctx.beginPath(); ctx.moveTo(r.x - 1, by); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3 - 3, by - r.h * 0.35, r.x + Math.sin(a + 0.5) * r.h * 0.6, by - r.h * 0.55); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3, by - r.h * 0.3, r.x + 2, by); ctx.fill(); }
   }
 }
 // wildflowers: [x, stem height, kind 0 daisy / 1 buttercup / 2 violet, lean]
@@ -192,10 +189,10 @@ function drawFlowers(ctx) {
     let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, W.fdt || 0.016);
     const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0); // load: a small bird clinging to it
     const tx = f.x + Math.sin(a) * f.h, ty = by - Math.cos(a) * f.h;
-    ctx.strokeStyle = '#5b7a30'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(f.x, by); ctx.quadraticCurveTo(f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.stroke();
-    if (f.kind === 'daisy') { ctx.fillStyle = '#f4f1e6'; for (let k = 0; k < 8; k++) { const aa = k / 8 * TAU + f.ph; ctx.beginPath(); ctx.ellipse(tx + Math.cos(aa) * 3, ty + Math.sin(aa) * 1.6, 2.4, 1, aa, 0, TAU); ctx.fill(); } ctx.fillStyle = '#e8c23a'; ctx.beginPath(); ctx.arc(tx, ty, 1.6, 0, TAU); ctx.fill(); }
-    else if (f.kind === 'butter') { ctx.fillStyle = '#f2cf2e'; ctx.beginPath(); ctx.ellipse(tx, ty, 3.4, 2.2, a, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,220,0.7)'; ctx.beginPath(); ctx.arc(tx - 1, ty - 0.8, 0.9, 0, TAU); ctx.fill(); }
-    else { ctx.fillStyle = '#8a6cc4'; for (let k = 0; k < 5; k++) { const aa = k / 5 * TAU; ctx.beginPath(); ctx.arc(tx + Math.cos(aa) * 1.8, ty + Math.sin(aa) * 1.4, 1.6, 0, TAU); ctx.fill(); } ctx.fillStyle = '#f0e070'; ctx.beginPath(); ctx.arc(tx, ty, 0.8, 0, TAU); ctx.fill(); }
+    const sb = STORY.on; ctx.strokeStyle = sb ? '#5fa58a' : '#5b7a30'; ctx.lineWidth = sb ? 1.3 : 1; ctx.beginPath(); ctx.moveTo(f.x, by); ctx.quadraticCurveTo(f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.stroke();
+    if (f.kind === 'daisy') { ctx.fillStyle = sb ? '#fff3ea' : '#f4f1e6'; for (let k = 0; k < 8; k++) { const aa = k / 8 * TAU + f.ph; ctx.beginPath(); ctx.ellipse(tx + Math.cos(aa) * 3, ty + Math.sin(aa) * 1.6, 2.4, 1, aa, 0, TAU); ctx.fill(); } ctx.fillStyle = sb ? '#f2b84b' : '#e8c23a'; ctx.beginPath(); ctx.arc(tx, ty, 1.6, 0, TAU); ctx.fill(); }
+    else if (f.kind === 'butter') { ctx.fillStyle = sb ? '#f6a7b8' : '#f2cf2e'; ctx.beginPath(); ctx.ellipse(tx, ty, 3.4, 2.2, a, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,220,0.7)'; ctx.beginPath(); ctx.arc(tx - 1, ty - 0.8, 0.9, 0, TAU); ctx.fill(); }
+    else { ctx.fillStyle = sb ? '#c4a3e6' : '#8a6cc4'; for (let k = 0; k < 5; k++) { const aa = k / 5 * TAU; ctx.beginPath(); ctx.arc(tx + Math.cos(aa) * 1.8, ty + Math.sin(aa) * 1.4, 1.6, 0, TAU); ctx.fill(); } ctx.fillStyle = '#f0e070'; ctx.beginPath(); ctx.arc(tx, ty, 0.8, 0, TAU); ctx.fill(); }
   }
 }
 const FSPR = [];
@@ -259,7 +256,8 @@ const Water = {
     this.path(ctx);
     const gr = ctx.createLinearGradient(0, W.waterY - 4, 0, W.waterY + 90);
     const refl = mixRgb(s.bot, s.top, 0.35);
-    gr.addColorStop(0, rgbStr(mixRgb(refl, [40, 90, 90], 0.35), 0.92)); gr.addColorStop(0.12, rgbStr(mixRgb(refl, [30, 70, 75], 0.65), 0.85)); gr.addColorStop(0.5, 'rgba(22,52,52,0.85)'); gr.addColorStop(1, 'rgba(14,32,30,0.9)');
+    if (STORY.on) { gr.addColorStop(0, '#a3e2d8'); gr.addColorStop(0.15, '#6fcdc8'); gr.addColorStop(0.5, '#4cb2b8'); gr.addColorStop(1, '#3a92a8'); } // turquoise card
+    else { gr.addColorStop(0, rgbStr(mixRgb(refl, [40, 90, 90], 0.35), 0.92)); gr.addColorStop(0.12, rgbStr(mixRgb(refl, [30, 70, 75], 0.65), 0.85)); gr.addColorStop(0.5, 'rgba(22,52,52,0.85)'); gr.addColorStop(1, 'rgba(14,32,30,0.9)'); }
     ctx.fillStyle = gr; ctx.fill();
   },
   // the scene above the water, mirrored into the pond. The pond is drawn as a side-on cutaway, so the mirrored view is
@@ -277,7 +275,7 @@ const Water = {
     ctx.save(); worldXform(ctx, 1); this.path(ctx); ctx.clip(); ctx.setTransform(1, 0, 0, 1, 0, 0);
     const h = Math.max(2, Math.round(dpr * 1.5)), t = W.t, calm = 1 - W.rain * 0.6, sc = z * dpr;
     for (let j = 0; j < D; j += h) {
-      const k = j / D, a = 0.6 * Math.pow(1 - k, 1.1) * calm; if (a < 0.01) break;
+      const k = j / D, a = (STORY.on ? 0.3 : 0.6) * Math.pow(1 - k, 1.1) * calm; if (a < 0.01) break;
       const jw = j / sc, wx = (Math.sin(jw * 0.45 + t * 2.1) * (0.5 + W.wind * 1.5) + Math.sin(jw * 1.3 - t * 3.4) * 0.35 + W.rain * Math.sin(jw * 2.7 + t * 9) * 1.2) * sc * (0.5 + k * 1.2);
       ctx.globalAlpha = a; ctx.drawImage(this.reflC, 0, D - j - h, w, h, sx0 + wx, syW + j, w, h);
     }
@@ -303,9 +301,9 @@ const Water = {
     }
     // lily pads
     for (const p of this.pads) {
-      const y = this.surfY(p.x); ctx.fillStyle = '#3f6a2e'; ctx.beginPath(); ctx.ellipse(p.x, y, p.r, p.r * 0.22, 0, 0.25, TAU); ctx.lineTo(p.x, y); ctx.fill();
+      const y = this.surfY(p.x); ctx.fillStyle = STORY.on ? '#5fae8a' : '#3f6a2e'; ctx.beginPath(); ctx.ellipse(p.x, y, p.r, p.r * 0.22, 0, 0.25, TAU); ctx.lineTo(p.x, y); ctx.fill();
       ctx.fillStyle = 'rgba(160,200,100,0.35)'; ctx.beginPath(); ctx.ellipse(p.x - 2, y - 0.6, p.r * 0.6, p.r * 0.1, 0, 0, TAU); ctx.fill();
-      if (p.flower) { ctx.fillStyle = '#f2e6ee'; for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.ellipse(p.x + 2 + (k - 2.5) * 1.6, y - 3, 1.6, 4, (k - 2.5) * 0.35, 0, TAU); ctx.fill(); } ctx.fillStyle = '#e9c84a'; ctx.beginPath(); ctx.arc(p.x + 2, y - 3, 1.5, 0, TAU); ctx.fill(); }
+      if (p.flower) { ctx.fillStyle = STORY.on ? '#f8c6d2' : '#f2e6ee'; for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.ellipse(p.x + 2 + (k - 2.5) * 1.6, y - 3, 1.6, 4, (k - 2.5) * 0.35, 0, TAU); ctx.fill(); } ctx.fillStyle = '#e9c84a'; ctx.beginPath(); ctx.arc(p.x + 2, y - 3, 1.5, 0, TAU); ctx.fill(); }
     }
   },
   drawFall(ctx) {
@@ -441,9 +439,9 @@ function drawGrain(ctx) {
 function drawGrade(ctx) {
   const v = View, s = W.sky || skyAt(W.dayT);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-  let g = s.grade; if (W.rain > 0.01) g = mixRgb(g, mixRgb(g, [178, 186, 198], 0.8), W.rain);
+  let g = STORY.on ? mixRgb(s.grade, [255, 255, 255], 0.3) : s.grade; if (W.rain > 0.01) g = mixRgb(g, mixRgb(g, [178, 186, 198], 0.8), W.rain);
   if (g[0] + g[1] + g[2] < 757) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = rgbStr(g); ctx.fillRect(0, 0, v.sw, v.sh); }
-  if (W.night > 0.05) { ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = W.night * 0.6; ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, v.sw, v.sh); ctx.globalAlpha = 1; } // colour fades from the world at night
+  if (W.night > 0.05) { ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = W.night * (STORY.on ? 0.25 : 0.6); ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, v.sw, v.sh); ctx.globalAlpha = 1; } // colour fades from the world at night
   ctx.globalCompositeOperation = 'source-over';
   // low warm glow from the sun side at golden hours
   if (STORY.on) return; // (no glow, vignette or grain on paper)
