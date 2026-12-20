@@ -120,8 +120,8 @@ function updateCam(dt) {
 }
 function glideTo(x, y) { Cam.glide = { x0: View.cx, y0: View.cy, x, y: clamp(y, 160 + View.hh, 1340 - View.hh), t: 0, dur: clamp(Math.abs(x - View.cx) / 900, 0.6, 1.8) }; }
 // ---------- switches ----------
-// The opening screen is switched off for now (?intro brings it back); the hand is on (?nohand turns it off).
-const SHOW_INTRO = SEARCH.has('intro'), HAND_ON = !SEARCH.has('nohand');
+// The start page is always shown first (?nointro or ?auto skips it, for testing); the hand is on (?nohand turns it off).
+const SHOW_INTRO = !SEARCH.has('nointro') && !SEARCH.has('auto'), HAND_ON = !SEARCH.has('nohand');
 // ---------- input ----------
 const LONGPRESS = 420; // ms a finger rests before the hand comes
 const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
@@ -494,7 +494,8 @@ function boot() {
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
   const go = (e) => {
-    if (started) return; e && e.preventDefault(); started = true; Snd.init(); intro.classList.add('gone'); Input.lastT = W.t;
+    if (started) return; e && e.preventDefault(); started = true; unlock(); intro.classList.add('gone'); Input.lastT = W.t; checkSnd();
+    setTimeout(() => { intro.style.display = 'none'; }, 1000);
     if (!fresh) { mind.greeted = false; }
     if (SEARCH.has('auto')) { }
   };
@@ -508,11 +509,12 @@ function boot() {
   };
   const done = () => { sndEl.classList.remove('on'); if (Snd.ctx && !Snd.ctx.onstatechange) Snd.ctx.onstatechange = () => { if (Snd.ctx.state !== 'running' && !document.hidden) setTimeout(() => { if (Snd.ctx.state !== 'running' && !document.hidden) sndEl.classList.add('on'); }, 800); else if (Snd.ctx.state === 'running') sndEl.classList.remove('on'); }; };
   for (const ev of evs) window.addEventListener(ev, unlock, true);
-  setTimeout(() => { if (!Snd.ctx || Snd.ctx.state !== 'running') sndEl.classList.add('on'); }, 1500);
+  const checkSnd = () => setTimeout(() => { if (!Snd.ctx || Snd.ctx.state !== 'running') sndEl.classList.add('on'); }, 1500); // offer a tap for sound only if Start didn't manage it
   setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running') done(); }, 600); // however it started, hide the label once sound is on
-  intro.addEventListener('pointerdown', go);
-  if (!SHOW_INTRO) { intro.style.display = 'none'; go(); } // sound starts at the first touch (browsers require a gesture)
-  else if (SEARCH.has('auto')) go();
+  // Start must be a click (or Enter / Space): browsers, iOS above all, only let sound begin inside such a gesture
+  document.getElementById('start').addEventListener('click', go);
+  window.addEventListener('keydown', e => { if (!started && (e.key === 'Enter' || e.key === ' ')) go(e); });
+  if (!SHOW_INTRO) { intro.style.display = 'none'; go(); } // (testing: sound then starts at the first touch)
   canvas.addEventListener('pointerdown', onDown, { passive: false });
   canvas.addEventListener('pointermove', onMove, { passive: false });
   canvas.addEventListener('pointerup', onUp, { passive: false });

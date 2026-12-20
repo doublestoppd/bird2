@@ -40,6 +40,20 @@ const Snd = {
     };
     this._ok = true;
     this.startAmbience();
+    setTimeout(() => this.startMusic(), 1200); // after the first frames, so decoding never stalls the start
+  },
+  // the music: a quiet loop under everything, low enough that the birds and the ambience carry over it
+  MUSIC_VOL: 0.06,
+  startMusic() {
+    if (this.musicSrc || typeof MUSIC_B64 === 'undefined' || /[?&]nomusic\b/.test(location.search)) return;
+    const ctx = this.ctx; this.musicSrc = 'loading';
+    let ab; try { const bin = atob(MUSIC_B64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); ab = u.buffer; } catch (e) { return; }
+    const ok = buf => {
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      this.musicG = ctx.createGain(); this.musicG.gain.value = 0; src.connect(this.musicG); this.musicG.connect(this.master);
+      src.start(); this.musicSrc = src; this.musicG.gain.setTargetAtTime(this.MUSIC_VOL, ctx.currentTime, 2.5); // fade in
+    };
+    const p = ctx.decodeAudioData(ab, ok, () => { this.musicSrc = null; }); if (p && p.catch) p.catch(() => { this.musicSrc = null; });
   },
   makeIR(sec, decay) {
     const ctx = this.ctx, sr = ctx.sampleRate, n = Math.floor(sec * sr), buf = ctx.createBuffer(2, n, sr);
