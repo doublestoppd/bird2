@@ -55,7 +55,11 @@ const Spawner = {
   update(dt) {
     const day = W.night < 0.5;
     if (OBJS.length > 130) { const junk = OBJS.filter(o => !o.held && !o.bush && !o.inJar && !o.cached && (o.def.junk || o.def.edible || o.type === 'leaf' || o.type === 'feather') && Math.abs(o.x - SCN.stump.x) > 40).sort((p, q) => q.age - p.age); for (let i = 0; i < OBJS.length - 120 && i < junk.length; i++) removeObj(junk[i]); }
-    this.nut -= dt; if (this.nut < 0) { this.nut = rnd(110, 260); if (OBJS.filter(o => o.type === 'walnut').length < 3) { const x = rnd(380, 1000); const o = spawn('walnut', x, rnd(380, 560), { noBranch: true }); Snd.burst(x, 560, 3500, 1, 0.3, 0.08); } }
+    this.nut -= dt; if (this.nut < 0) { this.nut = rnd(40, 110) * (day ? 1 : 3); /* now and then a ripe walnut lets go: a branch stirs, a leaf comes down with it, and it drops and bounces */
+      const nuts = OBJS.filter(o => o.type === 'walnut' && !o.held && !o.cached && o.x > 300 && o.x < 1100).length;
+      if (nuts < 4 && W.rain < 0.8) { const x = rnd(330, 1060), y = rnd(470, 640), o = spawn('walnut', x, y, { noBranch: true }); o.vx = rnd(-40, 40); o.vy = rnd(-30, 10);
+        Snd.burst(x, y, 3500, 1, 0.3, 0.08); if (typeof jostleCrown === 'function') jostleCrown(x, y, 0.5);
+        if (chance(0.7)) Parts.add({ kind: 'leaf', x: x + rnd(-10, 10), y: y + rnd(-6, 6), vx: rnd(-20, 20), vy: 10, a: rnd(TAU), av: rnd(-3, 3), ph: rnd(TAU), life: 40, c: pick(['#c2a14a', '#a6b04a', '#9a6a32']) }); } }
     this.bug -= dt; if (this.bug < 0) { this.bug = rnd(50, 140); if (day && OBJS.filter(o => o.type === 'beetle').length < 2) { const x = chance(0.5) ? rnd(2760, 3160) : meadowX(); if (standable(x, GROUND)) spawn('beetle', x, groundAt(x) - 4); } }
     this.moth -= dt; if (this.moth < 0) { this.moth = rnd(90, 200); if (OBJS.filter(o => o.type === 'moth').length < 1 && W.rain < 0.3) { const x = rnd(1100, 3200); spawn('moth', x, groundAt(x) - rnd(60, 150)); } }
     this.shiny -= dt; if (this.shiny < 0) { this.shiny = rnd(300, 600); if (OBJS.filter(o => o.def.shiny).length < 7) { const x = meadowX(); if (standable(x, GROUND)) spawn(pick(['coin', 'button', 'cap', 'marble', 'button']), x, groundAt(x) - 6); } }
@@ -161,8 +165,9 @@ const SHOW_INTRO = !SEARCH.has('nointro') && !SEARCH.has('auto'), HAND_ON = !SEA
 const LONGPRESS = 420; // ms a finger rests before the hand comes
 const Input = { ptrs: new Map(), mode: null, lastT: 0, panning: false, downT: 0, startS: [0, 0], lastS: [0, 0], lastTap: 0, handOff: [0, 0], vHist: [] };
 function onDown(e) {
-  if (!started) return; e.preventDefault(); if (e.pointerType === 'mouse' && e.button !== 0) return; canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+  if (!started) return; e.preventDefault(); if (e.pointerType === 'mouse' && e.button !== 0) return; try { canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId); } catch (err) { }
   Snd.init(); Input.lastT = W.t; Cam.glide = null; Cam.auto = false;
+  if (e.isPrimary && Input.ptrs.size) inputReset(); /* a first finger down: any finger still on record lost its 'up' (an edge swipe, an app switch) and must not turn this touch into a pinch */
   Input.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   if (Input.ptrs.size === 2) { // pinch
     Cam.watch = null;
@@ -212,6 +217,11 @@ function onUp(e) {
   else if (Input.mode === 'pending' && moved < 10 && dt < 500) tapWorld(sx, sy);
   else if (Input.mode === 'pan') { const now = performance.now(); const h = Input.vHist.filter(q => now - q[0] < 90); if (h.length > 1) { const span = (h[h.length - 1][0] - h[0][0]) / 1000 || 0.016; let dx = 0, dy = 0; for (const q of h) { dx += q[1]; dy += q[2]; } Cam.vx = dx / span / View.z; Cam.vy = dy / span / View.z; } }
   Input.mode = null; Input.panning = false;
+}
+// forget every finger on record and whatever they were doing (never a tap, a drop or a throw)
+function inputReset() {
+  if (Input.mode === 'hand' || Input.mode === 'summon' || Hand.drag) { Hand.drag = false; Hand.tx = Hand.x; Hand.ty = Hand.y; }
+  Input.ptrs.clear(); Cam.pinch = null; Input.mode = null; Input.panning = false; Input.vHist = []; Input.ind = null;
 }
 // the system took the touch (a swipe from the edge, a call): tidy up, but never treat it as a tap, a drop or a throw
 function onCancel(e) {
@@ -700,7 +710,9 @@ function boot() {
   Object.assign(mind.d, finiteDrives(MEM.drives));
   const away = (Date.now() - (MEM.lastSeen || Date.now())) / 1000;
   if (MEM.sessions > 1) { mind.d.hunger = clamp(mind.d.hunger + Math.min(0.4, away / 3600)); mind.d.social = clamp(mind.d.social + Math.min(0.5, away / 1800)); }
-  W.dayT = SEARCH.has('night') ? 0.9 : SEARCH.has('dusk') ? 0.75 : SEARCH.has('noon') ? 0.5 : 0.315;
+  /* the meadow keeps the player's own time of day (?noon, ?dusk, ?night or ?fasttime, for testing, run the old quick day instead) */
+  W.realTime = !['night', 'dusk', 'noon', 'fasttime'].some(k => SEARCH.has(k));
+  W.dayT = SEARCH.has('night') ? 0.9 : SEARCH.has('dusk') ? 0.75 : SEARCH.has('noon') ? 0.5 : W.realTime ? localDayT() : 0.315;
   const fresh = MEM.sessions <= 1;
   if (fresh) { bird.place(1000, TREE.perches[1]); bird.cx = -120; bird.cy = 520; bird.mode = 'fly'; bird.surf = null; bird.F = 1; bird.action = new Fly(bird, 965, TREE.perches[1], { air: true, speed: 260 }); }
   else { const s = MEM.bird && (MEM.bird.s === 'ground' ? GROUND : SURFMAP[MEM.bird.s]); if (s && Number.isFinite(MEM.bird.x) && standable(MEM.bird.x, s)) bird.place(MEM.bird.x, s); else bird.place(900, TREE.perches[1]); }
@@ -745,6 +757,9 @@ function boot() {
   canvas.addEventListener('pointermove', onMove, { passive: false });
   canvas.addEventListener('pointerup', onUp, { passive: false });
   canvas.addEventListener('pointercancel', onCancel, { passive: false });
+  canvas.addEventListener('lostpointercapture', e => { if (Input.ptrs.has(e.pointerId)) onCancel(e); }); /* (the browser let go of a finger without an up) */
+  for (const ev of ['blur', 'pagehide']) window.addEventListener(ev, () => inputReset());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) inputReset(); }); /* gone from view mid-touch: no finger is still down when it comes back */
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
