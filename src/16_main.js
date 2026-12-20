@@ -426,7 +426,7 @@ function render() {
   M('main');
   worldXform(ctx, 1);
   drawGrass(ctx, GRASS.back, false);
-  PROPS.draw(ctx); worldXform(ctx, 1); drawGrass(ctx, GRASS.base, false);
+  PROPS.draw(ctx); worldXform(ctx, 1); drawGrass(ctx, GRASS.base, false); if (STORY.on) drawGrass(ctx, GRASS.front, true);
   M('grassb');
   // things lying under the water are drawn first, so the water itself tints them like the pond bed
   for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(SP, o);
@@ -467,7 +467,7 @@ function render() {
   }
   drawNestFront(S);
   M('bird');
-  drawGrass(ctx, GRASS.front, true);
+  if (!STORY.on) drawGrass(ctx, GRASS.front, true); /* (on paper, the animals stand in front of the grass: it is drawn with the turf, below) */
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx, 'front');
   M('fol');
