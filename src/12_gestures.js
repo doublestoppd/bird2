@@ -95,6 +95,12 @@ const G = {
   headshake() { let s = 0; return { name: 'headshake', dur: 0.6, fn(b, u, T) { T.haOver = Math.sin(u * TAU * 4) * 0.5; T.neck = 0.6; if (b.held && b.held.type === 'bell' && Math.floor(u * 8) !== s) { s = Math.floor(u * 8); Snd.bell(b.hx, b.hy, 0.35, 1); World_onSound && World_onSound('bell', b.hx, b.hy, 0.2, b.held); } } }; },
   flick() { return { name: 'flick', dur: 0.3, fn(b, u, T) { T.haOver = lerp(0.5, -0.8, ease(u)); T.neck = lerp(0.3, 0.8, u); } }; },
   lookdown(pt) { return { name: 'lookdown', dur: 1, fn(b, u, T) { T.neck = 0.7; T.headFwd = 0.5; } }; },
+  // a nut held down under one foot against the perch, the bird crouched over it to hammer at it
+  footHold(o, dur) {
+    return { name: 'footHold', dur, fn(b, u, T) { const i = b.F > 0 ? 1 : 0, f = b.feet[i]; if (o.removed || o.held) { f.lift = 0; return; }
+      f.lift = 0.25; f.x = o.x - b.F * 1.5; f.y = o.y - o.r * 0.6; T.crouch = Math.max(T.crouch, 0.8); T.ba = Math.max(T.ba, -0.3); T.hfOver = 1; if (b.reach) T.haOver = 1.2; }, // (the bill driven steeply down onto it)
+    end(b) { for (const f of b.feet) { f.lift = 0; f.y = b.y; } } };
+  },
   hunch(d) { return { name: 'hunch', dur: d, fn(b, u, T) { T.neck = 0.1; T.crouch = 0.75; T.fluff = Math.max(T.fluff, 0.55); } }; },
 };
 // run a gesture and wait for it

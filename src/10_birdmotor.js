@@ -76,10 +76,11 @@ class Bird {
     if (!this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || !isFinite(this.x) || !isFinite(this.y) || !isFinite(this.vx) || !isFinite(this.vy))) this.rescue(); /* a bad number, in any mode, is caught at once (it spreads) */
     else if (this.mode === 'fly' && !this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
     this.wet = Math.max(0, this.wet - dt * (0.012 + (W.sunUp ? 0.01 : 0)) * (this.inWater ? 0 : 1));
+    if (W.rain > 0.2 && this.wet < 0.5) this.wet = Math.min(0.5, this.wet + dt * W.rain * 0.03 * (inLeaves(this.surf) ? 0.15 : 1)); // out in the rain it gets damp (under the leaves, hardly)
   }
   baseTargets() {
     const m = this.mood, T = this.T;
-    T.crouch = clamp(0.38 + 0.35 * m.sleepy - 0.25 * m.alert + 0.12 * m.content + 0.2 * m.fear * (m.fear > 0.6 ? 1 : 0));
+    T.crouch = clamp(0.38 + 0.35 * m.sleepy - 0.25 * m.alert + 0.12 * m.content + 0.2 * m.fear * (m.fear > 0.6 ? 1 : 0) + (this.surf && this.surf.kind === 'branch' ? 0.15 * Math.min(1, W.gust) : 0)); // (hunkered down on a perch in a gust)
     T.ba = -0.52 - 0.14 * m.alert + 0.12 * m.sleepy + 0.06 * m.content;
     T.neck = clamp(0.45 + 0.4 * m.alert - 0.4 * m.sleepy + 0.12 * m.curious - 0.1 * m.content);
     T.headFwd = 0;
@@ -324,6 +325,19 @@ class Hop {
     return true;
   }
 }
+// the top of whatever a flying bird has to clear at x: the ground (the knoll, the banks), the pond's surface, and the
+// props standing on it (wall, log, stump, post, fence, feeder, bath, bush...); not the trees' limbs, which it flies in among.
+// Built once, every 10 units.
+let OBST = null;
+function obstTop(x) {
+  if (!OBST) {
+    OBST = new Float32Array(Math.ceil(W.w / 10) + 1);
+    for (let i = 0; i < OBST.length; i++) { const px = i * 10; OBST[i] = isWater(px) ? Math.min(groundAt(px), W.waterY) : groundAt(px); }
+    for (const q of SURF) { if (q.kind === 'hand' || q.dynamic || TREE.perches.includes(q) || (typeof OAK !== 'undefined' && OAK.perches.includes(q))) continue;
+      for (let px = q.x0; px <= q.x1 + 4; px += 5) { const t = q.top(Math.min(px, q.x1)), i = Math.round(px / 10); if (t !== null && i >= 0 && i < OBST.length) OBST[i] = Math.min(OBST[i], t); } }
+  }
+  return OBST[clamp(Math.round(x / 10), 0, OBST.length - 1)];
+}
 // flight along a planned curve to a surface point (retargetable)
 class Fly {
   constructor(b, tx, surf, o = {}) {
@@ -341,8 +355,27 @@ class Fly {
     if (hy > 0 && ty < y0) hy *= 0.3; // was diving, now heading up: pull out of the dive
     const floor = x => Math.min(groundAt(x), isWater(x) ? W.waterY : 1e9) - 22 * BS - 12; // keep the whole curve above ground and water
     const p1 = [x0 + hx, Math.min(y0 + hy, floor(x0 + hx))], p2 = [tx - dir * Math.min(60, d * 0.3), Math.min(ty - 30, ty - lift * 0.3)]; p2[1] = Math.min(p2[1], floor(p2[0]));
-    this.P = [[x0, y0], p1, p2, [tx, ty]];
+    this.P = [[x0, y0], p1, p2, [tx, ty]]; const up = this.clearHills(); if (up) { this.len += up * 0.8; this.dur = clamp(this.len / this.sp, 0.35, 24); }
     this.t = 0; this.u = 0; this.cruise = true; // already up to speed: no slow start
+  }
+  // a jay rises over a hill (or the wall, or the pond's bank) and glides down the far side: where the planned curve would
+  // pass too close over the ground or a prop, it is lifted by a smooth hump (climbing out ahead of the rise, easing down
+  // past it) that clears it by a margin, more for a longer flight; the lift fades out at either end, where the bird has to
+  // come down to what it is leaving or landing on. Returns roughly how much further the flight now goes.
+  clearHills() {
+    this.E = null; const P = this.P, x0 = P[0][0], x3 = P[3][0], d = Math.abs(x3 - x0); if (d < 40) return 0;
+    const N = Math.round(clamp(d / 20, 16, 200)), margin = 35 + Math.min(45, d * 0.025), body = 22 * BS, xs = [], def = []; let worst = 0;
+    const endR = x => smoothstep(0, 70, Math.abs(x - x0)) * smoothstep(0, 70, Math.abs(x - x3));
+    for (let k = 0; k <= N; k++) { const u = k / N, iu = 1 - u, a = iu * iu * iu, b1 = 3 * iu * iu * u, b2 = 3 * iu * u * u, c = u * u * u;
+      const x = a * P[0][0] + b1 * P[1][0] + b2 * P[2][0] + c * P[3][0], y = a * P[0][1] + b1 * P[1][1] + b2 * P[2][1] + c * P[3][1];
+      const e0 = Math.abs(x - x0), e3 = Math.abs(x - x3), w = clamp((e0 - 15) / 90) * clamp((e3 - 15) / 90);
+      let need = obstTop(x) - body - margin * w; if (w < 1) need = Math.max(need, lerp(e0 < e3 ? P[0][1] : P[3][1], need, w)); // (by the ends, no lower than where it starts or lands)
+      const v = Math.max(0, y - need) / Math.max(endR(x), 0.3); xs.push(x); def.push(v); worst = Math.max(worst, v); }
+    if (worst < 1) return 0;
+    const E = new Float32Array(N + 1); let top = 0;
+    for (let k = 0; k <= N; k++) { let e = 0; for (let j = 0; j <= N; j++) { const v = def[j]; if (v <= 0) continue; const R = Math.max(90, v * 1.8), dd = Math.abs(xs[k] - xs[j]); if (dd < R) e = Math.max(e, v * (1 - smoothstep(0, R, dd))); }
+      E[k] = e * endR(xs[k]); top = Math.max(top, E[k]); }
+    this.E = E; return top * 2;
   }
   targetY() {
     if (!this.surf) return Math.min(this.o.ty, groundAt(this.tx) - 2, W.waterY - 2); // never hover below the ground or the water
@@ -354,7 +387,7 @@ class Fly {
     const x0 = b.cx, y0 = b.cy, tx = this.tx, ty = this.targetY() - 22 * BS; const dx = tx - x0, dy = ty - y0; const dir = sign(dx || b.F); const d = Math.hypot(dx, dy);
     const lift = Math.min(90, 20 + d * 0.22) + Math.max(0, -dy * 0.25);
     this.P = [[x0, y0], [x0 + dx * 0.25, y0 - lift - Math.max(0, dy) * 0.1], [tx - dir * Math.min(60, d * 0.3), Math.min(ty - 30, ty - lift * 0.3)], [tx, ty]];
-    this.len = d + lift * 0.8; this.dur = clamp(this.len / this.sp, 0.45, 24); this.dir = dir;
+    this.len = d + lift * 0.8 + this.clearHills() * 0.8; this.dur = clamp(this.len / this.sp, 0.45, 24); this.dir = dir;
   }
   launch(b) { if (b.surf && b.surf.kind === 'branch') jostleCrown(b.x, b.y, 1.2); this.ph = 'fly'; this.t = 0; const wasAir = b.mode === 'fly'; b.mode = 'fly'; b.surf = null; this.plan(b); Snd.flap(b.cx, b.cy, wasAir ? 0.6 : 1.0); this.u = 0; }
   update(b, dt, T) {
@@ -374,7 +407,8 @@ class Fly {
       const u = this.u, P = this.P, iu = 1 - u;
       const x = iu * iu * iu * P[0][0] + 3 * iu * iu * u * P[1][0] + 3 * iu * u * u * P[2][0] + u * u * u * P[3][0];
       let y = iu * iu * iu * P[0][1] + 3 * iu * iu * u * P[1][1] + 3 * iu * u * u * P[2][1] + u * u * u * P[3][1];
-      { const gy = Math.min(groundAt(x), isWater(x) ? W.waterY + 8 : 1e9) - 22 * BS; if (y > gy) y = gy; } // skim over a rising bank rather than through it
+      if (this.E) { const f = u * (this.E.length - 1), i = Math.floor(f), E = this.E; y -= i >= E.length - 1 ? E[E.length - 1] : lerp(E[i], E[i + 1], f - i); } // up and over what lies between
+      { const gy = Math.min(groundAt(x), isWater(x) ? W.waterY + 8 : 1e9) - 22 * BS; if (y > gy) y = gy; } // (and never through a bank, whatever happens)
       b.vx = (x - b.cx) / dt; b.vy = (y - b.cy) / dt; b.cx = x; b.cy = y; b.x = x; b.y = y + 22 * BS;
       if (Math.abs(b.vx) > 20) { const d = sign(b.vx); if (d !== b.F && u < 0.85) b.turn(d); }
       const climb = -b.vy / (Math.abs(b.vx) + 60);

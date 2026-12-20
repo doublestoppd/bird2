@@ -42,23 +42,48 @@ const Snd = {
     this.startAmbience();
     setTimeout(() => this.startMusic(), 1200); // after the first frames, so decoding never stalls the start
   },
-  // the music: a quiet loop under everything, low enough that the birds and the ambience carry over it
-  MUSIC_VOL: 0.15,
-  startMusic() {
-    if (this.musicSrc || typeof MUSIC_B64 === 'undefined' || /[?&]nomusic\b/.test(location.search)) return;
-    const ctx = this.ctx; this.musicSrc = 'loading';
-    if (this.musicBuf) { this.playMusic(this.musicBuf); return; } // decoded once; a rebuilt context reuses it
-    if (this.musicDec) return; // a decode is already under way: it plays on whichever context is current when it finishes
-    let ab; try { const bin = atob(MUSIC_B64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); ab = u.buffer; } catch (e) { return; }
-    this.musicDec = true; let settled = false;
-    const ok = buf => { if (settled) return; settled = true; this.musicDec = false; this.musicBuf = buf; if (this.ctx && this.musicSrc === 'loading') this.playMusic(buf); };
-    const fail = () => { if (settled) return; settled = true; this.musicDec = false; if (this.musicSrc === 'loading') { this.musicSrc = null; if (this.ctx !== ctx) this.startMusic(); } }; // (a context closed mid-decode: try again on the new one)
+  // the music: two tracks taking turns, quiet under everything, low enough that the birds and the ambience carry over it.
+  // Each plays through once and, over its last few seconds, crossfades into the other. Each also loops on itself, so if
+  // the hand-over is ever late (a throttled timer in a background tab) the music simply goes round again until it happens.
+  MUSIC_VOL: 0.15, MUSIC_XF: 4, musicBufs: [], musicDecs: [], musicIdx: 0,
+  musicData() { return [typeof MUSIC_B64 !== 'undefined' ? MUSIC_B64 : null, typeof MUSIC2_B64 !== 'undefined' ? MUSIC2_B64 : null].filter(Boolean); },
+  decodeMusic(i, cb) { /* each track decoded once (a rebuilt context reuses the buffer); cb gets it when ready */
+    if (this.musicBufs[i]) { cb(this.musicBufs[i]); return; }
+    (this.musicDecs[i] = this.musicDecs[i] || []).push(cb); if (this.musicDecs[i].length > 1) return; /* a decode is already under way */
+    const data = this.musicData()[i], ctx = this.ctx; let ab; try { const bin = atob(data), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); ab = u.buffer; } catch (e) { this.musicDecs[i] = null; return; }
+    let settled = false;
+    const ok = buf => { if (settled) return; settled = true; this.musicBufs[i] = buf; const L = this.musicDecs[i] || []; this.musicDecs[i] = null; for (const f of L) f(buf); };
+    const fail = () => { if (settled) return; settled = true; this.musicDecs[i] = null; if (this.musicSrc === 'loading') { this.musicSrc = null; if (this.ctx !== ctx) this.startMusic(); } }; // (a context closed mid-decode: try again on the new one)
     const p = ctx.decodeAudioData(ab, ok, fail); if (p && p.then) p.then(ok, fail);
   },
-  playMusic(buf) { // from where it had got to, if the context was rebuilt mid-play
-    const ctx = this.ctx, src = ctx.createBufferSource(), pos = (this.musicPos || 0) % buf.duration; src.buffer = buf; src.loop = true;
+  startMusic() {
+    if (this.musicSrc || !this.musicData().length || /[?&]nomusic\b/.test(location.search)) return;
+    this.musicSrc = 'loading'; const i = (this.musicIdx || 0) % this.musicData().length;
+    this.decodeMusic(i, buf => { if (this.ctx && this.musicSrc === 'loading') this.playMusic(i, buf, this.musicPos || 0); });
+  },
+  playMusic(i, buf, pos) { // from where it had got to, if the context was rebuilt mid-play
+    const ctx = this.ctx, src = ctx.createBufferSource(); pos = Math.max(0, pos % buf.duration); src.buffer = buf; src.loop = true;
     this.musicG = ctx.createGain(); this.musicG.gain.value = 0; src.connect(this.musicG); this.musicG.connect(this.master);
-    src.start(0, pos); this.musicSrc = src; this.musicT0 = ctx.currentTime - pos; this.musicG.gain.setTargetAtTime(this.MUSIC_VOL, ctx.currentTime, 2.5); // fade in
+    src.start(0, pos); this.musicSrc = src; this.musicIdx = i; this.musicT0 = ctx.currentTime - pos; this.musicG.gain.setTargetAtTime(this.MUSIC_VOL, ctx.currentTime, 2.5); // fade in
+    this.queueNextMusic();
+  },
+  musicLeft(d) { const el = this.ctx.currentTime - this.musicT0; return el < 0 ? d - el : d - el % d; }, // time to the end of this pass (a track scheduled but not begun yet has all of it still to come)
+  queueNextMusic() { // wake a little before the hand-over is due, and set it up on the audio clock
+    clearTimeout(this.musicTimer); const src = this.musicSrc; if (!src || !src.buffer || this.musicData().length < 2) return;
+    const d = src.buffer.duration, left = this.musicLeft(d);
+    this.musicTimer = setTimeout(() => this.crossMusic(src), Math.max(0, left - this.MUSIC_XF - 8) * 1000);
+  },
+  crossMusic(cur) {
+    if (!this.ctx || this.musicSrc !== cur) return; const n = this.musicData().length, j = (this.musicIdx + 1) % n;
+    this.decodeMusic(j, buf => {
+      if (!this.ctx || this.musicSrc !== cur) return; const ctx = this.ctx, T = ctx.currentTime, d = cur.buffer.duration, XF = this.MUSIC_XF;
+      let tEnd = T + this.musicLeft(d); if (tEnd - T < 1) tEnd += d; /* too close to this ending: hand over at the next one */
+      const t0 = Math.max(T + 0.05, tEnd - XF), g0 = this.musicG, V = this.MUSIC_VOL;
+      g0.gain.cancelScheduledValues(T); g0.gain.setValueAtTime(V, t0); g0.gain.linearRampToValueAtTime(0, tEnd); try { cur.stop(tEnd + 0.05); } catch (e) { }
+      const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf; src.loop = true; g.gain.value = 0; src.connect(g); g.connect(this.master);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(V, tEnd); src.start(t0, 0);
+      this.musicSrc = src; this.musicG = g; this.musicIdx = j; this.musicT0 = t0; this.queueNextMusic();
+    });
   },
   // iOS Safari can hand back a dead audio context after the page has been in the background (switching apps, a call): it
   // stays silent, sometimes while claiming to run, and won't recover by itself. So the context is thrown away and built
@@ -66,7 +91,7 @@ const Snd = {
   rebuild() {
     const old = this.ctx; if (!old) { this.init(); return; }
     const T = old.currentTime;
-    if (this.musicSrc && this.musicSrc.buffer) this.musicPos = (T - this.musicT0) % this.musicSrc.buffer.duration;
+    if (this.musicSrc && this.musicSrc.buffer) this.musicPos = Math.max(0, (T - this.musicT0) % this.musicSrc.buffer.duration); clearTimeout(this.musicTimer);
     for (const v of this.voices || []) { v.envs.length = 0; v.busyUntil = 0; v.subsongUntil = 0; for (const k in v.lastCall) v.lastCall[k] -= T; for (const k in v.heard) v.heard[k].last -= T; }
     try { old.onstatechange = null; const c = old.close(); if (c && c.catch) c.catch(() => { }); } catch (e) { }
     this.ctx = null; this._ok = false; this.musicSrc = null; this.musicG = null; this.vocalEnvs = [];
