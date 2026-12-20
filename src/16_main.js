@@ -487,7 +487,7 @@ function boot() {
   View.cx = (fresh ? 965 : bird.x) + 60; View.cy = Math.min(900, (fresh ? 720 : bird.y) + 140);
   resize();
   if (Cam.auto) { View.z = Cam.zT = autoZoom(); View.cx = bird.cx; View.cy = bird.cy - 20; clampCam(); } // open already framed on the bird
-  document.getElementById('sub').textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
+  const subEl = document.getElementById('sub'); if (subEl) subEl.textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
   if (SEARCH.has('trust')) MEM.trust = parseFloat(SEARCH.get('trust')) || 0.7;
   if (SEARCH.has('fast')) timeScale = clamp(parseFloat(SEARCH.get('fast')) || 4, 1, 20);
   wcBoot();
