@@ -91,14 +91,14 @@ function drawSunflower(ctx, s, [sc, view]) {
 { const S0 = spotList; spotList = function (kind) { const L = S0(kind), S = SURFMAP, along = (s, a = 0.15, b = 0.85) => ({ x: lerp(s.x0, s.x1, rnd(a, b)), surf: s });
   if (kind === 'rest' || kind === 'view') { for (const s of OAK.perches) L.push(along(s)); L.push(along(S.fence), along(S.roof, 0.3, 0.7)); }
   if (kind === 'sun') { L.push(along(S.fence), along(S.roof, 0.35, 0.65)); for (let i = 0; i < 2; i++) L.push({ x: rnd(4230, 5600), surf: GROUND }); }
-  if (kind === 'roost' || kind === 'shelter') for (const s of OAK.perches) L.push(along(s, 0.2, 0.6));
+  if (kind === 'roost' || kind === 'shelter') for (const s of OAK.perches) L.push({ x: clamp(kind === 'roost' ? OAK.x : OAK.x + rnd(-150, 150), s.x0 + 6, s.x1 - 6), surf: s }); // in close to the trunk, under the leaves
   return L.filter(p => standable(p.x, p.surf)); }; }
 { const V0 = visitorSpots; visitorSpots = function (kind) { const L = V0(kind), S = SURFMAP; const on = (s, x) => { if (s && x >= s.x0 + 2 && x <= s.x1 - 2 && standable(x, s)) L.push({ surf: s, x }); };
   if (kind === 'high') { for (const s of OAK.perches) { on(s, s.x0 + 12); on(s, s.x1 - 12); } on(S.roof, SCN.feeder.x - 14); on(S.roof, SCN.feeder.x + 14); for (const x of SCN.fence.posts.slice(0, 4)) on(S.fence, x); }
   if (kind === 'low') { for (const s of EAST.sun) L.push({ flower: s }); on(S.fence, 5680); on(S.fence, 5840); for (let i = 0; i < 2; i++) on(GROUND, rnd(4230, 5600)); }
   if (kind === 'brush') { on(S.fence, 5660); on(S.fence, 5760); for (const x of [4300, 4480, 5400, 5580]) on(GROUND, x); }
   return L; }; }
-const nearFactor = (m, x) => 1 / (1 + Math.abs(x - m.b.x) / 1800);
+const nearFactor = (m, x) => 0.15 + 0.85 * m.near(x, 1300); // a place across the world is seldom worth the trip
 const dryDay = () => W.rain < 0.05 && W.night < 0.3;
 
 // ---- the jays ----
@@ -126,8 +126,8 @@ const eastG = {
   ant() { return { name: 'ant', dur: rnd(1.6, 2.4), fn(b, u, T) { const k = Math.sin(u * PI * 5); T.crouch = 0.6; T.out = 0.5 + 0.3 * k; T.foldN = 0.55; T.droop = 0.5; T.tailA = -0.35; T.tailSp = 0.5; T.fluff = 0.6;
     T.headWorld = b.bodyToW(-4 + k * 6, 8); T.haOver = 1.2; T.lid = 0.4; } }; },
 };
-BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || m.e.fear > 0.3 || m.history.includes('anting')) ? null : { s: (0.08 + m.d.dirt * 0.4) * nearFactor(m, SCN.ants.x) }, run: function* (m) {
-  const b = m.b, x = SCN.ants.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 34, GROUND); yield* m.face(x);
+BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || !W.sunUp || m.e.fear > 0.3 || m.antT && m.t - m.antT < 700) ? null : { s: (0.1 + m.d.dirt * 0.5) * smoothstep(0.35, 0.9, W.sunEl) * nearFactor(m, SCN.ants.x) }, run: function* (m) { // a warm, still day's treat, now and then
+  m.antT = m.t; const b = m.b, x = SCN.ants.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 34, GROUND); yield* m.face(x);
   m.lockGaze({ x, y: groundAt(x) - 10 }, 1.2, 2); yield* m.wait(rnd(0.6, 1.2));
   for (let i = 0; i < rndi(3, 6); i++) {
     yield* m.goTo(x + side * rnd(22, 30), GROUND, { walkMax: 40 }); yield* m.face(x);
@@ -145,13 +145,13 @@ BEH({ name: 'dustbathe', lock: 6, score: m => (!dryDay() || m.b.wet > 0.2 || m.e
   yield* m.doG(G.shake(true)); for (let i = 0; i < 6; i++) Parts.add({ kind: 'puff', x: b.cx + rnd(-14, 14), y: b.cy + rnd(-8, 8), vx: rnd(-30, 30), vy: rnd(-30, 0), life: 1.2, r: 6, c: '232,204,160' });
   m.d.dirt = clamp(m.d.dirt - 0.5); yield* m.preenBout(rndi(2, 4));
 } });
-BEH({ name: 'bathdrink', score: m => m.d.thirst > 0.25 && W.night < 0.7 && EAST.bath.level > 0.1 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1.1 : 0.55) } : null, run: function* (m) {
+BEH({ name: 'bathdrink', score: m => m.d.thirst > 0.25 && W.night < 0.7 && EAST.bath.level > 0.1 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) * (0.35 + 0.65 * m.near(SCN.bath.x, 1600)) } : null, run: function* (m) {
   const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 44, SURFMAP.bath); yield* m.face(x);
   m.lockGaze({ x, y: bathWaterY() }, 0.8, 2); yield* m.wait(rnd(0.3, 0.7));
   for (let i = 0; i < rndi(1, 3); i++) { yield* m.doG(G.drink([b.x + b.F * 20, bathWaterY() + 1])); EAST.bath.ripT = 0.8; m.d.thirst = clamp(m.d.thirst - 0.3); }
   if (chance(0.4)) yield* m.doG(G.shake());
 } });
-BEH({ name: 'bathbathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.wet > 0.4 || EAST.bath.level < 0.3) ? null : { s: (m.d.dirt * 0.7 + (W.sunUp ? 0.08 : 0)) * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1 : 0.5) * (m.history.includes('bathbathe') ? 0.5 : 1) }, run: function* (m) {
+BEH({ name: 'bathbathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.wet > 0.4 || EAST.bath.level < 0.3 || W.dayT > 0.74) ? null : { s: (m.d.dirt * 0.7 + (W.sunUp ? 0.08 : 0)) * (1 - m.e.fear) * (0.35 + 0.65 * m.near(SCN.bath.x, 1600)) * (m.history.includes('bathbathe') ? 0.5 : 1) }, run: function* (m) {
   const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 44, SURFMAP.bath); yield* m.face(x);
   m.lockGaze({ x, y: bathWaterY() }, 1, 2); yield* m.wait(rnd(0.5, 1.2));
   yield* m.goTo(x + side * 6, SURFMAP.bath, { walkMax: 40 }); b.inWater = true; Snd.splash(b.x, b.y, 0.25);
@@ -182,28 +182,42 @@ BEH({ name: 'shoofeeder', pri: 1, lock: 5, score: m => feederBusy() && W.night <
   m.e.anger = clamp(m.e.anger - 0.2);
 } });
 BEH({ name: 'acorns', lock: 5, score: m => {
-  if (W.night > 0.6 || m.e.fear > 0.4) return null; const ground = OBJS.filter(o => o.type === 'acorn' && hasFood(o) && !o.inWater);
-  const s = (0.1 + m.d.hunger * 0.4 + (m.d.hunger < 0.3 ? 0.1 : 0)) * nearFactor(m, OAK.x) * (m.history.slice(-3).includes('acorns') ? 0.4 : 1);
-  return { s, arg: ground.length ? ground.sort((p, q) => Math.abs(p.x - m.b.x) - Math.abs(q.x - m.b.x))[0] : null };
+  if (W.night > 0.6 || m.e.fear > 0.4) return null; let o = null, ok = 0;
+  for (const q of OBJS) { if (q.type !== 'acorn' || !hasFood(q) || q.inWater || !settled(q)) continue; const k = m.near(q.x, 700); if (k > ok) { ok = k; o = q; } }
+  const s = (0.1 + m.d.hunger * 0.4 + (m.d.hunger < 0.3 ? 0.1 : 0)) * nearFactor(m, o && ok > m.near(OAK.x, 700) ? o.x : OAK.x) * (m.history.slice(-3).includes('acorns') ? 0.4 : 1);
+  return { s, arg: o && ok > 0.2 ? o : null };
 }, run: function* (m, o) {
-  // jays are the oak's planters: they take acorns away and bury them, and forget a good many
+  // jays are the oak's planters: they take acorns away and bury them, each in its own spot, and forget a good many.
+  // A caching jay swallows two or three into its throat pouch, carries one more in the bill, and buries them one by one.
   const b = m.b;
-  if (o && !o.removed) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; }
-  else { const L = pick(OAK.crown), ax = L[0] + rnd(-0.4, 0.4) * L[2], ay = L[1] + L[2] * rnd(0.1, 0.5); let got = null;
-    yield* m.hoverAt(ax, ay, 1.4, t => { if (t > 0.5 && !got) { got = spawn('acorn', ax, ay); b.grab(got); Snd.pluck(ax, ay); return true; } });
-    if (!b.held) return; const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 120)); yield* m.goTo(p.x, p.surf); }
-  if (!b.held || b.held.type !== 'acorn') return;
-  if (m.d.hunger > 0.45) { for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(G.mandibulate(0.35)); Snd.crunch(b.hx, b.hy, 0.4); } yield* m.eatHeld(); }
-  else if (m.role === 'juv') yield* m.eatHeld(); // (the young don't bury yet)
-  else yield* m.cacheHeld();
+  const getOne = function* (q) {
+    if (q && !q.removed && !q.held && !q.cached && settled(q)) { yield* m.orient(q, null, 0.6); if (!(yield* m.fetch(q))) return false; return b.held === q; }
+    const L = pick(OAK.crown), ax = L[0] + rnd(-0.4, 0.4) * L[2], ay = L[1] + L[2] * rnd(0.1, 0.5); let got = null;
+    yield* m.hoverAt(ax, ay, 1.2, t => { if (t > 0.45 && !got) { got = spawn('acorn', ax, ay); b.grab(got); Snd.pluck(ax, ay); return true; } });
+    if (!b.held) return false; const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) * 1.5 + (inLeaves(p.surf) ? 60 : 0) + rnd(0, 60)); yield* m.goTo(p.x, p.surf); return !!b.held;
+  };
+  if (!(yield* getOne(o)) || !b.held || b.held.type !== 'acorn') return;
+  if (m.d.hunger > 0.45 || m.role === 'juv') { yield* m.eatHeld(); return; } // (the young don't bury yet)
+  let pouch = 0; const want = rndi(0, 3);
+  while (pouch < want && b.held && b.held.type === 'acorn' && m.e.fear < 0.3) { // gulp it into the pouch, then fetch another
+    const a = b.held; yield* m.doG(G.mandibulate(0.3)); yield* m.doG(G.swallow()); if (b.held !== a) break; b.held = null; a.held = null; removeObj(a); pouch++;
+    let q = null, qd = 260; for (const c of OBJS) { if (c.type === 'acorn' && hasFood(c) && !c.inWater && settled(c) && Math.abs(c.x - b.x) < qd) { qd = Math.abs(c.x - b.x); q = c; } }
+    if (!(yield* getOne(q))) break;
+  }
+  if (b.held && b.held.type === 'acorn') yield* m.cacheHeld();
+  while (pouch > 0 && m.e.fear < 0.4) { // bring each one up again and bury it a little way from the last
+    pouch--; if (!b.grounded || b.held) break; yield* m.doG(G.swallow()); const [bx, by] = b.beakPoint(0.8); b.grab(spawn('acorn', bx, by)); yield* m.wait(rnd(0.2, 0.5));
+    yield* m.cacheHeld(250);
+  }
+  if (pouch > 0) m.d.hunger = clamp(m.d.hunger - 0.1 * pouch); // whatever is left in the pouch gets eaten
 } });
 BEH({ name: 'sunflower', lock: 4, score: m => {
   if (W.night > 0.6 || m.d.hunger < 0.1) return null; const ripe = EAST.sun.filter(s => s.seeds > 3); if (!ripe.length) return null;
   return { s: (m.d.hunger * 0.6 + 0.07) * (1 - m.e.fear) * nearFactor(m, 5220), arg: pick(ripe) };
 }, run: function* (m, s) {
-  const b = m.b; let n = rndi(2, 4);
-  while (n-- > 0 && s.seeds > 0) { const [hx, hy] = sunHead(s); let took = 0;
-    yield* m.hoverAt(() => sunHead(s), 0, 1.6, t => { s.load = clamp((s.load || 0) + (W.fdt || 0.016) * 0.6 * sign(b.cx - hx), -0.8, 0.8); s.heldUntil = W.t + 0.25; if (t > took * 0.45 + 0.35 && took < 3 && s.seeds > 0) { took++; s.seeds--; Snd.peck(hx, hy, 'soft', 0.3); Parts.add({ kind: 'crumb', x: hx, y: hy + 6, vx: rnd(-30, 30), vy: rnd(-20, 20), life: 1, c: '#c99068' }); } return false; });
+  const b = m.b; let n = rndi(1, 3);
+  while (n-- > 0 && s.seeds > 0) { const [hx, hy] = sunHead(s); let took = 0; // (a jay is too heavy to cling to the head for long: a brief flutter at it for a few seeds, then off to a perch to eat them)
+    yield* m.hoverAt(() => sunHead(s), 0, 1.1, t => { s.load = clamp((s.load || 0) + (W.fdt || 0.016) * 0.6 * sign(b.cx - hx), -0.8, 0.8); s.heldUntil = W.t + 0.25; if (t > took * 0.45 + 0.35 && took < 3 && s.seeds > 0) { took++; s.seeds--; Snd.peck(hx, hy, 'soft', 0.3); Parts.add({ kind: 'crumb', x: hx, y: hy + 6, vx: rnd(-30, 30), vy: rnd(-20, 20), life: 1, c: '#c99068' }); } return false; });
     m.d.hunger = clamp(m.d.hunger - 0.04 * took);
     const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 80)); yield* m.goTo(p.x, p.surf); yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow());
   }

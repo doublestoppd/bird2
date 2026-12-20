@@ -3723,6 +3723,7 @@ function physics(dt) {
       const sl = sup.s.slope ? sup.s.slope(o.x) : 0;
       o.vx += sl * G * dt * (o.type === 'marble' ? 0.75 : o.type === 'walnut' || o.type === 'pebble' || o.type === 'berry' ? 0.45 : 0.1);
       o.vx *= Math.exp(-(o.def.fric || 0.5) * 6 * dt);
+      if (o.type === 'acorn' && Math.abs(o.vx) < 8) o.vx = 0; // (an acorn settles in the grass instead of creeping on down the knoll)
       if (!light && o.type !== 'feather' && o.type !== 'stick' && o.type !== 'cap' && o.type !== 'coin' && o.type !== 'button') o.av = o.vx / o.r; else o.av *= 0.8;
       o.rest = Math.abs(o.vx) < 3 && Math.abs(o.vy) < 3;
       if (o.type === 'marble' && Math.abs(o.vx) > 15 && chance(dt * 6)) Snd.click(o.x, o.y, 900, 1, 0.05, 0.03 * Math.min(1, Math.abs(o.vx) / 100));
@@ -4297,10 +4298,11 @@ class Bird {
     if (!this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || !isFinite(this.x) || !isFinite(this.y) || !isFinite(this.vx) || !isFinite(this.vy))) this.rescue(); /* a bad number, in any mode, is caught at once (it spreads) */
     else if (this.mode === 'fly' && !this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
     this.wet = Math.max(0, this.wet - dt * (0.012 + (W.sunUp ? 0.01 : 0)) * (this.inWater ? 0 : 1));
+    if (W.rain > 0.2 && this.wet < 0.5) this.wet = Math.min(0.5, this.wet + dt * W.rain * 0.03 * (inLeaves(this.surf) ? 0.15 : 1)); // out in the rain it gets damp (under the leaves, hardly)
   }
   baseTargets() {
     const m = this.mood, T = this.T;
-    T.crouch = clamp(0.38 + 0.35 * m.sleepy - 0.25 * m.alert + 0.12 * m.content + 0.2 * m.fear * (m.fear > 0.6 ? 1 : 0));
+    T.crouch = clamp(0.38 + 0.35 * m.sleepy - 0.25 * m.alert + 0.12 * m.content + 0.2 * m.fear * (m.fear > 0.6 ? 1 : 0) + (this.surf && this.surf.kind === 'branch' ? 0.15 * Math.min(1, W.gust) : 0)); // (hunkered down on a perch in a gust)
     T.ba = -0.52 - 0.14 * m.alert + 0.12 * m.sleepy + 0.06 * m.content;
     T.neck = clamp(0.45 + 0.4 * m.alert - 0.4 * m.sleepy + 0.12 * m.curious - 0.1 * m.content);
     T.headFwd = 0;
@@ -4545,6 +4547,19 @@ class Hop {
     return true;
   }
 }
+// the top of whatever a flying bird has to clear at x: the ground (the knoll, the banks), the pond's surface, and the
+// props standing on it (wall, log, stump, post, fence, feeder, bath, bush...); not the trees' limbs, which it flies in among.
+// Built once, every 10 units.
+let OBST = null;
+function obstTop(x) {
+  if (!OBST) {
+    OBST = new Float32Array(Math.ceil(W.w / 10) + 1);
+    for (let i = 0; i < OBST.length; i++) { const px = i * 10; OBST[i] = isWater(px) ? Math.min(groundAt(px), W.waterY) : groundAt(px); }
+    for (const q of SURF) { if (q.kind === 'hand' || q.dynamic || TREE.perches.includes(q) || (typeof OAK !== 'undefined' && OAK.perches.includes(q))) continue;
+      for (let px = q.x0; px <= q.x1 + 4; px += 5) { const t = q.top(Math.min(px, q.x1)), i = Math.round(px / 10); if (t !== null && i >= 0 && i < OBST.length) OBST[i] = Math.min(OBST[i], t); } }
+  }
+  return OBST[clamp(Math.round(x / 10), 0, OBST.length - 1)];
+}
 // flight along a planned curve to a surface point (retargetable)
 class Fly {
   constructor(b, tx, surf, o = {}) {
@@ -4562,8 +4577,27 @@ class Fly {
     if (hy > 0 && ty < y0) hy *= 0.3; // was diving, now heading up: pull out of the dive
     const floor = x => Math.min(groundAt(x), isWater(x) ? W.waterY : 1e9) - 22 * BS - 12; // keep the whole curve above ground and water
     const p1 = [x0 + hx, Math.min(y0 + hy, floor(x0 + hx))], p2 = [tx - dir * Math.min(60, d * 0.3), Math.min(ty - 30, ty - lift * 0.3)]; p2[1] = Math.min(p2[1], floor(p2[0]));
-    this.P = [[x0, y0], p1, p2, [tx, ty]];
+    this.P = [[x0, y0], p1, p2, [tx, ty]]; const up = this.clearHills(); if (up) { this.len += up * 0.8; this.dur = clamp(this.len / this.sp, 0.35, 24); }
     this.t = 0; this.u = 0; this.cruise = true; // already up to speed: no slow start
+  }
+  // a jay rises over a hill (or the wall, or the pond's bank) and glides down the far side: where the planned curve would
+  // pass too close over the ground or a prop, it is lifted by a smooth hump (climbing out ahead of the rise, easing down
+  // past it) that clears it by a margin, more for a longer flight; the lift fades out at either end, where the bird has to
+  // come down to what it is leaving or landing on. Returns roughly how much further the flight now goes.
+  clearHills() {
+    this.E = null; const P = this.P, x0 = P[0][0], x3 = P[3][0], d = Math.abs(x3 - x0); if (d < 40) return 0;
+    const N = Math.round(clamp(d / 20, 16, 200)), margin = 35 + Math.min(45, d * 0.025), body = 22 * BS, xs = [], def = []; let worst = 0;
+    const endR = x => smoothstep(0, 70, Math.abs(x - x0)) * smoothstep(0, 70, Math.abs(x - x3));
+    for (let k = 0; k <= N; k++) { const u = k / N, iu = 1 - u, a = iu * iu * iu, b1 = 3 * iu * iu * u, b2 = 3 * iu * u * u, c = u * u * u;
+      const x = a * P[0][0] + b1 * P[1][0] + b2 * P[2][0] + c * P[3][0], y = a * P[0][1] + b1 * P[1][1] + b2 * P[2][1] + c * P[3][1];
+      const e0 = Math.abs(x - x0), e3 = Math.abs(x - x3), w = clamp((e0 - 15) / 90) * clamp((e3 - 15) / 90);
+      let need = obstTop(x) - body - margin * w; if (w < 1) need = Math.max(need, lerp(e0 < e3 ? P[0][1] : P[3][1], need, w)); // (by the ends, no lower than where it starts or lands)
+      const v = Math.max(0, y - need) / Math.max(endR(x), 0.3); xs.push(x); def.push(v); worst = Math.max(worst, v); }
+    if (worst < 1) return 0;
+    const E = new Float32Array(N + 1); let top = 0;
+    for (let k = 0; k <= N; k++) { let e = 0; for (let j = 0; j <= N; j++) { const v = def[j]; if (v <= 0) continue; const R = Math.max(90, v * 1.8), dd = Math.abs(xs[k] - xs[j]); if (dd < R) e = Math.max(e, v * (1 - smoothstep(0, R, dd))); }
+      E[k] = e * endR(xs[k]); top = Math.max(top, E[k]); }
+    this.E = E; return top * 2;
   }
   targetY() {
     if (!this.surf) return Math.min(this.o.ty, groundAt(this.tx) - 2, W.waterY - 2); // never hover below the ground or the water
@@ -4575,7 +4609,7 @@ class Fly {
     const x0 = b.cx, y0 = b.cy, tx = this.tx, ty = this.targetY() - 22 * BS; const dx = tx - x0, dy = ty - y0; const dir = sign(dx || b.F); const d = Math.hypot(dx, dy);
     const lift = Math.min(90, 20 + d * 0.22) + Math.max(0, -dy * 0.25);
     this.P = [[x0, y0], [x0 + dx * 0.25, y0 - lift - Math.max(0, dy) * 0.1], [tx - dir * Math.min(60, d * 0.3), Math.min(ty - 30, ty - lift * 0.3)], [tx, ty]];
-    this.len = d + lift * 0.8; this.dur = clamp(this.len / this.sp, 0.45, 24); this.dir = dir;
+    this.len = d + lift * 0.8 + this.clearHills() * 0.8; this.dur = clamp(this.len / this.sp, 0.45, 24); this.dir = dir;
   }
   launch(b) { if (b.surf && b.surf.kind === 'branch') jostleCrown(b.x, b.y, 1.2); this.ph = 'fly'; this.t = 0; const wasAir = b.mode === 'fly'; b.mode = 'fly'; b.surf = null; this.plan(b); Snd.flap(b.cx, b.cy, wasAir ? 0.6 : 1.0); this.u = 0; }
   update(b, dt, T) {
@@ -4595,7 +4629,8 @@ class Fly {
       const u = this.u, P = this.P, iu = 1 - u;
       const x = iu * iu * iu * P[0][0] + 3 * iu * iu * u * P[1][0] + 3 * iu * u * u * P[2][0] + u * u * u * P[3][0];
       let y = iu * iu * iu * P[0][1] + 3 * iu * iu * u * P[1][1] + 3 * iu * u * u * P[2][1] + u * u * u * P[3][1];
-      { const gy = Math.min(groundAt(x), isWater(x) ? W.waterY + 8 : 1e9) - 22 * BS; if (y > gy) y = gy; } // skim over a rising bank rather than through it
+      if (this.E) { const f = u * (this.E.length - 1), i = Math.floor(f), E = this.E; y -= i >= E.length - 1 ? E[E.length - 1] : lerp(E[i], E[i + 1], f - i); } // up and over what lies between
+      { const gy = Math.min(groundAt(x), isWater(x) ? W.waterY + 8 : 1e9) - 22 * BS; if (y > gy) y = gy; } // (and never through a bank, whatever happens)
       b.vx = (x - b.cx) / dt; b.vy = (y - b.cy) / dt; b.cx = x; b.cy = y; b.x = x; b.y = y + 22 * BS;
       if (Math.abs(b.vx) > 20) { const d = sign(b.vx); if (d !== b.F && u < 0.85) b.turn(d); }
       const climb = -b.vy / (Math.abs(b.vx) + 60);
@@ -4683,6 +4718,12 @@ class Flutter { // short recovery flight to the nearest support below
 const PLACES = { // named places the bird knows about
   roost: () => ({ x: 712, surf: SURFMAP.branch1 || TREE.perches[1] }),
 };
+// the day's rhythm: feeding is busiest after dawn and again in the late afternoon, with a lull through the middle of the
+// day when they sit about, preen and sun themselves (1 = an ordinary hour)
+const FEED_TASKS = new Set(['eat', 'berries', 'forage', 'cache', 'retrieve', 'crackNut', 'hunt', 'acorns', 'sunflower', 'feeder', 'explore', 'patrol']);
+const REST_TASKS = new Set(['idle', 'preen', 'sunbathe']);
+const bump = (t, c, w) => Math.exp(-(((t - c) / w) ** 2));
+function dayActivity() { const t = W.dayT; return 1 + 0.35 * bump(t, 0.3, 0.06) - 0.28 * bump(t, 0.52, 0.07) + 0.15 * bump(t, 0.7, 0.05); }
 function defaultMemory() {
   const r = Math.random;
   return {
@@ -4968,8 +5009,8 @@ class Mind {
     if (this.task && this.decideT > 0) return;
     this.decideT = rnd(0.7, 1.6);
     const cands = [];
-    const fm = this.failMemo || (this.failMemo = {});
-    for (const B of BEHAVIORS) { if (this.allows && !this.allows(B.name)) continue; let r; try { r = B.score(this); } catch (err) { console.error(B.name, err); r = null; } if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
+    const fm = this.failMemo || (this.failMemo = {}), act = dayActivity();
+    for (const B of BEHAVIORS) { if (this.allows && !this.allows(B.name)) continue; let r; try { r = B.score(this); } catch (err) { console.error(B.name, err); r = null; } if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12) * (FEED_TASKS.has(B.name) ? act : REST_TASKS.has(B.name) ? 2 - act : 1); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
     cands.sort((p, q) => q.s - p.s);
     this.cands = cands;
     const best = cands[0];
@@ -5010,12 +5051,18 @@ class Mind {
     const b = this.b; if (this.task && this.task.name === 'sleep') return;
     this.vocalT -= dt; this.subsongT -= dt;
     if (this.vocalT < 0) {
-      this.vocalT = rnd(8, 26) / (0.5 + this.P.vocal);
+      // loudest after dawn, quieter through the midday lull, and hushed near a nest with eggs or young in it (a nesting jay is secretive)
+      const hush = typeof FAM !== 'undefined' && nestHasYoung() && Math.abs(b.x - NEST.x) < 450 ? 2.5 : 1;
+      this.vocalT = rnd(8, 26) / (0.5 + this.P.vocal) * hush / dayActivity() ** 1.5;
       const m = b.mood;
-      if (this.e.fear > 0.5) return;
+      if (this.e.fear > 0.5 || hush > 1 && chance(0.5)) return;
       if (!Hand.present && this.hand.absentT > 30 && this.mem.trust > 0.3 && chance(0.4)) { this.say('contact', { val: 0.1, aro: 0.45 }, { n: rndi(2, 3) }); this.lockGaze({ x: b.x + rnd(-300, 300), y: b.y - 50 }, 1); return; }
-      const r = Math.random();
-      if (r < 0.35) this.say('tuk', m, { vol: 0.6 }); else if (r < 0.55) this.say('kraa', m, { vol: 0.75 }); else if (r < 0.7 && m.val > 0.2) this.say('bell', m); else if (r < 0.8 && this.e.content > 0.4) this.say('purr', m); else if (r < 0.9) this.say('rattle', m, { vol: 0.6 });
+      const r = Math.random(), still = b.grounded && !b.action && !b.gest.length && b.surf && b.surf.kind !== 'hand';
+      if (r < 0.33) this.say('tuk', m, { vol: 0.6 });
+      else if (r < 0.58) { if (this.say('kraa', m, { vol: 0.75, n: chance(0.4) ? 2 : 1 })) { b.sp.crest.kick(7); if (still && chance(0.5)) b.gesture('tailflick', 0.4, G.tailflick().fn); } } // the jay call: crest up, often doubled
+      else if (r < 0.72 && m.val > 0.2) { if (this.say('bell', m) && still) { const bob = G.bob(); b.gesture('pump', 0.9, (b, u, T) => bob.fn(b, (u * 2) % 1, T)); } } // the bell call, bobbing up and down with it
+      else if (r < 0.8 && this.e.content > 0.4) this.say('purr', m);
+      else if (r < 0.9 && chance(this.role === 'mate' ? 1 : 0.2)) this.say('rattle', m, { vol: 0.6 }); // the dry rattle is mostly the female's
     }
     if (this.subsongT < 0) {
       this.subsongT = rnd(35, 90);
@@ -5133,6 +5180,12 @@ const G = {
   headshake() { let s = 0; return { name: 'headshake', dur: 0.6, fn(b, u, T) { T.haOver = Math.sin(u * TAU * 4) * 0.5; T.neck = 0.6; if (b.held && b.held.type === 'bell' && Math.floor(u * 8) !== s) { s = Math.floor(u * 8); Snd.bell(b.hx, b.hy, 0.35, 1); World_onSound && World_onSound('bell', b.hx, b.hy, 0.2, b.held); } } }; },
   flick() { return { name: 'flick', dur: 0.3, fn(b, u, T) { T.haOver = lerp(0.5, -0.8, ease(u)); T.neck = lerp(0.3, 0.8, u); } }; },
   lookdown(pt) { return { name: 'lookdown', dur: 1, fn(b, u, T) { T.neck = 0.7; T.headFwd = 0.5; } }; },
+  // a nut held down under one foot against the perch, the bird crouched over it to hammer at it
+  footHold(o, dur) {
+    return { name: 'footHold', dur, fn(b, u, T) { const i = b.F > 0 ? 1 : 0, f = b.feet[i]; if (o.removed || o.held) { f.lift = 0; return; }
+      f.lift = 0.25; f.x = o.x - b.F * 1.5; f.y = o.y - o.r * 0.6; T.crouch = Math.max(T.crouch, 0.8); T.ba = Math.max(T.ba, -0.3); T.hfOver = 1; if (b.reach) T.haOver = 1.2; }, // (the bill driven steeply down onto it)
+    end(b) { for (const f of b.feet) { f.lift = 0; f.y = b.y; } } };
+  },
   hunch(d) { return { name: 'hunch', dur: d, fn(b, u, T) { T.neck = 0.1; T.crouch = 0.75; T.fluff = Math.max(T.fluff, 0.55); } }; },
 };
 // run a gesture and wait for it
@@ -5147,7 +5200,17 @@ addSurf(new Surface('jar', [[Jar.x - 20, Jar.rim - 1], [Jar.x + 20, Jar.rim - 1]
 function waterBetween(x0, x1) { const a = Math.min(x0, x1), b = Math.max(x0, x1); for (let x = a; x <= b; x += 8) if (waterDepth(x) > 12) return true; return false; }
 function standable(x, s) { if (!s || x < s.x0 || x > s.x1) return false; const t = s.top(x); if (t === null) return false; if (s === GROUND && waterDepth(x) > 11) return false; if (s === GROUND && Math.abs(x - Jar.x) < 30) return false; return true; }
 const MEADOWS = [[1060, 1400], [1560, 1660], [2420, 2760], [3160, 3360]];
-function meadowX() { const r = pick(MEADOWS); return rnd(r[0], r[1]); }
+// a spot in one of the open meadows; given a place (near), nearer meadows are much likelier (k: how far it will roam)
+function meadowX(near, k = 900) {
+  if (near === undefined) { const r = pick(MEADOWS); return rnd(r[0], r[1]); }
+  const r = weightedPick(MEADOWS, m => (m[1] - m[0] + 80) / (1 + (Math.max(m[0] - near, near - m[1], 0) / k) ** 2)) || pick(MEADOWS); return rnd(r[0], r[1]);
+}
+// where the bird reckons from when weighing how far away something is: itself (a young bird: the parent it keeps to)
+Mind.prototype.refX = function () { return this.b.x; };
+// 1 close by, falling away with distance (k: the distance at which it counts half)
+Mind.prototype.near = function (x, k = 900) { const d = (x - this.refX()) / k; return 1 / (1 + d * d); };
+// an object that has come to rest (an acorn still rolling down the knoll is not worth chasing yet)
+const settled = o => o.rest || o.held || Math.abs(o.vx) + Math.abs(o.vy) < 14;
 function spotList(kind) {
   const P = TREE.perches, S = SURFMAP; const L = [];
   const along = (s, a = 0.15, b = 0.85) => ({ x: lerp(s.x0, s.x1, rnd(a, b)), surf: s });
@@ -5167,11 +5230,14 @@ Mind.prototype.goTo = function* (x, surf, o = {}) {
   while (b.action && !(b.action instanceof Walk) && !(b.action instanceof Hover)) yield;
   if (!b.surf || b.mode === 'fly') { const a = new Fly(b, x, surf, { air: true }); b.action = a; while (!a.done && b.action === a) yield; return; }
   const ty = surf.top(x); const dx = x - b.x, dy = ty - b.y; let act;
-  if (b.surf === surf && Math.abs(dx) < (o.walkMax || 280) && !(surf === GROUND && waterBetween(b.x, x)) && !surf.dynamic) act = new Walk(x, o.speed ? Math.min(o.speed, 90) : rnd(38, 55) * (o.hurry ? 1.6 : 1), Math.abs(dx) > 90 || o.hurry || (o.hop && Math.abs(dx) > 20));
+  // over the ground, a short way across a gentle rise is hopped; a bigger hump in between (the knoll) is flown over
+  if (surf === GROUND && b.surf === GROUND && Math.abs(dx) > 90) { let top = 1e9; for (let k = 1; k < 8; k++) top = Math.min(top, groundAt(b.x + dx * k / 8)); if (Math.min(b.y, ty) - top > 30 || Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 0.4) o = Object.assign({}, o, { walkMax: 1 }); }
+  if (b.surf === surf && Math.abs(dx) < (o.walkMax || 280) && !(surf === GROUND && waterBetween(b.x, x)) && !surf.dynamic) act = new Walk(x, o.speed ? Math.min(o.speed, 90) : rnd(38, 55) * (o.hurry ? 1.6 : 1), Math.abs(dx) > 30 || o.hurry || (o.hop && Math.abs(dx) > 12)); // a jay hops: it only walks a step or two
   else if (Math.abs(dx) < 75 && dy > -55 && dy < 70 && !(surf === GROUND && b.surf === GROUND && waterBetween(b.x, x))) act = new Hop(x, surf);
   else act = new Fly(b, x, surf, { speed: o.speed, quick: o.quick });
   b.action = act; while (!act.done) { if (b.action !== act) return; yield; }
 };
+const inLeaves = s => !!s && (TREE.perches.includes(s) || OAK.perches.includes(s)); // a perch with a crown of leaves over it
 const sunk = o => o.inWater && waterDepth(o.x) > 11; // out of reach on the pond bed
 Mind.prototype.freeAction = function* () { const b = this.b; const end = this.t + 3; while (b.action && !(b.action instanceof Hover) && !(b.action instanceof Walk) && this.t < end) yield; if (b.action instanceof Walk) { if (b.action.hop && b.action.hop.ph === 'air') { const h = b.action.hop; b.action = h; while (!h.done && b.action === h) yield; } if (b.action instanceof Walk || (b.action && b.action.done)) { b.action = null; if (b.surf) b.mode = 'stand'; } } };
 Mind.prototype.face = function* (x) { const b = this.b, d = sign(x - b.x); if (Math.abs(x - b.x) > 3 && d !== b.F && b.grounded) { b.turn(d); yield* this.waitFor(() => b.turnT >= 1, 0.5); } };
@@ -5209,8 +5275,22 @@ Mind.prototype.peck = function* (x, y, mat, s = 1) {
   Snd.peck(x, y, mat, s); b.sp.crestWob.kick(1.5);
   while (this.t - t0 < 0.15) yield; b.reach = null; yield* this.wait(rnd(0.08, 0.16));
 };
+// an acorn is opened the jay way: held down under a foot and hammered with the bill until the shell splits
+Mind.prototype.hammerHeld = function* () {
+  const b = this.b, o = b.held, s = b.surf; if (!o || !b.grounded || !s || s.dynamic || s.kind === 'hand' || b.action) return o;
+  const fx = b.x + b.F * 14, top = s.top(fx); if (top === null || (s === GROUND && waterDepth(fx) > 2)) return o;
+  b.drop(); const pin = () => { o.x = fx; o.y = top - o.r; o.vx = 0; o.vy = 0; o.rest = true; }; pin();
+  const fh = G.footHold(o, 99), g = b.gesture(fh.name, fh.dur, fh.fn, fh.end);
+  try {
+    for (let i = rndi(4, 8); i > 0 && !o.removed && !o.held && !(this.task && this.task.pri >= 8); i--) { pin(); this.lockGaze(o, 0.6, 2); const t0 = this.t; while (this.t - t0 < 0.2) { b.reach = [o.x + b.F * 5, o.y - o.r * 0.6]; yield; } Snd.peck(o.x, o.y, 'nut', 0.8); b.sp.crestWob.kick(1.5); b.reach = null; yield* this.wait(rnd(0.12, 0.25)); if (chance(0.25)) { this.lockGaze({ x: b.x + rnd(-300, 300), y: b.y - rnd(20, 120) }, 0.5, 2); yield* this.wait(rnd(0.3, 0.7)); } }
+    if (!o.removed && !o.held) { Parts.add({ kind: 'crumb', x: o.x, y: o.y - 2, vx: rnd(-40, 40), vy: -60, life: 1, c: '#a77b5c' }); Snd.crunch(o.x, o.y, 0.5); }
+  } finally { if (!g.done) g.t = g.dur; } /* (ends on the body's next update) */
+  if (o.removed || o.held && o.held !== b) return null;
+  if (!o.held) { b.grab(o); yield* this.wait(0.1); } return o;
+};
 Mind.prototype.eatHeld = function* () {
-  const b = this.b, o = b.held; if (!o || !o.def.edible) return false;
+  let b = this.b, o = b.held; if (!o || !o.def.edible) return false;
+  if (o.type === 'acorn') { o = yield* this.hammerHeld(); if (!o || b.held !== o) return false; }
   const n = o.type === 'kernel' ? 3 : o.type === 'berry' ? 1 : 2;
   for (let i = 0; i < n; i++) { yield* this.doG(G.mandibulate(0.35)); if (o.type !== 'berry' && o.type !== 'treat') Snd.crunch(b.hx, b.hy, 0.5); if (b.held !== o) return false; }
   yield* this.doG(G.swallow()); Snd.gulp(b.hx, b.hy);
@@ -5231,12 +5311,12 @@ Mind.prototype.glanceViewer = function* (t = 1.2) { this.lockGaze('viewer', t, 3
 Mind.prototype.preenBout = function* (n) { const spots = ['breast', 'wing', 'back', 'under', 'tail', 'flank', 'belly']; for (let i = 0; i < n; i++) { yield* this.doG(G.preen(pick(spots))); if (chance(0.3)) yield* this.wait(rnd(0.3, 1)); } this.d.dirt = clamp(this.d.dirt - 0.06 * n); if (chance(0.5)) yield* this.doG(G.shake()); };
 Mind.prototype.dropHere = function* (vx = 0, vy = 0) { const b = this.b; const o = b.drop(vx, vy); yield* this.wait(0.12); return o; };
 Mind.prototype.toss = function* () { const b = this.b; yield* this.doG(G.flick()); const o = b.drop(b.F * rnd(70, 150), -rnd(120, 220)); if (o) this.lockGaze(o, 1.4, 2); yield* this.wait(0.3); return o; };
-Mind.prototype.cacheHeld = function* () {
+Mind.prototype.cacheHeld = function* (k = 1100) { // k: how far it will carry it (a jay emptying its pouch buries each nut close to the last)
   const b = this.b, o = b.held; if (!o) return;
   let site = null;
   for (let k = 0; k < 2; k++) {
     let bx = -1, bs = -1e9;
-    for (let i = 0; i < 6; i++) { const x = meadowX(); if (!standable(x, GROUND)) continue; const hd = Hand.present ? Math.abs(x - Hand.x) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 40); const s = Math.min(hd, 500) - Math.abs(x - b.x) * 0.3 - (old ? 200 : 0) + rnd(0, 100); if (s > bs) { bs = s; bx = x; } }
+    for (let i = 0; i < 6; i++) { const x = meadowX(b.x, k); if (!standable(x, GROUND)) continue; const hd = Hand.present ? Math.abs(x - Hand.x) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 40); const s = Math.min(hd, 500) - Math.abs(x - b.x) * 0.3 - (old ? 200 : 0) - (Math.abs(x - b.x) < 25 ? 120 : 0) + rnd(0, 100); if (s > bs) { bs = s; bx = x; } }
     if (bx < 0) return;
     yield* this.goTo(bx - b.F * 14, GROUND);
     // look around: am I being watched?
@@ -5271,7 +5351,7 @@ BEH({ name: 'idle', lock: 3, score: m => ({ s: 0.14 + m.e.content * 0.05 }), run
   const end = m.t + rnd(5, 12);
   while (m.t < end) {
     yield* m.wait(rnd(0.8, 2.6));
-    const r = Math.random(), sl = b.mood.sleepy;
+    const r = Math.random() * 1.4, sl = b.mood.sleepy; // (often it just sits and looks about)
     if (r < 0.18 + m.d.dirt * 0.25) yield* m.preenBout(rndi(1, 2));
     else if (r < 0.26) yield* m.doG(G.shake());
     else if (r < 0.33) yield* m.doG(G.scratch());
@@ -5287,7 +5367,7 @@ BEH({ name: 'idle', lock: 3, score: m => ({ s: 0.14 + m.e.content * 0.05 }), run
 } });
 BEH({ name: 'eat', score: m => {
   if (m.d.hunger < 0.1) return null; let best = null, bs = 0;
-  for (const o of OBJS) { if (!hasFood(o)) continue; const k = m.know(o.type); const known = k.edible === true ? 1 : k.edible === false ? 0 : 0.3;
+  for (const o of OBJS) { if (!hasFood(o) || !settled(o)) continue; const k = m.know(o.type); const known = k.edible === true ? 1 : k.edible === false ? 0 : 0.3;
     const d = dist(o.x, o.y, m.b.x, m.b.y); const hp = Hand.present ? clamp(1 - dist(o.x, o.y, Hand.x, Hand.y) / (m.tolerance() + 20)) : 0;
     const s = (m.d.hunger + 0.15) * known * (0.6 + m.likes(o) * 0.5) / (1 + d / 600) * (1 - hp * 0.85) * (1 - m.e.fear); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs * 1.25, arg: best } : null;
@@ -5300,7 +5380,7 @@ BEH({ name: 'eat', score: m => {
 } });
 BEH({ name: 'berries', score: m => {
   if (m.d.hunger < 0.12 || W.night > 0.6) return null; const ripe = Bush.anchors.filter(a => a.berry && a.berry.ripe >= 1); if (!ripe.length) return null;
-  return { s: (m.d.hunger * 0.85 + 0.05) * (0.6 + m.likes(ripe[0].berry) * 0.4) * (1 - m.e.fear) * (Hand.present && Math.abs(Hand.x - 1255) < m.tolerance() ? 0.3 : 1), arg: null };
+  return { s: (m.d.hunger * 0.85 + 0.05) * (0.6 + m.likes(ripe[0].berry) * 0.4) * (1 - m.e.fear) * (Hand.present && Math.abs(Hand.x - 1255) < m.tolerance() ? 0.3 : 1) * (0.25 + 0.75 * m.near(1255, 1400)), arg: null };
 }, run: function* (m) {
   const b = m.b; let n = rndi(1, 3);
   while (n-- > 0) {
@@ -5308,11 +5388,13 @@ BEH({ name: 'berries', score: m => {
     ripe.sort((p, q) => p.y - q.y); const an = chance(0.6) ? ripe[0] : pick(ripe); const berry = an.berry;
     yield* m.orient(berry, null, 0.6);
     const top = SURFMAP.bush; const tx = clamp(an.x - (an.x < 1255 ? -1 : 1) * 12, top.x0 + 4, top.x1 - 4);
-    if (an.y - top.top(tx) < 34 && Math.abs(an.x - tx) < 30) {
+    let fromTop = an.y - top.top(tx) < 34 && Math.abs(an.x - tx) < 30;
+    if (fromTop) { // within reach from the top of the bush: lean down for it
       yield* m.goTo(tx, top); yield* m.face(an.x);
       const t0 = m.t; while (m.t - t0 < 0.25 && !berry.held) { b.reach = [berry.x, berry.y]; yield; }
-      b.reach = null; if (berry.removed || berry.held) continue; if (dist(...b.beakPoint(), berry.x, berry.y) < 26) { b.grab(berry); Snd.pluck(berry.x, berry.y); } else continue;
-    } else {
+      b.reach = null; if (berry.removed || berry.held) continue; if (dist(...b.beakPoint(), berry.x, berry.y) < 26) { b.grab(berry); Snd.pluck(berry.x, berry.y); } else fromTop = false; // (a short bird can't: it flutters down to it instead)
+    }
+    if (!fromTop && !b.held) {
       const dir = an.x < b.x ? -1 : 1; const hx = an.x - dir * 26; const fly = new Fly(b, hx, null, { ty: an.y + 26, hoverT: 0.9, air: !b.grounded });
       yield* m.freeAction();
       b.action = fly; while (!fly.done && !(fly.ph === 'hover')) yield;
@@ -5327,7 +5409,7 @@ BEH({ name: 'berries', score: m => {
   }
 } });
 BEH({ name: 'forage', lock: 4, score: m => (W.night > 0.6 || W.rain > 0.6) ? null : { s: (m.d.hunger * 0.5 + m.d.explore * 0.12) * (1 - m.e.fear) * (Hand.present && m.mem.trust < 0.2 ? 0.7 : 1) }, run: function* (m) {
-  const b = m.b; let x = meadowX(); if (Hand.present && Math.abs(x - Hand.x) < m.tolerance()) x = meadowX();
+  const b = m.b; let x = meadowX(m.refX(), 800); if (Hand.present && Math.abs(x - Hand.x) < m.tolerance()) x = meadowX(m.refX(), 800);
   yield* m.goTo(x, GROUND);
   const end = m.t + rnd(8, 18);
   while (m.t < end) {
@@ -5345,9 +5427,9 @@ BEH({ name: 'forage', lock: 4, score: m => (W.night > 0.6 || W.rain > 0.6) ? nul
   }
   m.d.explore = clamp(m.d.explore - 0.2);
 } });
-BEH({ name: 'drink', score: m => m.d.thirst > 0.28 && W.night < 0.7 ? { s: m.d.thirst * 0.9 * (1 - m.e.fear) } : null, run: function* (m) {
+BEH({ name: 'drink', score: m => m.d.thirst > 0.28 && W.night < 0.7 ? { s: m.d.thirst * 0.9 * (1 - m.e.fear) * (0.35 + 0.65 * m.near(2030, 1600)) } : null, run: function* (m) {
   const b = m.b; const opts = [{ x: W.wx0 - 2, dir: 1 }, { x: W.wx1 + 2, dir: -1 }, { x: 1980, surf: SURFMAP.step, dir: chance(0.5) ? 1 : -1 }];
-  const o = Hand.present ? opts.sort((p, q) => Math.abs(q.x - Hand.x) - Math.abs(p.x - Hand.x))[0] : pick(opts);
+  const o = Hand.present ? opts.sort((p, q) => Math.abs(q.x - Hand.x) - Math.abs(p.x - Hand.x))[0] : weightedPick(opts, p => 1 / (1 + Math.abs(p.x - b.x) / 200)); // usually the nearer bank
   let sx = o.surf ? o.x : o.x - o.dir * 12; const surf = o.surf || GROUND;
   if (!o.surf) for (let k = 0; k < 30 && !standable(sx, GROUND); k++) sx -= o.dir * 3;
   yield* m.goTo(sx, surf); yield* m.face(sx + o.dir * 30);
@@ -5355,8 +5437,8 @@ BEH({ name: 'drink', score: m => m.d.thirst > 0.28 && W.night < 0.7 ? { s: m.d.t
   for (let i = 0; i < rndi(1, 2); i++) { yield* m.doG(G.drink([b.x + b.F * 22, W.waterY + 2])); m.d.thirst = clamp(m.d.thirst - 0.3); }
   if (chance(0.3)) yield* m.doG(G.shake());
 } });
-BEH({ name: 'bathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.wet > 0.4) ? null : { s: (m.d.dirt * 0.75 + (W.sunUp ? 0.08 : 0)) * (1 - m.e.fear) * (1 - m.e.wary * 0.5) * (Hand.present && Math.abs(Hand.x - 2000) < 300 && m.mem.trust < 0.3 ? 0.3 : 1) }, run: function* (m) {
-  const b = m.b; const side = chance(0.5); let x = side ? W.wx0 + 6 : W.wx1 - 6; const dir = side ? 1 : -1;
+BEH({ name: 'bathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.wet > 0.4 || W.dayT > 0.74) ? null : { s: (m.d.dirt * 0.75 + (W.sunUp ? 0.08 : 0)) * (1 - m.e.fear) * (1 - m.e.wary * 0.5) * (Hand.present && Math.abs(Hand.x - 2000) < 300 && m.mem.trust < 0.3 ? 0.3 : 1) * (0.35 + 0.65 * m.near(2030, 1600)) }, run: function* (m) {
+  const b = m.b; const side = Math.abs(b.x - W.wx0) < Math.abs(b.x - W.wx1) ? chance(0.8) : chance(0.2); let x = side ? W.wx0 + 6 : W.wx1 - 6; const dir = side ? 1 : -1;
   for (let k = 0; k < 40; k++) { const d = waterDepth(x); if (d > 5 && d < 10.5) break; x += dir * 2; }
   yield* m.goTo(x - dir * 20, GROUND); yield* m.face(x);
   m.lockGaze({ x, y: W.waterY }, 1.2, 2); yield* m.wait(rnd(0.4, 1.2));
@@ -5376,32 +5458,34 @@ BEH({ name: 'preen', score: m => ({ s: (m.d.dirt * 0.3 + m.b.wet * 0.6) * (1 - m
   const b = m.b; if (b.surf === GROUND && chance(0.6)) { const p = m.pickSpot('rest', p => -Math.abs(p.x - b.x) * 0.5 + rnd(0, 200)); yield* m.goTo(p.x, p.surf); }
   yield* m.preenBout(rndi(2, 5));
 } });
-BEH({ name: 'sunbathe', lock: 5, score: m => (!W.sunUp || W.sunEl < 0.25 || W.rain > 0.1 || W.night > 0.2 || m.e.fear > 0.3) ? null : { s: 0.1 + m.e.content * 0.15 + m.b.wet * 0.3 - (m.history.includes('sunbathe') ? 0.12 : 0) }, run: function* (m) {
-  const b = m.b; const p = m.pickSpot('sun', p => rnd(0, 200) - Math.abs(p.x - b.x) * 0.2 + (Hand.present ? Math.min(400, Math.abs(p.x - Hand.x)) * (0.5 - m.mem.trust) : 0)); yield* m.goTo(p.x, p.surf);
+BEH({ name: 'sunbathe', lock: 5, score: m => (!W.sunUp || W.sunEl < 0.25 || W.rain > 0.1 || W.night > 0.2 || m.e.fear > 0.3) ? null : { s: (0.1 + m.e.content * 0.15) * smoothstep(0.3, 0.85, W.sunEl) + m.b.wet * 0.3 - (m.history.includes('sunbathe') ? 0.12 : 0) }, run: function* (m) { // (sunning is for the warm middle of the day, or to dry off)
+  const b = m.b; const p = m.pickSpot('sun', p => rnd(0, 200) - Math.abs(p.x - b.x) * 0.35 + (Hand.present ? Math.min(400, Math.abs(p.x - Hand.x)) * (0.5 - m.mem.trust) : 0)); yield* m.goTo(p.x, p.surf);
   yield* m.wait(rnd(0.5, 1.5)); yield* m.doG(G.sunbathe(rnd(6, 14))); yield* m.doG(G.shake());
   m.e.content = clamp(m.e.content + 0.15);
 } });
 BEH({ name: 'sleep', pri: 2, lock: 20, score: m => {
   if (W.dayT > 0.45 && W.dayT < 0.55) m.sleepJ = undefined; const j = m.sleepJ ?? (m.sleepJ = rnd(-0.18, 0.18)); // some nights it turns in earlier or later
-  const n = W.night, dusk = W.dayT > 0.78 || W.dayT < 0.22; const s = (dusk ? 0.6 : 0) + n * 1.2 + (dusk || n > 0.1 ? j : 0) + (1 - m.d.energy) * 0.6 - m.e.fear * 1.5; return s > 0.3 ? { s } : null;
+  const n = W.night, dusk = W.dayT > 0.78 || W.dayT < 0.22; const s = (dusk ? 0.6 : 0) + n * 1.2 + (dusk || n > 0.1 ? j : 0) + Math.max(0, 0.45 - m.d.energy) * 1.2 - m.e.fear * 1.5; return s > 0.3 ? { s } : null; // (by day only a worn-out bird dozes off)
 }, run: function* (m) {
   const b = m.b; const onNest = m.role === 'mate' && FAM.nest && (FAM.nest.eggs > 0 || FAM.nest.chicks.some(c => c.g < 0.6)); // she sleeps on the eggs
   if (onNest) { const s = nestSitter(); if (s && s.b !== b && s.m) { s.m.relieve = true; yield* m.goTo(NEST.x + 44, NEST.surf, { exact: true }); yield* m.waitFor(() => !nestSitter(), 8); } yield* m.goTo(NEST.x, NEST.surf, { exact: true }); }
-  else { const p = m.pickSpot('roost', p => -Math.abs(p.x - 700) * 0.5 - Math.abs(p.surf.top(p.x) - 620) * 0.3 + rnd(0, 40) + famRoostBias(m, p)); yield* m.goTo(p.x, p.surf); }
+  else { const home = m.isParent && m.isParent() && nestHasYoung() ? NEST.x : m.refX(); // the nearer roost tree, unless there are eggs or young to stay by
+    const p = m.pickSpot('roost', p => -Math.abs(p.x - home) * 0.5 - Math.abs(p.surf.top(p.x) - 620) * 0.3 + rnd(0, 40) + famRoostBias(m, p)); yield* m.goTo(p.x, p.surf); }
   yield* m.wait(rnd(1, 2)); yield* m.preenBout(1); yield* m.doG(G.hunch(rnd(2, 4)));
-  while (W.night > 0.2 || m.d.energy < 0.85) {
+  const wakeAt = rnd(0.06, 0.3), roost = W.dayT > 0.72 || W.dayT < 0.2; // each wakes in its own time as the light comes; once gone to roost of an evening, it stays there till morning
+  while (W.night > wakeAt || m.d.energy < 0.85 || roost && W.dayT > 0.6) {
     b.sleeping = 1;
     const g = b.gesture('sleep', rnd(25, 70), (b, u, T) => { const k = smoothstep(0, 0.03, u); T.headWorld = b.bodyToW(-1, -13.5); T.hfOver = -1; T.haOver = -0.55; T.tuck = k; T.lid = 1; T.fluff = 0.85 * k + 0.2; T.crouch = 0.95; T.neck = 0; T.crest = 0; b.sleeping = 1; });
     while (!g.done) { if (m.e.fear > 0.4 || m.e.surprise > 0.6) { b.clearGestures(); break; } yield; }
     b.sleeping = 0;
     m.lockGaze({ x: b.x + rnd(-200, 200), y: b.y + rnd(-50, 100) }, 1.5, 1); yield* m.wait(rnd(1.5, 4));
     if (chance(0.3)) yield* m.doG(G.shake()); if (m.e.fear > 0.5) return;
-    if (W.night < 0.2 && m.d.energy > 0.6) break;
+    if (W.night < wakeAt && m.d.energy > 0.6 && !(roost && W.dayT > 0.6)) break;
   }
   yield* m.doG(G.stretch()); yield* m.doG(G.shake()); m.say('contact', { val: 0.3, aro: 0.4 });
 } });
-BEH({ name: 'shelter', score: m => W.rain > 0.35 && W.night < 0.6 ? { s: W.rain * 0.85 * (m.b.surf && m.b.surf.kind === 'branch' && m.b.x > 380 && m.b.x < 950 ? 0.6 : 1) } : null, run: function* (m) {
-  const b = m.b; const p = m.pickSpot('shelter', p => -Math.abs(p.x - 680) * 0.3 - Math.abs(p.x - b.x) * 0.1 + rnd(0, 60)); yield* m.goTo(p.x, p.surf);
+BEH({ name: 'shelter', score: m => W.rain > 0.35 && W.night < 0.6 ? { s: W.rain * 0.85 * (inLeaves(m.b.surf) ? 0.6 : 1) } : null, run: function* (m) {
+  const b = m.b; const p = m.pickSpot('shelter', p => -Math.abs(p.x - b.x) * 0.4 + rnd(0, 60)); yield* m.goTo(p.x, p.surf); // into the nearest tree's leaves
   while (W.rain > 0.25) { yield* m.doG(G.hunch(rnd(3, 6))); if (chance(0.3)) yield* m.doG(G.shake(true)); if (chance(0.2)) yield* m.preenBout(1); if (m.e.fear > 0.6) return; }
 } });
 BEH({ name: 'investigate', score: m => {
@@ -5491,12 +5575,17 @@ BEH({ name: 'collect', score: m => {
   for (const o of OBJS) { if (!o.shiny || o.held || o.cached || o.inJar || o.removed || sunk(o)) continue; if (Math.abs(o.x - SCN.stump.x) < 40 && o.y < SCN.stump.top + 2) continue; const s = (0.12 + o.shiny * 0.2) * m.P.play * (1 - m.novelty(o) * 0.5) / (1 + dist(o.x, o.y, m.b.x, m.b.y) / 900); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs, arg: best } : null;
 }, run: function* (m, o) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; yield* m.stashHeld(); } });
-BEH({ name: 'cache', score: m => {
-  if (m.d.hunger > 0.3) return null; let best = null;
-  for (const o of OBJS) if (hasFood(o) && o.type !== 'berry' && (!Hand.present || dist(o.x, o.y, Hand.x, Hand.y) > m.tolerance())) { best = o; break; }
-  return best ? { s: 0.25 * (1 - m.d.hunger) * (1 - m.e.fear), arg: best } : null;
+BEH({ name: 'cache', score: m => { // a spare bit of food lying about: the nearest worth having, carried off and buried
+  if (m.d.hunger > 0.3 || W.night > 0.6) return null; let best = null, bs = 0;
+  for (const o of OBJS) { if (!hasFood(o) || o.type === 'berry' || !settled(o) || (Hand.present && dist(o.x, o.y, Hand.x, Hand.y) < m.tolerance())) continue;
+    const s = (0.75 + clamp(m.likes(o), 0, 1) * 0.25) * m.near(o.x, 700); if (s > bs) { bs = s; best = o; } }
+  return best ? { s: 0.25 * (1 - m.d.hunger) * (1 - m.e.fear) * (0.3 + 0.7 * bs), arg: best } : null;
 }, run: function* (m, o) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; yield* m.cacheHeld(); } });
-BEH({ name: 'retrieve', score: m => m.mem.caches.length && m.d.hunger > 0.35 && W.night < 0.6 ? { s: m.d.hunger * 0.75 * (1 - m.e.fear), arg: m.mem.caches[0] } : null, run: function* (m, c) {
+BEH({ name: 'retrieve', score: m => { // dig up a store: the nearest one it remembers (a far one only when it is really hungry)
+  if (!m.mem.caches.length || m.d.hunger < 0.35 || W.night > 0.6) return null; let best = null, bs = 0;
+  for (const c of m.mem.caches) { const s = m.near(c.x, 900) * rnd(0.85, 1.15); if (s > bs) { bs = s; best = c; } }
+  return { s: m.d.hunger * 0.75 * (1 - m.e.fear) * (0.35 + 0.65 * bs) * (m.d.hunger > 0.7 ? 1.2 : 1), arg: best };
+}, run: function* (m, c) {
   const b = m.b;
   yield* m.goTo(c.x - b.F * 14, GROUND); yield* m.face(c.x);
   const o = OBJS.find(q => q.id === c.id && q.cached && Math.abs(q.x - c.x) < 20);
@@ -5511,10 +5600,11 @@ BEH({ name: 'retrieve', score: m => m.mem.caches.length && m.d.hunger > 0.35 && 
   yield* m.doG(G.wipe());
 } });
 BEH({ name: 'crackNut', lock: 6, score: m => {
-  if (m.e.fear > 0.35 || W.night > 0.6) return null; const nut = OBJS.find(o => o.type === 'walnut' && !o.held && !o.cached && !o.inJar && !o.removed && !(o.inWater && o.y > W.waterY + 4));
+  if (m.e.fear > 0.35 || W.night > 0.6) return null; let nut = null, nk = 0;
+  for (const o of OBJS) { if (o.type !== 'walnut' || o.held || o.cached || o.inJar || o.removed || (o.inWater && o.y > W.waterY + 4) || !settled(o)) continue; const k = m.near(o.x, 800); if (k > nk) { nk = k; nut = o; } }
   const heldNut = m.b.held && m.b.held.type === 'walnut';
   if (!nut && !heldNut) return null; const fav = m.P.favFood === 'nut' ? 1.3 : 1;
-  return { s: (m.d.hunger * 0.75 + m.d.play * 0.15 + 0.05) * fav * (m.history.slice(-3).includes('crackNut') ? 0.5 : 1), arg: heldNut ? m.b.held : nut };
+  return { s: (m.d.hunger * 0.75 + m.d.play * 0.15 + 0.05) * fav * (m.history.slice(-3).includes('crackNut') ? 0.5 : 1) * (heldNut ? 1 : 0.3 + 0.7 * nk), arg: heldNut ? m.b.held : nut };
 }, run: function* (m, nut) {
   const b = m.b, sk = m.mem.skills;
   yield* m.orient(nut, null, 0.8); if (!(yield* m.fetch(nut))) return;
@@ -5646,8 +5736,8 @@ BEH({ name: 'hunt', score: m => {
   }
 } });
 BEH({ name: 'explore', lock: 4, score: m => W.night > 0.6 ? null : { s: m.d.explore * 0.38 * (1 - m.e.fear) + (m.t - m.lastTaskEnd > 30 ? 0.05 : 0) }, run: function* (m) {
-  const b = m.b; const places = [() => ({ x: rnd(2800, 3120), surf: SURFMAP.log, mat: 'wood' }), () => ({ x: rnd(3310, 3540), surf: SURFMAP.wall, mat: 'stone' }), () => ({ x: rnd(3195, 3215), surf: SURFMAP.post, mat: 'wood' }), () => { const s = pick(TREE.perches); return { x: lerp(s.x0, s.x1, rnd(0.2, 0.8)), surf: s, mat: 'wood' }; }, () => ({ x: rnd(2420, 2460), surf: SURFMAP.fall, mat: 'stone' }), () => ({ x: meadowX(), surf: GROUND, mat: 'soil' })];
-  const p = pick(places)(); if (!standable(p.x, p.surf)) return;
+  const b = m.b; const places = [() => ({ x: rnd(2800, 3120), surf: SURFMAP.log, mat: 'wood' }), () => ({ x: rnd(3310, 3540), surf: SURFMAP.wall, mat: 'stone' }), () => ({ x: rnd(3195, 3215), surf: SURFMAP.post, mat: 'wood' }), () => { const s = pick(TREE.perches); return { x: lerp(s.x0, s.x1, rnd(0.2, 0.8)), surf: s, mat: 'wood' }; }, () => ({ x: rnd(2420, 2460), surf: SURFMAP.fall, mat: 'stone' }), () => ({ x: meadowX(m.refX(), 900), surf: GROUND, mat: 'soil' }), () => { const s = pick(OAK.perches); return { x: lerp(s.x0, s.x1, rnd(0.2, 0.8)), surf: s, mat: 'wood' }; }, () => ({ x: rnd(SCN.fence.x0 + 20, SCN.fence.x1 - 20), surf: SURFMAP.fence, mat: 'wood' })];
+  let p = null; for (let i = 0; i < 4 && !p; i++) { const c = places.map(f => f()).filter(q => q.surf && standable(q.x, q.surf)); p = weightedPick(c, q => m.near(q.x, 700)); } if (!p) return; // somewhere to poke about in, seldom far off
   m.lockGaze({ x: p.x, y: p.surf.top(p.x) }, 0.8, 2); yield* m.wait(rnd(0.3, 0.7));
   yield* m.goTo(p.x, p.surf);
   const end = m.t + rnd(5, 11);
@@ -7449,8 +7539,20 @@ const roleOf = r => FLOCK.find(f => f.role === r);
 Mind.prototype.partner = function () { return this.role === 'main' ? roleOf('mate') : this.role === 'mate' ? roleOf('main') : null; };
 Mind.prototype.isParent = function () { return this.role === 'main' || this.role === 'mate'; };
 const kinHead = b => ({ get x() { return b.hx; }, get y() { return b.hy; } });
-// the bird a young one should stay close to: whichever parent is nearer
-function nearestParent(b) { let best = null, bd = 1e9; for (const f of FLOCK) if (f.role === 'main' || f.role === 'mate') { const d = dist(f.b.cx, f.b.cy, b.cx, b.cy); if (d < bd) { bd = d; best = f; } } return best; }
+// the bird a young one should stay close to: whichever parent is nearer and free to look after it (not sitting on
+// eggs, laying, or asleep); a busy one only if neither is free
+const parentBusy = f => f.b.onNest || f.b.sleeping > 0.5 || !!(f.m && f.m.task && ['incubate', 'layEgg', 'sleep'].includes(f.m.task.name));
+function nearestParent(b, freeOnly) {
+  let best = null, bd = 1e9, busy = null, ud = 1e9;
+  for (const f of FLOCK) if (f.role === 'main' || f.role === 'mate') { const d = dist(f.b.cx, f.b.cy, b.cx, b.cy); if (parentBusy(f)) { if (d < ud) { ud = d; busy = f; } } else if (d < bd) { bd = d; best = f; } }
+  return best || (freeOnly ? null : busy);
+}
+// a young bird weighs how far things are from the parent it keeps to, more so the younger it is
+// and a pair with eggs or young in the nest keep to the country round it
+{ const R0 = Mind.prototype.refX; Mind.prototype.refX = function () {
+  if (this.isParent() && FAM.nest && (FAM.nest.stage === 'build' || nestHasYoung())) return lerp(this.b.x, NEST.x, 0.6);
+  if (this.role !== 'juv' || !this.b.juv) return R0.call(this); const p = nearestParent(this.b); if (!p) return this.b.x;
+  return lerp(p.b.x, this.b.x, smoothstep(0.6, 1, this.b.juv.age) * 0.7); }; }
 
 // ---- the nest ----
 const NEST = { surfId: 'branch3', x: 905, y: 0, surf: null };
@@ -7474,6 +7576,7 @@ function famUpdate(dt) {
   if ((!N || N.stage === 'empty') && FAM.bond > 0.7 && FAM.cool <= 0 && W.night < 0.3 && A && B) { FAM.nest = N = newNest(N); if (DEBUG) A.m.note('they start a nest'); }
   if (!N) return;
   const sit = nestSitter();
+  FAM.bareT = !sit && (N.eggs > 0 && N.stage === 'incubate' || N.stage === 'rear' && N.chicks.some(c => c.g < 0.35)) ? (FAM.bareT || 0) + dt : 0;
   if (N.stage === 'build' && N.sticks >= N.need) N.stage = 'lay';
   if (N.stage === 'lay' && N.eggs >= N.toLay) N.stage = 'incubate';
   if (N.stage === 'incubate' && N.eggs > 0) { // proper sitting starts once the clutch is complete, so they hatch together
@@ -7563,6 +7666,7 @@ Mind.prototype.hearKin = function (type, x, y, from) {
   } else if ((type === 'contact' || type === 'greet') && !asleep && !this.b.voice.busy && chance(0.35)) {
     this.later(rnd(0.5, 1.4), () => this.say('contact', { val: 0.3, aro: 0.4 }, { n: rndi(1, 2) }));
   } else if (type === 'beg' && this.isParent() && from.role === 'juv') this.onBegged(memberOf(from));
+  else if (type === 'beg' && this.role === 'main' && from.role === 'mate' && !asleep) this.onMateBegged();
   else if (!asleep && d < 500 && chance(0.4)) this.lockGaze({ x, y }, 0.8, 1);
 };
 function hookVoice(f) { // everyone hears everyone; the squirrel hears them all too
@@ -7582,7 +7686,7 @@ Mind.prototype.freeSpot = function (x, surf) {
 { const goTo0 = Mind.prototype.goTo; Mind.prototype.goTo = function* (x, surf, o = {}) { if (surf && !o.exact && FLOCK.length > 1) x = this.freeSpot(x, surf); yield* goTo0.call(this, x, surf, o); }; }
 { const upd0 = Mind.prototype.update; Mind.prototype.update = function (dt) { if (FLOCK.length > 1) this.perceiveKin(dt); upd0.call(this, dt); }; }
 // what a young bird doesn't do yet
-const JUV_BANS = new Set(['gift', 'jar', 'tin', 'cache', 'retrieve', 'raidSquirrel', 'stealFromSquirrel', 'mobSquirrel', 'teaseSquirrel', 'court', 'allopreen', 'feedMate', 'buildNest', 'layEgg', 'incubate', 'feedChicks', 'guardNest', 'feedYoung']);
+const JUV_BANS = new Set(['begMate', 'gift', 'jar', 'tin', 'cache', 'retrieve', 'raidSquirrel', 'stealFromSquirrel', 'mobSquirrel', 'teaseSquirrel', 'court', 'allopreen', 'feedMate', 'buildNest', 'layEgg', 'incubate', 'feedChicks', 'guardNest', 'feedYoung']);
 Mind.prototype.allows = function (name) {
   if (this.role === 'juv') return !(JUV_BANS.has(name) && this.b.juv.age < 1) && !['court', 'allopreen', 'feedMate', 'buildNest', 'layEgg', 'incubate', 'feedChicks', 'feedYoung'].includes(name);
   if (!this.isParent()) return true;
@@ -7598,7 +7702,13 @@ Mind.prototype.besideSpot = function (ob, gap = 40) {
 };
 Mind.prototype.toKin = function* (f, gap) { // go and land beside another bird
   for (let i = 0; i < 3; i++) {
-    const p = this.besideSpot(f.b, gap); if (!p) { yield* this.wait(0.5); continue; }
+    const p = this.besideSpot(f.b, gap);
+    if (!p) { // no room beside it (or it is on the wing): settle on the nearest perch to where it is, or is going
+      const a = f.b.action, tx = a instanceof Fly && a.surf ? a.tx : f.b.x, ty = a instanceof Fly && a.surf ? a.surf.top(a.tx) ?? f.b.y : f.b.y;
+      if (Math.abs(tx - this.b.x) > gap * 2.5) { const q = this.pickSpot('rest', q => -dist(q.x, q.surf.top(q.x), tx, ty) - (q.surf === NEST.surf && Math.abs(q.x - NEST.x) < 30 ? 500 : 0) + rnd(0, 30)); yield* this.goTo(q.x, q.surf); }
+      else yield* this.wait(0.5);
+      continue;
+    }
     yield* this.goTo(p.x, p.surf, { exact: true }); if (this.b.grounded && this.b.surf === f.b.surf && Math.abs(this.b.x - f.b.x) < gap * 1.6) { yield* this.face(f.b.x); return true; }
   }
   return false;
@@ -7606,12 +7716,17 @@ Mind.prototype.toKin = function* (f, gap) { // go and land beside another bird
 const busyWith = (m, names) => m.task && names.includes(m.task.name);
 const calm = m => m.e.fear < 0.3 && W.night < 0.5;
 // find a small bite to carry: something edible lying about, else dig a grub from the soil
-Mind.prototype.getMorsel = function* () {
+Mind.prototype.getMorsel = function* (forX) { // forX: where the one being fed is, so the food is looked for between here and there
   const b = this.b; let best = null, bd = 650;
-  for (const o of OBJS) { if (!hasFood(o) || o.bush || o.def.alive || o.r > 5 || o.type === 'walnut') continue; const d = dist(o.x, o.y, b.x, b.y); if (d < bd && (!Hand.present || dist(o.x, o.y, Hand.x, Hand.y) > this.tolerance())) { bd = d; best = o; } }
+  for (const o of OBJS) { if (!hasFood(o) || o.bush || o.def.alive || o.r > 5 || o.type === 'walnut' || o.type === 'acorn' || !settled(o)) continue; const d = dist(o.x, o.y, b.x, b.y); if (d < bd && (!Hand.present || dist(o.x, o.y, Hand.x, Hand.y) > this.tolerance())) { bd = d; best = o; } }
   if (best) { yield* this.orient(best); if (yield* this.fetch(best)) return b.held; }
-  // dig one up
-  const x = clamp(rnd(980, 1650), 0, W.w); if (!standable(x, GROUND) || isWater(x)) return null;
+  // a cache of its own close by?
+  const c = this.mem.caches.filter(c => Math.abs(c.x - b.x) < 500).sort((p, q) => Math.abs(p.x - b.x) - Math.abs(q.x - b.x))[0], co = c && OBJS.find(q => q.id === c.id && q.cached && q.def.edible && q.r <= 5 && Math.abs(q.x - c.x) < 20);
+  if (co) { yield* this.goTo(c.x - b.F * 14, GROUND); yield* this.face(c.x); yield* this.doG(G.dig([c.x, groundAt(c.x)])); const i = this.mem.caches.indexOf(c); if (i >= 0) this.mem.caches.splice(i, 1); co.cached = 0; if ((yield* this.pickUp(co)) && b.held === co) return co; }
+  // dig one up: in the nearest open ground, on the way to the one it's for
+  let x = -1; const at = forX === undefined ? b.x : lerp(b.x, forX, 0.5);
+  for (let i = 0; i < 6 && !(standable(x, GROUND) && !isWater(x)); i++) x = meadowX(at, 450);
+  if (!standable(x, GROUND) || isWater(x)) return null;
   yield* this.goTo(x, GROUND);
   for (let i = 0; i < rndi(2, 4); i++) { const px = b.x + b.F * rnd(12, 18); yield* this.peck(px, groundAt(px), 'soil', 0.6); }
   if (!b.grounded) return null;
@@ -7628,11 +7743,13 @@ Mind.prototype.giveTo = function* (f) {
   b.reach = null; if (b.held !== o) return false;
   if (!f.b.grounded || dist(f.b.cx, f.b.cy, b.cx, b.cy) > 90) return false;
   b.drop(); f.b.grab(o); o.fromKin = true; Snd.peck(o.x, o.y, 'soft', 0.2);
-  f.m.startTask('eat', (function* (m) { yield* m.wait(0.2); yield* m.eatHeld(); })(f.m), 3);
+  if (busyWith(f.m, ['incubate', 'layEgg'])) f.m.later(rnd(0.8, 1.4), () => { const fb = f.b; if (fb.held === o) { fb.held = null; o.held = null; removeObj(o); f.m.d.hunger = clamp(f.m.d.hunger - o.food * 1.4); } }); // swallowed where she sits
+  else f.m.startTask('eat', (function* (m) { yield* m.wait(0.2); yield* m.eatHeld(); })(f.m), 3);
   return true;
 };
 Mind.prototype.onOffered = function (giver) { // the other bird is offering food: beg for it
   if (this.task && this.task.pri >= 8) return; this.lockGaze(kinHead(giver.b), 2, 2);
+  if (busyWith(this, ['incubate', 'layEgg'])) { this.say('beg', { val: 0.5, aro: 0.6 }, { n: rndi(2, 4), vol: 0.7 }); this.b.sp.out.kick(4); return; } // begs from the nest, wings shivering
   if (!this.task || this.task.pri < 3) this.startTask('accept', (function* (m) { // stay put, face it and beg until it arrives
     const end = m.t + 9; while (m.t < end && !m.b.held && giver.m && giver.m.task && ['feedYoung', 'feedMate'].includes(giver.m.task.name)) { yield* m.face(giver.b.x); m.say('beg', { val: 0.5, aro: 0.6 }, { n: rndi(2, 4) }); yield* m.doG(G.beg()); yield* m.wait(0.3); }
   })(this), 3); if (this.task && this.task.name === 'accept') { this.task.lock = this.t + 9; this.task.score = 1; }
@@ -7642,6 +7759,11 @@ Mind.prototype.onCourted = function (by) { // a display aimed at it
   const keen = FAM.bond * 0.5 + this.d.social * 0.3 + this.e.content * 0.2;
   if (chance(0.35 + keen * 0.5)) { this.later(rnd(0.4, 1), () => { if (this.task && this.task.pri >= 3) return; this.b.gesture('bob', 0.45, G.bob().fn); this.say(chance(0.5) ? 'coo' : 'bell', { val: 0.7, aro: 0.4 }, { vol: 0.7 }); this.b.sp.crest.kick(8); }); return 1; }
   return 0;
+};
+Mind.prototype.onMateBegged = function () { // she is begging like a fledgling: in the breeding season he answers with food
+  if (this.task && this.task.pri >= 2 || this.e.fear > 0.4 || W.night > 0.5 || this.d.hunger > 0.8 || busyWith(this, ['feedMate', 'feedYoung', 'feedChicks'])) return;
+  if (this.t - (this.feedMateT || -99) < 25 || chance(0.35)) return;
+  const B = BEHAVIORS.find(q => q.name === 'feedMate'); if (this.startTask('feedMate', B.run(this), 1)) { this.task.lock = this.t + 15; this.task.score = 0.5; }
 };
 Mind.prototype.onBegged = function (j) { // the young one is begging
   if (!j || !this.isParent() || this.task && this.task.pri >= 3 || this.e.fear > 0.4 || W.night > 0.5) return;
@@ -7653,7 +7775,7 @@ Mind.prototype.onBegged = function (j) { // the young one is begging
 // ---- the family's behaviours ----
 const FAMB = {};
 FAMB.feedYoung = function* (m, j) {
-  m.fedYoungT = m.t; const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(); if (!o) return;
+  m.fedYoungT = m.t; const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(j.b.x); if (!o) return;
   if (!FLOCK.includes(j)) return; if (j.m) j.m.onOffered(m); if (!(yield* m.giveTo(j)) && m.b.held === o) yield* m.eatHeld();
 };
 BEH({ name: 'court', lock: 5, score: m => {
@@ -7674,7 +7796,7 @@ BEH({ name: 'court', lock: 5, score: m => {
   if (DEBUG) m.note('courted its mate, bond ' + FAM.bond.toFixed(2));
 } });
 BEH({ name: 'allopreen', lock: 6, score: m => {
-  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.3 || !p.b.grounded || p.b.surf === GROUND || p.b.surf.kind === 'hand') return null;
+  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.3 || !p.b.grounded || !p.b.surf || p.b.surf === GROUND || p.b.surf.kind === 'hand') return null; // (a body can be 'standing' for a moment with nothing under it)
   if (busyWith(p.m, ['incubate', 'layEgg', 'flee', 'sleep']) || m.t - (m.preenKinT || -99) < 60) return null;
   return { s: (0.08 + m.d.social * 0.3 + FAM.bond * 0.1) * (dist(p.b.x, p.b.y, m.b.x, m.b.y) < 400 ? 1 : 0.5) };
 }, run: function* (m) {
@@ -7693,19 +7815,29 @@ BEH({ name: 'allopreen', lock: 6, score: m => {
   yield* m.wait(rnd(1, 3));
 } });
 BEH({ name: 'feedMate', lock: 6, score: m => {
-  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.2 || m.d.hunger > 0.7 || m.t - (m.feedMateT || -99) < 70) return null;
+  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.2 || m.d.hunger > 0.7) return null;
   const sitting = busyWith(p.m, ['incubate', 'layEgg']); // a bird sitting on eggs gets fed by its partner
-  if (!p.b.grounded) return null;
-  return { s: (sitting ? 0.35 : 0.1 + FAM.bond * 0.1) * (1 - m.d.hunger * 0.5) };
+  if (!p.b.grounded || m.t - (m.feedMateT || -99) < (sitting ? 40 : 70)) return null;
+  return { s: (sitting ? 0.42 : 0.1 + FAM.bond * 0.1) * (1 - m.d.hunger * 0.5) * (m.role === 'mate' && !sitting ? 0.3 : 1) }; // courtship feeding is his part
 }, run: function* (m) {
   const p = m.partner(); m.feedMateT = m.t;
-  const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(); if (!o) return;
+  const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(p.b.x); if (!o) return;
   if (yield* m.giveTo(p)) { FAM.bond = clamp(FAM.bond + 0.05); m.e.joy = clamp(m.e.joy + 0.15); }
   else if (m.b.held === o) yield* m.eatHeld();
 } });
+// in the breeding season the female begs from the male like a fledgling (crouched, wings shivering), and he feeds her
+BEH({ name: 'begMate', lock: 4, score: m => {
+  const p = m.partner(), N = FAM.nest; if (m.role !== 'mate' || !p || !calm(m) || !N || !['build', 'lay', 'incubate'].includes(N.stage) || m.t - (m.begMateT || -99) < 60) return null;
+  if (!p.b.grounded || busyWith(p.m, ['feedMate', 'sleep', 'incubate']) || dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy) > 450) return null;
+  return { s: 0.12 + m.d.hunger * 0.3 + FAM.bond * 0.05 };
+}, run: function* (m) {
+  const p = m.partner(); m.begMateT = m.t; if (dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy) > 120 && !(yield* m.toKin(p, 45))) return;
+  for (let i = 0; i < rndi(2, 3); i++) { yield* m.face(p.b.x); m.say('beg', { val: 0.4, aro: 0.6 }, { n: rndi(2, 4), vol: 0.8 }); yield* m.doG(G.beg()); if (m.b.held || p.m.task && p.m.task.name === 'feedMate') break; yield* m.wait(rnd(0.4, 1)); }
+  if (p.m.task && p.m.task.name === 'feedMate') yield* m.waitFor(() => m.b.held || !(p.m.task && p.m.task.name === 'feedMate'), 12);
+} });
 BEH({ name: 'buildNest', lock: 4, score: m => {
   const N = FAM.nest; if (!m.isParent() || !N || N.stage !== 'build' || !calm(m)) return null;
-  return { s: 0.32 + (1 - m.d.hunger) * 0.15 };
+  return { s: (0.32 + (1 - m.d.hunger) * 0.15) * (0.4 + 0.6 * m.near(NEST.x, 1500)) };
 }, run: function* (m) {
   const b = m.b, N = FAM.nest;
   // a stick from the ground, else snap a twig from the tree
@@ -7713,7 +7845,7 @@ BEH({ name: 'buildNest', lock: 4, score: m => {
   for (const o of OBJS) { if (o.type !== 'stick' || o.held || o.cached || o.inJar || o.removed || o.inWater) continue; const d = dist(o.x, o.y, b.x, b.y); if (d < bd && (!Hand.present || dist(o.x, o.y, Hand.x, Hand.y) > m.tolerance())) { bd = d; st = o; } }
   if (st) { yield* m.orient(st); if (!(yield* m.fetch(st))) return; }
   else {
-    const p = m.pickSpot('perch', p => -Math.abs(p.x - NEST.x) * 0.3 + rnd(0, 200)); yield* m.goTo(p.x, p.surf); if (!b.grounded) return;
+    const p = m.pickSpot('rest', p => (TREE.perches.includes(p.surf) && p.surf !== NEST.surf ? 0 : -1e4) - Math.abs(p.x - NEST.x) * 0.3 + rnd(0, 200)); yield* m.goTo(p.x, p.surf); if (!b.grounded) return; // (twigs are snapped off the nest tree's other limbs)
     for (let i = 0; i < 3; i++) { const px = b.x + b.F * 14; yield* m.peck(px, b.surf.top(px) ?? b.y, 'wood', 0.6); }
     jostleCrown(b.x, b.y, 0.8); Snd.knock && Snd.knock(b.x, b.y, 0.3); const [bx, by] = b.beakPoint(0.7); b.grab(spawn('stick', bx, by));
   }
@@ -7734,11 +7866,12 @@ BEH({ name: 'incubate', pri: 2, lock: 12, score: m => {
   const N = FAM.nest; if (!m.isParent() || !N || m.e.fear > 0.45) return null;
   const brooding = N.stage === 'rear' && N.chicks.some(c => c.g < 0.35);
   if (!(N.eggs > 0 && (N.stage === 'lay' || N.stage === 'incubate') || brooding)) return null;
+  // she does the sitting (he feeds her there); he only covers eggs or small young left bare for a while
   const sit = nestSitter(); if (sit && sit.b === m.b) return { s: 0.5 };
-  const p = m.partner(); const theirTurn = sit && sit.m && sit.m.task && sit.m.task.name === 'incubate' && sit.m.t - sit.m.task.t0 > 70; // relief after a long sit
-  if (sit && !theirTurn) return null;
-  return { s: (sit ? 0.32 : 0.55) * (1 - m.d.hunger * 0.6) * (W.night > 0.5 && m.role !== 'mate' && p ? 0.3 : 1) };
-}, run: function* (m) { yield* FAMB.sit(m, W.night > 0.5 ? rnd(60, 120) : rnd(45, 95), false); } });
+  if (m.role !== 'mate') return !sit && FAM.bareT > 20 && W.night < 0.5 ? { s: 0.42 } : null;
+  if (sit && sit.role === 'mate') return null; // (he is keeping them warm: she takes over at once)
+  return { s: (sit ? 0.5 : 0.6) * (1 - m.d.hunger * 0.5) };
+}, run: function* (m) { yield* FAMB.sit(m, m.role !== 'mate' ? rnd(15, 35) : rnd(60, 120), false); } });
 // settle on the nest for a while (laying, sitting the eggs, or brooding small chicks); hand over when relieved
 FAMB.sit = function* (m, dur, laying) {
   const b = m.b, N = FAM.nest; if (!N) return;
@@ -7770,7 +7903,10 @@ BEH({ name: 'feedChicks', lock: 6, score: m => {
   if (nestSitter() && nestSitter().b === m.b && chance(0.5)) return null;
   return { s: 0.25 + need * 0.5 - m.d.hunger * 0.15 };
 }, run: function* (m) {
-  const b = m.b, N = FAM.nest; const o = yield* m.getMorsel(); if (!o || FAM.nest !== N || N.stage !== 'rear') { if (b.held === o && o) yield* m.eatHeld(); return; }
+  const b = m.b, N = FAM.nest; const o = yield* m.getMorsel(NEST.x); if (!o || FAM.nest !== N || N.stage !== 'rear') { if (b.held === o && o) yield* m.eatHeld(); return; }
+  // a parent brings a throatful, enough for two or three of the brood: a few more bites gathered here first
+  let more = b.surf === GROUND ? rndi(0, Math.min(2, N.chicks.length - 1)) : 0;
+  for (let k = 0; k < more * 2 && b.grounded; k++) { const px = b.x + b.F * rnd(12, 18); yield* m.peck(px, groundAt(px), 'soil', 0.5); }
   yield* m.goTo(NEST.x + (sign(b.x - NEST.x) || 1) * 30, NEST.surf, { exact: true });
   if (!b.grounded || b.surf !== NEST.surf || b.held !== o) return;
   yield* m.face(NEST.x);
@@ -7779,6 +7915,13 @@ BEH({ name: 'feedChicks', lock: 6, score: m => {
   for (let k = 0; k < 6; k++) { b.reach = [cx, NEST.y - 18 - c.g * 8]; yield* m.wait(0.1); }
   if (b.held === o) { b.held = null; o.held = null; removeObj(o); c.h = Math.max(0, c.h - 0.55); Snd.gulp(cx, NEST.y - 8); }
   b.reach = null; yield* m.wait(rnd(0.5, 1.2));
+  const fed = new Set([c]);
+  while (more-- > 0 && FAM.nest === N && N.stage === 'rear') { // bring up the next bite for the next gaping mouth
+    const q = N.chicks.filter(q => !fed.has(q) && q.h > 0.2).sort((p, r) => r.h - p.h)[0]; if (!q) break; fed.add(q);
+    yield* m.doG(G.swallow()); const qx = chickX(N.chicks.indexOf(q), N.chicks.length);
+    for (let k = 0; k < 5; k++) { b.reach = [qx, NEST.y - 18 - q.g * 8]; yield* m.wait(0.1); } b.reach = null;
+    q.h = Math.max(0, q.h - 0.5); Snd.gulp(qx, NEST.y - 8); yield* m.wait(rnd(0.4, 0.9));
+  }
   // a quick check on the others, then off again
   if (chance(0.4)) { b.reach = [NEST.x, NEST.y - 16]; yield* m.wait(0.4); b.reach = null; }
 } });
@@ -7789,24 +7932,30 @@ BEH({ name: 'guardNest', pri: 3, lock: 4, score: m => {
   return { s: 0.7 + m.P.bold * 0.3, arg: sq ? 'sq' : 'hand' };
 }, run: function* (m, who) {
   const b = m.b; m.say('alarm', { val: -0.6, aro: 0.9 }, { n: 3 });
-  const tx = who === 'sq' ? SQ.x : Hand.x; const p = m.pickSpot('perch', p => -Math.abs(p.x - (NEST.x + (tx - NEST.x) * 0.5)) - Math.abs(p.surf.top(p.x) - NEST.y) * 0.5); yield* m.goTo(p.x, p.surf, { quick: true });
+  const tx = who === 'sq' ? SQ.x : Hand.x; const p = m.pickSpot('rest', p => (TREE.perches.includes(p.surf) ? 0 : -400) - Math.abs(p.x - (NEST.x + (tx - NEST.x) * 0.5)) - Math.abs(p.surf.top(p.x) - NEST.y) * 0.5); yield* m.goTo(p.x, p.surf, { quick: true });
   for (let i = 0; i < 4; i++) { m.lockGaze(who === 'sq' ? 'sq' : 'hand', 2, 3); yield* m.face(who === 'sq' ? SQ.x : Hand.x); yield* m.doG(G.threat(rnd(0.8, 1.3))); m.say(chance(0.5) ? 'rattle' : 'squawk', { val: -0.7, aro: 0.9 }); yield* m.wait(rnd(0.3, 0.8));
     if (who === 'sq' && dist(SQ.x, SQ.y, NEST.x, NEST.y) > 220 || who === 'hand' && (!Hand.present || dist(Hand.x, Hand.y, NEST.x, NEST.y) > 220)) break; }
   if (who === 'hand') m.trustDelta(-0.01, 'near the nest');
 } });
 // the young one: begs from its parents and keeps near them
 BEH({ name: 'begParent', score: m => {
-  if (m.role !== 'juv' || m.b.juv.age > 0.85 || m.d.hunger < 0.3 || W.night > 0.5 || m.e.fear > 0.4) return null; const p = nearestParent(m.b); if (!p) return null;
-  return { s: (m.d.hunger - 0.15) * (1.3 - m.b.juv.age) * 1.3, arg: p };
+  if (m.role !== 'juv' || m.b.juv.age > 0.85 || m.d.hunger < 0.3 || W.night > 0.5 || m.e.fear > 0.4) return null; const p = nearestParent(m.b, true); if (!p) return null;
+  const d = dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy); if (d > 900 || p.m && p.m.task && p.m.task.name === 'feedYoung') return null; // (too far to beg at: it follows first; already being fed: it waits)
+  return { s: (m.d.hunger - 0.15) * (1.3 - m.b.juv.age) * 1.3 * (d < 300 ? 1 : 0.7), arg: p };
 }, run: function* (m, p) {
   if (dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy) > 80) { if (!(yield* m.toKin(p, 40))) return; }
   for (let i = 0; i < rndi(2, 4); i++) { yield* m.face(p.b.x); m.say('beg', { val: 0.3, aro: 0.7 }, { n: rndi(3, 5) }); yield* m.doG(G.beg()); if (m.b.held) break; yield* m.wait(rnd(0.3, 0.9)); }
 } });
 BEH({ name: 'followParent', score: m => {
-  if (m.role !== 'juv' || m.b.juv.age > 0.95 || m.e.fear > 0.5) return null; const p = nearestParent(m.b); if (!p) return null;
-  const d = dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy); if (d < 220 || !p.b.grounded) return null;
-  return { s: clamp((d - 200) / 600) * (1 - m.b.juv.age) * 0.6, arg: p };
-}, run: function* (m, p) { yield* m.toKin(p, 55); yield* m.wait(rnd(1, 3)); } });
+  if (m.role !== 'juv' || m.e.fear > 0.5 || W.night > 0.5) return null; const p = nearestParent(m.b); if (!p) return null;
+  const d = dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy); if (d < 240 || !p.b.grounded) return null;
+  const young = 1 - smoothstep(0.55, 1.05, m.b.juv.age); // a grown young bird still keeps loosely with the family
+  return { s: clamp((d - 200) / 500) * (0.25 + 0.55 * young) + (d > 1200 ? 0.1 : 0), arg: p };
+}, run: function* (m, p) {
+  if (chance(0.5)) m.say('contact', { val: 0.3, aro: 0.5 }, { n: 1, vol: 0.7 }); // calls as it goes after them
+  if (p.b.surf === NEST.surf && parentBusy(p)) { const q = m.pickSpot('rest', q => -Math.abs(q.x - p.b.x) * 0.4 + rnd(0, 80) - (q.surf === NEST.surf ? 200 : 0)); yield* m.goTo(q.x, q.surf); } // near the sitting parent, not on the nest
+  else yield* m.toKin(p, rnd(50, 110));
+  yield* m.wait(rnd(1, 3)); } });
 
 // sleep: a sitting bird sleeps on the nest; otherwise roost near its mate
 function famRoostBias(m, p) {
@@ -8470,14 +8619,14 @@ function drawSunflower(ctx, s, [sc, view]) {
 { const S0 = spotList; spotList = function (kind) { const L = S0(kind), S = SURFMAP, along = (s, a = 0.15, b = 0.85) => ({ x: lerp(s.x0, s.x1, rnd(a, b)), surf: s });
   if (kind === 'rest' || kind === 'view') { for (const s of OAK.perches) L.push(along(s)); L.push(along(S.fence), along(S.roof, 0.3, 0.7)); }
   if (kind === 'sun') { L.push(along(S.fence), along(S.roof, 0.35, 0.65)); for (let i = 0; i < 2; i++) L.push({ x: rnd(4230, 5600), surf: GROUND }); }
-  if (kind === 'roost' || kind === 'shelter') for (const s of OAK.perches) L.push(along(s, 0.2, 0.6));
+  if (kind === 'roost' || kind === 'shelter') for (const s of OAK.perches) L.push({ x: clamp(kind === 'roost' ? OAK.x : OAK.x + rnd(-150, 150), s.x0 + 6, s.x1 - 6), surf: s }); // in close to the trunk, under the leaves
   return L.filter(p => standable(p.x, p.surf)); }; }
 { const V0 = visitorSpots; visitorSpots = function (kind) { const L = V0(kind), S = SURFMAP; const on = (s, x) => { if (s && x >= s.x0 + 2 && x <= s.x1 - 2 && standable(x, s)) L.push({ surf: s, x }); };
   if (kind === 'high') { for (const s of OAK.perches) { on(s, s.x0 + 12); on(s, s.x1 - 12); } on(S.roof, SCN.feeder.x - 14); on(S.roof, SCN.feeder.x + 14); for (const x of SCN.fence.posts.slice(0, 4)) on(S.fence, x); }
   if (kind === 'low') { for (const s of EAST.sun) L.push({ flower: s }); on(S.fence, 5680); on(S.fence, 5840); for (let i = 0; i < 2; i++) on(GROUND, rnd(4230, 5600)); }
   if (kind === 'brush') { on(S.fence, 5660); on(S.fence, 5760); for (const x of [4300, 4480, 5400, 5580]) on(GROUND, x); }
   return L; }; }
-const nearFactor = (m, x) => 1 / (1 + Math.abs(x - m.b.x) / 1800);
+const nearFactor = (m, x) => 0.15 + 0.85 * m.near(x, 1300); // a place across the world is seldom worth the trip
 const dryDay = () => W.rain < 0.05 && W.night < 0.3;
 
 // ---- the jays ----
@@ -8505,8 +8654,8 @@ const eastG = {
   ant() { return { name: 'ant', dur: rnd(1.6, 2.4), fn(b, u, T) { const k = Math.sin(u * PI * 5); T.crouch = 0.6; T.out = 0.5 + 0.3 * k; T.foldN = 0.55; T.droop = 0.5; T.tailA = -0.35; T.tailSp = 0.5; T.fluff = 0.6;
     T.headWorld = b.bodyToW(-4 + k * 6, 8); T.haOver = 1.2; T.lid = 0.4; } }; },
 };
-BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || m.e.fear > 0.3 || m.history.includes('anting')) ? null : { s: (0.08 + m.d.dirt * 0.4) * nearFactor(m, SCN.ants.x) }, run: function* (m) {
-  const b = m.b, x = SCN.ants.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 34, GROUND); yield* m.face(x);
+BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || !W.sunUp || m.e.fear > 0.3 || m.antT && m.t - m.antT < 700) ? null : { s: (0.1 + m.d.dirt * 0.5) * smoothstep(0.35, 0.9, W.sunEl) * nearFactor(m, SCN.ants.x) }, run: function* (m) { // a warm, still day's treat, now and then
+  m.antT = m.t; const b = m.b, x = SCN.ants.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 34, GROUND); yield* m.face(x);
   m.lockGaze({ x, y: groundAt(x) - 10 }, 1.2, 2); yield* m.wait(rnd(0.6, 1.2));
   for (let i = 0; i < rndi(3, 6); i++) {
     yield* m.goTo(x + side * rnd(22, 30), GROUND, { walkMax: 40 }); yield* m.face(x);
@@ -8524,13 +8673,13 @@ BEH({ name: 'dustbathe', lock: 6, score: m => (!dryDay() || m.b.wet > 0.2 || m.e
   yield* m.doG(G.shake(true)); for (let i = 0; i < 6; i++) Parts.add({ kind: 'puff', x: b.cx + rnd(-14, 14), y: b.cy + rnd(-8, 8), vx: rnd(-30, 30), vy: rnd(-30, 0), life: 1.2, r: 6, c: '232,204,160' });
   m.d.dirt = clamp(m.d.dirt - 0.5); yield* m.preenBout(rndi(2, 4));
 } });
-BEH({ name: 'bathdrink', score: m => m.d.thirst > 0.25 && W.night < 0.7 && EAST.bath.level > 0.1 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1.1 : 0.55) } : null, run: function* (m) {
+BEH({ name: 'bathdrink', score: m => m.d.thirst > 0.25 && W.night < 0.7 && EAST.bath.level > 0.1 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) * (0.35 + 0.65 * m.near(SCN.bath.x, 1600)) } : null, run: function* (m) {
   const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 44, SURFMAP.bath); yield* m.face(x);
   m.lockGaze({ x, y: bathWaterY() }, 0.8, 2); yield* m.wait(rnd(0.3, 0.7));
   for (let i = 0; i < rndi(1, 3); i++) { yield* m.doG(G.drink([b.x + b.F * 20, bathWaterY() + 1])); EAST.bath.ripT = 0.8; m.d.thirst = clamp(m.d.thirst - 0.3); }
   if (chance(0.4)) yield* m.doG(G.shake());
 } });
-BEH({ name: 'bathbathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.wet > 0.4 || EAST.bath.level < 0.3) ? null : { s: (m.d.dirt * 0.7 + (W.sunUp ? 0.08 : 0)) * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1 : 0.5) * (m.history.includes('bathbathe') ? 0.5 : 1) }, run: function* (m) {
+BEH({ name: 'bathbathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.wet > 0.4 || EAST.bath.level < 0.3 || W.dayT > 0.74) ? null : { s: (m.d.dirt * 0.7 + (W.sunUp ? 0.08 : 0)) * (1 - m.e.fear) * (0.35 + 0.65 * m.near(SCN.bath.x, 1600)) * (m.history.includes('bathbathe') ? 0.5 : 1) }, run: function* (m) {
   const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 44, SURFMAP.bath); yield* m.face(x);
   m.lockGaze({ x, y: bathWaterY() }, 1, 2); yield* m.wait(rnd(0.5, 1.2));
   yield* m.goTo(x + side * 6, SURFMAP.bath, { walkMax: 40 }); b.inWater = true; Snd.splash(b.x, b.y, 0.25);
@@ -8561,28 +8710,42 @@ BEH({ name: 'shoofeeder', pri: 1, lock: 5, score: m => feederBusy() && W.night <
   m.e.anger = clamp(m.e.anger - 0.2);
 } });
 BEH({ name: 'acorns', lock: 5, score: m => {
-  if (W.night > 0.6 || m.e.fear > 0.4) return null; const ground = OBJS.filter(o => o.type === 'acorn' && hasFood(o) && !o.inWater);
-  const s = (0.1 + m.d.hunger * 0.4 + (m.d.hunger < 0.3 ? 0.1 : 0)) * nearFactor(m, OAK.x) * (m.history.slice(-3).includes('acorns') ? 0.4 : 1);
-  return { s, arg: ground.length ? ground.sort((p, q) => Math.abs(p.x - m.b.x) - Math.abs(q.x - m.b.x))[0] : null };
+  if (W.night > 0.6 || m.e.fear > 0.4) return null; let o = null, ok = 0;
+  for (const q of OBJS) { if (q.type !== 'acorn' || !hasFood(q) || q.inWater || !settled(q)) continue; const k = m.near(q.x, 700); if (k > ok) { ok = k; o = q; } }
+  const s = (0.1 + m.d.hunger * 0.4 + (m.d.hunger < 0.3 ? 0.1 : 0)) * nearFactor(m, o && ok > m.near(OAK.x, 700) ? o.x : OAK.x) * (m.history.slice(-3).includes('acorns') ? 0.4 : 1);
+  return { s, arg: o && ok > 0.2 ? o : null };
 }, run: function* (m, o) {
-  // jays are the oak's planters: they take acorns away and bury them, and forget a good many
+  // jays are the oak's planters: they take acorns away and bury them, each in its own spot, and forget a good many.
+  // A caching jay swallows two or three into its throat pouch, carries one more in the bill, and buries them one by one.
   const b = m.b;
-  if (o && !o.removed) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; }
-  else { const L = pick(OAK.crown), ax = L[0] + rnd(-0.4, 0.4) * L[2], ay = L[1] + L[2] * rnd(0.1, 0.5); let got = null;
-    yield* m.hoverAt(ax, ay, 1.4, t => { if (t > 0.5 && !got) { got = spawn('acorn', ax, ay); b.grab(got); Snd.pluck(ax, ay); return true; } });
-    if (!b.held) return; const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 120)); yield* m.goTo(p.x, p.surf); }
-  if (!b.held || b.held.type !== 'acorn') return;
-  if (m.d.hunger > 0.45) { for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(G.mandibulate(0.35)); Snd.crunch(b.hx, b.hy, 0.4); } yield* m.eatHeld(); }
-  else if (m.role === 'juv') yield* m.eatHeld(); // (the young don't bury yet)
-  else yield* m.cacheHeld();
+  const getOne = function* (q) {
+    if (q && !q.removed && !q.held && !q.cached && settled(q)) { yield* m.orient(q, null, 0.6); if (!(yield* m.fetch(q))) return false; return b.held === q; }
+    const L = pick(OAK.crown), ax = L[0] + rnd(-0.4, 0.4) * L[2], ay = L[1] + L[2] * rnd(0.1, 0.5); let got = null;
+    yield* m.hoverAt(ax, ay, 1.2, t => { if (t > 0.45 && !got) { got = spawn('acorn', ax, ay); b.grab(got); Snd.pluck(ax, ay); return true; } });
+    if (!b.held) return false; const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) * 1.5 + (inLeaves(p.surf) ? 60 : 0) + rnd(0, 60)); yield* m.goTo(p.x, p.surf); return !!b.held;
+  };
+  if (!(yield* getOne(o)) || !b.held || b.held.type !== 'acorn') return;
+  if (m.d.hunger > 0.45 || m.role === 'juv') { yield* m.eatHeld(); return; } // (the young don't bury yet)
+  let pouch = 0; const want = rndi(0, 3);
+  while (pouch < want && b.held && b.held.type === 'acorn' && m.e.fear < 0.3) { // gulp it into the pouch, then fetch another
+    const a = b.held; yield* m.doG(G.mandibulate(0.3)); yield* m.doG(G.swallow()); if (b.held !== a) break; b.held = null; a.held = null; removeObj(a); pouch++;
+    let q = null, qd = 260; for (const c of OBJS) { if (c.type === 'acorn' && hasFood(c) && !c.inWater && settled(c) && Math.abs(c.x - b.x) < qd) { qd = Math.abs(c.x - b.x); q = c; } }
+    if (!(yield* getOne(q))) break;
+  }
+  if (b.held && b.held.type === 'acorn') yield* m.cacheHeld();
+  while (pouch > 0 && m.e.fear < 0.4) { // bring each one up again and bury it a little way from the last
+    pouch--; if (!b.grounded || b.held) break; yield* m.doG(G.swallow()); const [bx, by] = b.beakPoint(0.8); b.grab(spawn('acorn', bx, by)); yield* m.wait(rnd(0.2, 0.5));
+    yield* m.cacheHeld(250);
+  }
+  if (pouch > 0) m.d.hunger = clamp(m.d.hunger - 0.1 * pouch); // whatever is left in the pouch gets eaten
 } });
 BEH({ name: 'sunflower', lock: 4, score: m => {
   if (W.night > 0.6 || m.d.hunger < 0.1) return null; const ripe = EAST.sun.filter(s => s.seeds > 3); if (!ripe.length) return null;
   return { s: (m.d.hunger * 0.6 + 0.07) * (1 - m.e.fear) * nearFactor(m, 5220), arg: pick(ripe) };
 }, run: function* (m, s) {
-  const b = m.b; let n = rndi(2, 4);
-  while (n-- > 0 && s.seeds > 0) { const [hx, hy] = sunHead(s); let took = 0;
-    yield* m.hoverAt(() => sunHead(s), 0, 1.6, t => { s.load = clamp((s.load || 0) + (W.fdt || 0.016) * 0.6 * sign(b.cx - hx), -0.8, 0.8); s.heldUntil = W.t + 0.25; if (t > took * 0.45 + 0.35 && took < 3 && s.seeds > 0) { took++; s.seeds--; Snd.peck(hx, hy, 'soft', 0.3); Parts.add({ kind: 'crumb', x: hx, y: hy + 6, vx: rnd(-30, 30), vy: rnd(-20, 20), life: 1, c: '#c99068' }); } return false; });
+  const b = m.b; let n = rndi(1, 3);
+  while (n-- > 0 && s.seeds > 0) { const [hx, hy] = sunHead(s); let took = 0; // (a jay is too heavy to cling to the head for long: a brief flutter at it for a few seeds, then off to a perch to eat them)
+    yield* m.hoverAt(() => sunHead(s), 0, 1.1, t => { s.load = clamp((s.load || 0) + (W.fdt || 0.016) * 0.6 * sign(b.cx - hx), -0.8, 0.8); s.heldUntil = W.t + 0.25; if (t > took * 0.45 + 0.35 && took < 3 && s.seeds > 0) { took++; s.seeds--; Snd.peck(hx, hy, 'soft', 0.3); Parts.add({ kind: 'crumb', x: hx, y: hy + 6, vx: rnd(-30, 30), vy: rnd(-20, 20), life: 1, c: '#c99068' }); } return false; });
     m.d.hunger = clamp(m.d.hunger - 0.04 * took);
     const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 80)); yield* m.goTo(p.x, p.surf); yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow());
   }

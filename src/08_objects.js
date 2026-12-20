@@ -150,6 +150,7 @@ function physics(dt) {
       const sl = sup.s.slope ? sup.s.slope(o.x) : 0;
       o.vx += sl * G * dt * (o.type === 'marble' ? 0.75 : o.type === 'walnut' || o.type === 'pebble' || o.type === 'berry' ? 0.45 : 0.1);
       o.vx *= Math.exp(-(o.def.fric || 0.5) * 6 * dt);
+      if (o.type === 'acorn' && Math.abs(o.vx) < 8) o.vx = 0; // (an acorn settles in the grass instead of creeping on down the knoll)
       if (!light && o.type !== 'feather' && o.type !== 'stick' && o.type !== 'cap' && o.type !== 'coin' && o.type !== 'button') o.av = o.vx / o.r; else o.av *= 0.8;
       o.rest = Math.abs(o.vx) < 3 && Math.abs(o.vy) < 3;
       if (o.type === 'marble' && Math.abs(o.vx) > 15 && chance(dt * 6)) Snd.click(o.x, o.y, 900, 1, 0.05, 0.03 * Math.min(1, Math.abs(o.vx) / 100));

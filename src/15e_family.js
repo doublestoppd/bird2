@@ -30,8 +30,20 @@ const roleOf = r => FLOCK.find(f => f.role === r);
 Mind.prototype.partner = function () { return this.role === 'main' ? roleOf('mate') : this.role === 'mate' ? roleOf('main') : null; };
 Mind.prototype.isParent = function () { return this.role === 'main' || this.role === 'mate'; };
 const kinHead = b => ({ get x() { return b.hx; }, get y() { return b.hy; } });
-// the bird a young one should stay close to: whichever parent is nearer
-function nearestParent(b) { let best = null, bd = 1e9; for (const f of FLOCK) if (f.role === 'main' || f.role === 'mate') { const d = dist(f.b.cx, f.b.cy, b.cx, b.cy); if (d < bd) { bd = d; best = f; } } return best; }
+// the bird a young one should stay close to: whichever parent is nearer and free to look after it (not sitting on
+// eggs, laying, or asleep); a busy one only if neither is free
+const parentBusy = f => f.b.onNest || f.b.sleeping > 0.5 || !!(f.m && f.m.task && ['incubate', 'layEgg', 'sleep'].includes(f.m.task.name));
+function nearestParent(b, freeOnly) {
+  let best = null, bd = 1e9, busy = null, ud = 1e9;
+  for (const f of FLOCK) if (f.role === 'main' || f.role === 'mate') { const d = dist(f.b.cx, f.b.cy, b.cx, b.cy); if (parentBusy(f)) { if (d < ud) { ud = d; busy = f; } } else if (d < bd) { bd = d; best = f; } }
+  return best || (freeOnly ? null : busy);
+}
+// a young bird weighs how far things are from the parent it keeps to, more so the younger it is
+// and a pair with eggs or young in the nest keep to the country round it
+{ const R0 = Mind.prototype.refX; Mind.prototype.refX = function () {
+  if (this.isParent() && FAM.nest && (FAM.nest.stage === 'build' || nestHasYoung())) return lerp(this.b.x, NEST.x, 0.6);
+  if (this.role !== 'juv' || !this.b.juv) return R0.call(this); const p = nearestParent(this.b); if (!p) return this.b.x;
+  return lerp(p.b.x, this.b.x, smoothstep(0.6, 1, this.b.juv.age) * 0.7); }; }
 
 // ---- the nest ----
 const NEST = { surfId: 'branch3', x: 905, y: 0, surf: null };
@@ -55,6 +67,7 @@ function famUpdate(dt) {
   if ((!N || N.stage === 'empty') && FAM.bond > 0.7 && FAM.cool <= 0 && W.night < 0.3 && A && B) { FAM.nest = N = newNest(N); if (DEBUG) A.m.note('they start a nest'); }
   if (!N) return;
   const sit = nestSitter();
+  FAM.bareT = !sit && (N.eggs > 0 && N.stage === 'incubate' || N.stage === 'rear' && N.chicks.some(c => c.g < 0.35)) ? (FAM.bareT || 0) + dt : 0;
   if (N.stage === 'build' && N.sticks >= N.need) N.stage = 'lay';
   if (N.stage === 'lay' && N.eggs >= N.toLay) N.stage = 'incubate';
   if (N.stage === 'incubate' && N.eggs > 0) { // proper sitting starts once the clutch is complete, so they hatch together
@@ -144,6 +157,7 @@ Mind.prototype.hearKin = function (type, x, y, from) {
   } else if ((type === 'contact' || type === 'greet') && !asleep && !this.b.voice.busy && chance(0.35)) {
     this.later(rnd(0.5, 1.4), () => this.say('contact', { val: 0.3, aro: 0.4 }, { n: rndi(1, 2) }));
   } else if (type === 'beg' && this.isParent() && from.role === 'juv') this.onBegged(memberOf(from));
+  else if (type === 'beg' && this.role === 'main' && from.role === 'mate' && !asleep) this.onMateBegged();
   else if (!asleep && d < 500 && chance(0.4)) this.lockGaze({ x, y }, 0.8, 1);
 };
 function hookVoice(f) { // everyone hears everyone; the squirrel hears them all too
@@ -163,7 +177,7 @@ Mind.prototype.freeSpot = function (x, surf) {
 { const goTo0 = Mind.prototype.goTo; Mind.prototype.goTo = function* (x, surf, o = {}) { if (surf && !o.exact && FLOCK.length > 1) x = this.freeSpot(x, surf); yield* goTo0.call(this, x, surf, o); }; }
 { const upd0 = Mind.prototype.update; Mind.prototype.update = function (dt) { if (FLOCK.length > 1) this.perceiveKin(dt); upd0.call(this, dt); }; }
 // what a young bird doesn't do yet
-const JUV_BANS = new Set(['gift', 'jar', 'tin', 'cache', 'retrieve', 'raidSquirrel', 'stealFromSquirrel', 'mobSquirrel', 'teaseSquirrel', 'court', 'allopreen', 'feedMate', 'buildNest', 'layEgg', 'incubate', 'feedChicks', 'guardNest', 'feedYoung']);
+const JUV_BANS = new Set(['begMate', 'gift', 'jar', 'tin', 'cache', 'retrieve', 'raidSquirrel', 'stealFromSquirrel', 'mobSquirrel', 'teaseSquirrel', 'court', 'allopreen', 'feedMate', 'buildNest', 'layEgg', 'incubate', 'feedChicks', 'guardNest', 'feedYoung']);
 Mind.prototype.allows = function (name) {
   if (this.role === 'juv') return !(JUV_BANS.has(name) && this.b.juv.age < 1) && !['court', 'allopreen', 'feedMate', 'buildNest', 'layEgg', 'incubate', 'feedChicks', 'feedYoung'].includes(name);
   if (!this.isParent()) return true;
@@ -179,7 +193,13 @@ Mind.prototype.besideSpot = function (ob, gap = 40) {
 };
 Mind.prototype.toKin = function* (f, gap) { // go and land beside another bird
   for (let i = 0; i < 3; i++) {
-    const p = this.besideSpot(f.b, gap); if (!p) { yield* this.wait(0.5); continue; }
+    const p = this.besideSpot(f.b, gap);
+    if (!p) { // no room beside it (or it is on the wing): settle on the nearest perch to where it is, or is going
+      const a = f.b.action, tx = a instanceof Fly && a.surf ? a.tx : f.b.x, ty = a instanceof Fly && a.surf ? a.surf.top(a.tx) ?? f.b.y : f.b.y;
+      if (Math.abs(tx - this.b.x) > gap * 2.5) { const q = this.pickSpot('rest', q => -dist(q.x, q.surf.top(q.x), tx, ty) - (q.surf === NEST.surf && Math.abs(q.x - NEST.x) < 30 ? 500 : 0) + rnd(0, 30)); yield* this.goTo(q.x, q.surf); }
+      else yield* this.wait(0.5);
+      continue;
+    }
     yield* this.goTo(p.x, p.surf, { exact: true }); if (this.b.grounded && this.b.surf === f.b.surf && Math.abs(this.b.x - f.b.x) < gap * 1.6) { yield* this.face(f.b.x); return true; }
   }
   return false;
@@ -187,12 +207,17 @@ Mind.prototype.toKin = function* (f, gap) { // go and land beside another bird
 const busyWith = (m, names) => m.task && names.includes(m.task.name);
 const calm = m => m.e.fear < 0.3 && W.night < 0.5;
 // find a small bite to carry: something edible lying about, else dig a grub from the soil
-Mind.prototype.getMorsel = function* () {
+Mind.prototype.getMorsel = function* (forX) { // forX: where the one being fed is, so the food is looked for between here and there
   const b = this.b; let best = null, bd = 650;
-  for (const o of OBJS) { if (!hasFood(o) || o.bush || o.def.alive || o.r > 5 || o.type === 'walnut') continue; const d = dist(o.x, o.y, b.x, b.y); if (d < bd && (!Hand.present || dist(o.x, o.y, Hand.x, Hand.y) > this.tolerance())) { bd = d; best = o; } }
+  for (const o of OBJS) { if (!hasFood(o) || o.bush || o.def.alive || o.r > 5 || o.type === 'walnut' || o.type === 'acorn' || !settled(o)) continue; const d = dist(o.x, o.y, b.x, b.y); if (d < bd && (!Hand.present || dist(o.x, o.y, Hand.x, Hand.y) > this.tolerance())) { bd = d; best = o; } }
   if (best) { yield* this.orient(best); if (yield* this.fetch(best)) return b.held; }
-  // dig one up
-  const x = clamp(rnd(980, 1650), 0, W.w); if (!standable(x, GROUND) || isWater(x)) return null;
+  // a cache of its own close by?
+  const c = this.mem.caches.filter(c => Math.abs(c.x - b.x) < 500).sort((p, q) => Math.abs(p.x - b.x) - Math.abs(q.x - b.x))[0], co = c && OBJS.find(q => q.id === c.id && q.cached && q.def.edible && q.r <= 5 && Math.abs(q.x - c.x) < 20);
+  if (co) { yield* this.goTo(c.x - b.F * 14, GROUND); yield* this.face(c.x); yield* this.doG(G.dig([c.x, groundAt(c.x)])); const i = this.mem.caches.indexOf(c); if (i >= 0) this.mem.caches.splice(i, 1); co.cached = 0; if ((yield* this.pickUp(co)) && b.held === co) return co; }
+  // dig one up: in the nearest open ground, on the way to the one it's for
+  let x = -1; const at = forX === undefined ? b.x : lerp(b.x, forX, 0.5);
+  for (let i = 0; i < 6 && !(standable(x, GROUND) && !isWater(x)); i++) x = meadowX(at, 450);
+  if (!standable(x, GROUND) || isWater(x)) return null;
   yield* this.goTo(x, GROUND);
   for (let i = 0; i < rndi(2, 4); i++) { const px = b.x + b.F * rnd(12, 18); yield* this.peck(px, groundAt(px), 'soil', 0.6); }
   if (!b.grounded) return null;
@@ -209,11 +234,13 @@ Mind.prototype.giveTo = function* (f) {
   b.reach = null; if (b.held !== o) return false;
   if (!f.b.grounded || dist(f.b.cx, f.b.cy, b.cx, b.cy) > 90) return false;
   b.drop(); f.b.grab(o); o.fromKin = true; Snd.peck(o.x, o.y, 'soft', 0.2);
-  f.m.startTask('eat', (function* (m) { yield* m.wait(0.2); yield* m.eatHeld(); })(f.m), 3);
+  if (busyWith(f.m, ['incubate', 'layEgg'])) f.m.later(rnd(0.8, 1.4), () => { const fb = f.b; if (fb.held === o) { fb.held = null; o.held = null; removeObj(o); f.m.d.hunger = clamp(f.m.d.hunger - o.food * 1.4); } }); // swallowed where she sits
+  else f.m.startTask('eat', (function* (m) { yield* m.wait(0.2); yield* m.eatHeld(); })(f.m), 3);
   return true;
 };
 Mind.prototype.onOffered = function (giver) { // the other bird is offering food: beg for it
   if (this.task && this.task.pri >= 8) return; this.lockGaze(kinHead(giver.b), 2, 2);
+  if (busyWith(this, ['incubate', 'layEgg'])) { this.say('beg', { val: 0.5, aro: 0.6 }, { n: rndi(2, 4), vol: 0.7 }); this.b.sp.out.kick(4); return; } // begs from the nest, wings shivering
   if (!this.task || this.task.pri < 3) this.startTask('accept', (function* (m) { // stay put, face it and beg until it arrives
     const end = m.t + 9; while (m.t < end && !m.b.held && giver.m && giver.m.task && ['feedYoung', 'feedMate'].includes(giver.m.task.name)) { yield* m.face(giver.b.x); m.say('beg', { val: 0.5, aro: 0.6 }, { n: rndi(2, 4) }); yield* m.doG(G.beg()); yield* m.wait(0.3); }
   })(this), 3); if (this.task && this.task.name === 'accept') { this.task.lock = this.t + 9; this.task.score = 1; }
@@ -223,6 +250,11 @@ Mind.prototype.onCourted = function (by) { // a display aimed at it
   const keen = FAM.bond * 0.5 + this.d.social * 0.3 + this.e.content * 0.2;
   if (chance(0.35 + keen * 0.5)) { this.later(rnd(0.4, 1), () => { if (this.task && this.task.pri >= 3) return; this.b.gesture('bob', 0.45, G.bob().fn); this.say(chance(0.5) ? 'coo' : 'bell', { val: 0.7, aro: 0.4 }, { vol: 0.7 }); this.b.sp.crest.kick(8); }); return 1; }
   return 0;
+};
+Mind.prototype.onMateBegged = function () { // she is begging like a fledgling: in the breeding season he answers with food
+  if (this.task && this.task.pri >= 2 || this.e.fear > 0.4 || W.night > 0.5 || this.d.hunger > 0.8 || busyWith(this, ['feedMate', 'feedYoung', 'feedChicks'])) return;
+  if (this.t - (this.feedMateT || -99) < 25 || chance(0.35)) return;
+  const B = BEHAVIORS.find(q => q.name === 'feedMate'); if (this.startTask('feedMate', B.run(this), 1)) { this.task.lock = this.t + 15; this.task.score = 0.5; }
 };
 Mind.prototype.onBegged = function (j) { // the young one is begging
   if (!j || !this.isParent() || this.task && this.task.pri >= 3 || this.e.fear > 0.4 || W.night > 0.5) return;
@@ -234,7 +266,7 @@ Mind.prototype.onBegged = function (j) { // the young one is begging
 // ---- the family's behaviours ----
 const FAMB = {};
 FAMB.feedYoung = function* (m, j) {
-  m.fedYoungT = m.t; const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(); if (!o) return;
+  m.fedYoungT = m.t; const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(j.b.x); if (!o) return;
   if (!FLOCK.includes(j)) return; if (j.m) j.m.onOffered(m); if (!(yield* m.giveTo(j)) && m.b.held === o) yield* m.eatHeld();
 };
 BEH({ name: 'court', lock: 5, score: m => {
@@ -255,7 +287,7 @@ BEH({ name: 'court', lock: 5, score: m => {
   if (DEBUG) m.note('courted its mate, bond ' + FAM.bond.toFixed(2));
 } });
 BEH({ name: 'allopreen', lock: 6, score: m => {
-  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.3 || !p.b.grounded || p.b.surf === GROUND || p.b.surf.kind === 'hand') return null;
+  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.3 || !p.b.grounded || !p.b.surf || p.b.surf === GROUND || p.b.surf.kind === 'hand') return null; // (a body can be 'standing' for a moment with nothing under it)
   if (busyWith(p.m, ['incubate', 'layEgg', 'flee', 'sleep']) || m.t - (m.preenKinT || -99) < 60) return null;
   return { s: (0.08 + m.d.social * 0.3 + FAM.bond * 0.1) * (dist(p.b.x, p.b.y, m.b.x, m.b.y) < 400 ? 1 : 0.5) };
 }, run: function* (m) {
@@ -274,19 +306,29 @@ BEH({ name: 'allopreen', lock: 6, score: m => {
   yield* m.wait(rnd(1, 3));
 } });
 BEH({ name: 'feedMate', lock: 6, score: m => {
-  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.2 || m.d.hunger > 0.7 || m.t - (m.feedMateT || -99) < 70) return null;
+  const p = m.partner(); if (!p || !m.isParent() || !calm(m) || FAM.bond < 0.2 || m.d.hunger > 0.7) return null;
   const sitting = busyWith(p.m, ['incubate', 'layEgg']); // a bird sitting on eggs gets fed by its partner
-  if (!p.b.grounded) return null;
-  return { s: (sitting ? 0.35 : 0.1 + FAM.bond * 0.1) * (1 - m.d.hunger * 0.5) };
+  if (!p.b.grounded || m.t - (m.feedMateT || -99) < (sitting ? 40 : 70)) return null;
+  return { s: (sitting ? 0.42 : 0.1 + FAM.bond * 0.1) * (1 - m.d.hunger * 0.5) * (m.role === 'mate' && !sitting ? 0.3 : 1) }; // courtship feeding is his part
 }, run: function* (m) {
   const p = m.partner(); m.feedMateT = m.t;
-  const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(); if (!o) return;
+  const o = m.b.held && hasFood(m.b.held) ? m.b.held : yield* m.getMorsel(p.b.x); if (!o) return;
   if (yield* m.giveTo(p)) { FAM.bond = clamp(FAM.bond + 0.05); m.e.joy = clamp(m.e.joy + 0.15); }
   else if (m.b.held === o) yield* m.eatHeld();
 } });
+// in the breeding season the female begs from the male like a fledgling (crouched, wings shivering), and he feeds her
+BEH({ name: 'begMate', lock: 4, score: m => {
+  const p = m.partner(), N = FAM.nest; if (m.role !== 'mate' || !p || !calm(m) || !N || !['build', 'lay', 'incubate'].includes(N.stage) || m.t - (m.begMateT || -99) < 60) return null;
+  if (!p.b.grounded || busyWith(p.m, ['feedMate', 'sleep', 'incubate']) || dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy) > 450) return null;
+  return { s: 0.12 + m.d.hunger * 0.3 + FAM.bond * 0.05 };
+}, run: function* (m) {
+  const p = m.partner(); m.begMateT = m.t; if (dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy) > 120 && !(yield* m.toKin(p, 45))) return;
+  for (let i = 0; i < rndi(2, 3); i++) { yield* m.face(p.b.x); m.say('beg', { val: 0.4, aro: 0.6 }, { n: rndi(2, 4), vol: 0.8 }); yield* m.doG(G.beg()); if (m.b.held || p.m.task && p.m.task.name === 'feedMate') break; yield* m.wait(rnd(0.4, 1)); }
+  if (p.m.task && p.m.task.name === 'feedMate') yield* m.waitFor(() => m.b.held || !(p.m.task && p.m.task.name === 'feedMate'), 12);
+} });
 BEH({ name: 'buildNest', lock: 4, score: m => {
   const N = FAM.nest; if (!m.isParent() || !N || N.stage !== 'build' || !calm(m)) return null;
-  return { s: 0.32 + (1 - m.d.hunger) * 0.15 };
+  return { s: (0.32 + (1 - m.d.hunger) * 0.15) * (0.4 + 0.6 * m.near(NEST.x, 1500)) };
 }, run: function* (m) {
   const b = m.b, N = FAM.nest;
   // a stick from the ground, else snap a twig from the tree
@@ -294,7 +336,7 @@ BEH({ name: 'buildNest', lock: 4, score: m => {
   for (const o of OBJS) { if (o.type !== 'stick' || o.held || o.cached || o.inJar || o.removed || o.inWater) continue; const d = dist(o.x, o.y, b.x, b.y); if (d < bd && (!Hand.present || dist(o.x, o.y, Hand.x, Hand.y) > m.tolerance())) { bd = d; st = o; } }
   if (st) { yield* m.orient(st); if (!(yield* m.fetch(st))) return; }
   else {
-    const p = m.pickSpot('perch', p => -Math.abs(p.x - NEST.x) * 0.3 + rnd(0, 200)); yield* m.goTo(p.x, p.surf); if (!b.grounded) return;
+    const p = m.pickSpot('rest', p => (TREE.perches.includes(p.surf) && p.surf !== NEST.surf ? 0 : -1e4) - Math.abs(p.x - NEST.x) * 0.3 + rnd(0, 200)); yield* m.goTo(p.x, p.surf); if (!b.grounded) return; // (twigs are snapped off the nest tree's other limbs)
     for (let i = 0; i < 3; i++) { const px = b.x + b.F * 14; yield* m.peck(px, b.surf.top(px) ?? b.y, 'wood', 0.6); }
     jostleCrown(b.x, b.y, 0.8); Snd.knock && Snd.knock(b.x, b.y, 0.3); const [bx, by] = b.beakPoint(0.7); b.grab(spawn('stick', bx, by));
   }
@@ -315,11 +357,12 @@ BEH({ name: 'incubate', pri: 2, lock: 12, score: m => {
   const N = FAM.nest; if (!m.isParent() || !N || m.e.fear > 0.45) return null;
   const brooding = N.stage === 'rear' && N.chicks.some(c => c.g < 0.35);
   if (!(N.eggs > 0 && (N.stage === 'lay' || N.stage === 'incubate') || brooding)) return null;
+  // she does the sitting (he feeds her there); he only covers eggs or small young left bare for a while
   const sit = nestSitter(); if (sit && sit.b === m.b) return { s: 0.5 };
-  const p = m.partner(); const theirTurn = sit && sit.m && sit.m.task && sit.m.task.name === 'incubate' && sit.m.t - sit.m.task.t0 > 70; // relief after a long sit
-  if (sit && !theirTurn) return null;
-  return { s: (sit ? 0.32 : 0.55) * (1 - m.d.hunger * 0.6) * (W.night > 0.5 && m.role !== 'mate' && p ? 0.3 : 1) };
-}, run: function* (m) { yield* FAMB.sit(m, W.night > 0.5 ? rnd(60, 120) : rnd(45, 95), false); } });
+  if (m.role !== 'mate') return !sit && FAM.bareT > 20 && W.night < 0.5 ? { s: 0.42 } : null;
+  if (sit && sit.role === 'mate') return null; // (he is keeping them warm: she takes over at once)
+  return { s: (sit ? 0.5 : 0.6) * (1 - m.d.hunger * 0.5) };
+}, run: function* (m) { yield* FAMB.sit(m, m.role !== 'mate' ? rnd(15, 35) : rnd(60, 120), false); } });
 // settle on the nest for a while (laying, sitting the eggs, or brooding small chicks); hand over when relieved
 FAMB.sit = function* (m, dur, laying) {
   const b = m.b, N = FAM.nest; if (!N) return;
@@ -351,7 +394,10 @@ BEH({ name: 'feedChicks', lock: 6, score: m => {
   if (nestSitter() && nestSitter().b === m.b && chance(0.5)) return null;
   return { s: 0.25 + need * 0.5 - m.d.hunger * 0.15 };
 }, run: function* (m) {
-  const b = m.b, N = FAM.nest; const o = yield* m.getMorsel(); if (!o || FAM.nest !== N || N.stage !== 'rear') { if (b.held === o && o) yield* m.eatHeld(); return; }
+  const b = m.b, N = FAM.nest; const o = yield* m.getMorsel(NEST.x); if (!o || FAM.nest !== N || N.stage !== 'rear') { if (b.held === o && o) yield* m.eatHeld(); return; }
+  // a parent brings a throatful, enough for two or three of the brood: a few more bites gathered here first
+  let more = b.surf === GROUND ? rndi(0, Math.min(2, N.chicks.length - 1)) : 0;
+  for (let k = 0; k < more * 2 && b.grounded; k++) { const px = b.x + b.F * rnd(12, 18); yield* m.peck(px, groundAt(px), 'soil', 0.5); }
   yield* m.goTo(NEST.x + (sign(b.x - NEST.x) || 1) * 30, NEST.surf, { exact: true });
   if (!b.grounded || b.surf !== NEST.surf || b.held !== o) return;
   yield* m.face(NEST.x);
@@ -360,6 +406,13 @@ BEH({ name: 'feedChicks', lock: 6, score: m => {
   for (let k = 0; k < 6; k++) { b.reach = [cx, NEST.y - 18 - c.g * 8]; yield* m.wait(0.1); }
   if (b.held === o) { b.held = null; o.held = null; removeObj(o); c.h = Math.max(0, c.h - 0.55); Snd.gulp(cx, NEST.y - 8); }
   b.reach = null; yield* m.wait(rnd(0.5, 1.2));
+  const fed = new Set([c]);
+  while (more-- > 0 && FAM.nest === N && N.stage === 'rear') { // bring up the next bite for the next gaping mouth
+    const q = N.chicks.filter(q => !fed.has(q) && q.h > 0.2).sort((p, r) => r.h - p.h)[0]; if (!q) break; fed.add(q);
+    yield* m.doG(G.swallow()); const qx = chickX(N.chicks.indexOf(q), N.chicks.length);
+    for (let k = 0; k < 5; k++) { b.reach = [qx, NEST.y - 18 - q.g * 8]; yield* m.wait(0.1); } b.reach = null;
+    q.h = Math.max(0, q.h - 0.5); Snd.gulp(qx, NEST.y - 8); yield* m.wait(rnd(0.4, 0.9));
+  }
   // a quick check on the others, then off again
   if (chance(0.4)) { b.reach = [NEST.x, NEST.y - 16]; yield* m.wait(0.4); b.reach = null; }
 } });
@@ -370,24 +423,30 @@ BEH({ name: 'guardNest', pri: 3, lock: 4, score: m => {
   return { s: 0.7 + m.P.bold * 0.3, arg: sq ? 'sq' : 'hand' };
 }, run: function* (m, who) {
   const b = m.b; m.say('alarm', { val: -0.6, aro: 0.9 }, { n: 3 });
-  const tx = who === 'sq' ? SQ.x : Hand.x; const p = m.pickSpot('perch', p => -Math.abs(p.x - (NEST.x + (tx - NEST.x) * 0.5)) - Math.abs(p.surf.top(p.x) - NEST.y) * 0.5); yield* m.goTo(p.x, p.surf, { quick: true });
+  const tx = who === 'sq' ? SQ.x : Hand.x; const p = m.pickSpot('rest', p => (TREE.perches.includes(p.surf) ? 0 : -400) - Math.abs(p.x - (NEST.x + (tx - NEST.x) * 0.5)) - Math.abs(p.surf.top(p.x) - NEST.y) * 0.5); yield* m.goTo(p.x, p.surf, { quick: true });
   for (let i = 0; i < 4; i++) { m.lockGaze(who === 'sq' ? 'sq' : 'hand', 2, 3); yield* m.face(who === 'sq' ? SQ.x : Hand.x); yield* m.doG(G.threat(rnd(0.8, 1.3))); m.say(chance(0.5) ? 'rattle' : 'squawk', { val: -0.7, aro: 0.9 }); yield* m.wait(rnd(0.3, 0.8));
     if (who === 'sq' && dist(SQ.x, SQ.y, NEST.x, NEST.y) > 220 || who === 'hand' && (!Hand.present || dist(Hand.x, Hand.y, NEST.x, NEST.y) > 220)) break; }
   if (who === 'hand') m.trustDelta(-0.01, 'near the nest');
 } });
 // the young one: begs from its parents and keeps near them
 BEH({ name: 'begParent', score: m => {
-  if (m.role !== 'juv' || m.b.juv.age > 0.85 || m.d.hunger < 0.3 || W.night > 0.5 || m.e.fear > 0.4) return null; const p = nearestParent(m.b); if (!p) return null;
-  return { s: (m.d.hunger - 0.15) * (1.3 - m.b.juv.age) * 1.3, arg: p };
+  if (m.role !== 'juv' || m.b.juv.age > 0.85 || m.d.hunger < 0.3 || W.night > 0.5 || m.e.fear > 0.4) return null; const p = nearestParent(m.b, true); if (!p) return null;
+  const d = dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy); if (d > 900 || p.m && p.m.task && p.m.task.name === 'feedYoung') return null; // (too far to beg at: it follows first; already being fed: it waits)
+  return { s: (m.d.hunger - 0.15) * (1.3 - m.b.juv.age) * 1.3 * (d < 300 ? 1 : 0.7), arg: p };
 }, run: function* (m, p) {
   if (dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy) > 80) { if (!(yield* m.toKin(p, 40))) return; }
   for (let i = 0; i < rndi(2, 4); i++) { yield* m.face(p.b.x); m.say('beg', { val: 0.3, aro: 0.7 }, { n: rndi(3, 5) }); yield* m.doG(G.beg()); if (m.b.held) break; yield* m.wait(rnd(0.3, 0.9)); }
 } });
 BEH({ name: 'followParent', score: m => {
-  if (m.role !== 'juv' || m.b.juv.age > 0.95 || m.e.fear > 0.5) return null; const p = nearestParent(m.b); if (!p) return null;
-  const d = dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy); if (d < 220 || !p.b.grounded) return null;
-  return { s: clamp((d - 200) / 600) * (1 - m.b.juv.age) * 0.6, arg: p };
-}, run: function* (m, p) { yield* m.toKin(p, 55); yield* m.wait(rnd(1, 3)); } });
+  if (m.role !== 'juv' || m.e.fear > 0.5 || W.night > 0.5) return null; const p = nearestParent(m.b); if (!p) return null;
+  const d = dist(p.b.cx, p.b.cy, m.b.cx, m.b.cy); if (d < 240 || !p.b.grounded) return null;
+  const young = 1 - smoothstep(0.55, 1.05, m.b.juv.age); // a grown young bird still keeps loosely with the family
+  return { s: clamp((d - 200) / 500) * (0.25 + 0.55 * young) + (d > 1200 ? 0.1 : 0), arg: p };
+}, run: function* (m, p) {
+  if (chance(0.5)) m.say('contact', { val: 0.3, aro: 0.5 }, { n: 1, vol: 0.7 }); // calls as it goes after them
+  if (p.b.surf === NEST.surf && parentBusy(p)) { const q = m.pickSpot('rest', q => -Math.abs(q.x - p.b.x) * 0.4 + rnd(0, 80) - (q.surf === NEST.surf ? 200 : 0)); yield* m.goTo(q.x, q.surf); } // near the sitting parent, not on the nest
+  else yield* m.toKin(p, rnd(50, 110));
+  yield* m.wait(rnd(1, 3)); } });
 
 // sleep: a sitting bird sleeps on the nest; otherwise roost near its mate
 function famRoostBias(m, p) {

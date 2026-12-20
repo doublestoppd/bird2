@@ -2,6 +2,12 @@
 const PLACES = { // named places the bird knows about
   roost: () => ({ x: 712, surf: SURFMAP.branch1 || TREE.perches[1] }),
 };
+// the day's rhythm: feeding is busiest after dawn and again in the late afternoon, with a lull through the middle of the
+// day when they sit about, preen and sun themselves (1 = an ordinary hour)
+const FEED_TASKS = new Set(['eat', 'berries', 'forage', 'cache', 'retrieve', 'crackNut', 'hunt', 'acorns', 'sunflower', 'feeder', 'explore', 'patrol']);
+const REST_TASKS = new Set(['idle', 'preen', 'sunbathe']);
+const bump = (t, c, w) => Math.exp(-(((t - c) / w) ** 2));
+function dayActivity() { const t = W.dayT; return 1 + 0.35 * bump(t, 0.3, 0.06) - 0.28 * bump(t, 0.52, 0.07) + 0.15 * bump(t, 0.7, 0.05); }
 function defaultMemory() {
   const r = Math.random;
   return {
@@ -287,8 +293,8 @@ class Mind {
     if (this.task && this.decideT > 0) return;
     this.decideT = rnd(0.7, 1.6);
     const cands = [];
-    const fm = this.failMemo || (this.failMemo = {});
-    for (const B of BEHAVIORS) { if (this.allows && !this.allows(B.name)) continue; let r; try { r = B.score(this); } catch (err) { console.error(B.name, err); r = null; } if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
+    const fm = this.failMemo || (this.failMemo = {}), act = dayActivity();
+    for (const B of BEHAVIORS) { if (this.allows && !this.allows(B.name)) continue; let r; try { r = B.score(this); } catch (err) { console.error(B.name, err); r = null; } if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12) * (FEED_TASKS.has(B.name) ? act : REST_TASKS.has(B.name) ? 2 - act : 1); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; cands.push(r); } }
     cands.sort((p, q) => q.s - p.s);
     this.cands = cands;
     const best = cands[0];
@@ -329,12 +335,18 @@ class Mind {
     const b = this.b; if (this.task && this.task.name === 'sleep') return;
     this.vocalT -= dt; this.subsongT -= dt;
     if (this.vocalT < 0) {
-      this.vocalT = rnd(8, 26) / (0.5 + this.P.vocal);
+      // loudest after dawn, quieter through the midday lull, and hushed near a nest with eggs or young in it (a nesting jay is secretive)
+      const hush = typeof FAM !== 'undefined' && nestHasYoung() && Math.abs(b.x - NEST.x) < 450 ? 2.5 : 1;
+      this.vocalT = rnd(8, 26) / (0.5 + this.P.vocal) * hush / dayActivity() ** 1.5;
       const m = b.mood;
-      if (this.e.fear > 0.5) return;
+      if (this.e.fear > 0.5 || hush > 1 && chance(0.5)) return;
       if (!Hand.present && this.hand.absentT > 30 && this.mem.trust > 0.3 && chance(0.4)) { this.say('contact', { val: 0.1, aro: 0.45 }, { n: rndi(2, 3) }); this.lockGaze({ x: b.x + rnd(-300, 300), y: b.y - 50 }, 1); return; }
-      const r = Math.random();
-      if (r < 0.35) this.say('tuk', m, { vol: 0.6 }); else if (r < 0.55) this.say('kraa', m, { vol: 0.75 }); else if (r < 0.7 && m.val > 0.2) this.say('bell', m); else if (r < 0.8 && this.e.content > 0.4) this.say('purr', m); else if (r < 0.9) this.say('rattle', m, { vol: 0.6 });
+      const r = Math.random(), still = b.grounded && !b.action && !b.gest.length && b.surf && b.surf.kind !== 'hand';
+      if (r < 0.33) this.say('tuk', m, { vol: 0.6 });
+      else if (r < 0.58) { if (this.say('kraa', m, { vol: 0.75, n: chance(0.4) ? 2 : 1 })) { b.sp.crest.kick(7); if (still && chance(0.5)) b.gesture('tailflick', 0.4, G.tailflick().fn); } } // the jay call: crest up, often doubled
+      else if (r < 0.72 && m.val > 0.2) { if (this.say('bell', m) && still) { const bob = G.bob(); b.gesture('pump', 0.9, (b, u, T) => bob.fn(b, (u * 2) % 1, T)); } } // the bell call, bobbing up and down with it
+      else if (r < 0.8 && this.e.content > 0.4) this.say('purr', m);
+      else if (r < 0.9 && chance(this.role === 'mate' ? 1 : 0.2)) this.say('rattle', m, { vol: 0.6 }); // the dry rattle is mostly the female's
     }
     if (this.subsongT < 0) {
       this.subsongT = rnd(35, 90);
