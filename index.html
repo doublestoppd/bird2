@@ -5258,6 +5258,10 @@ Mind.prototype.goTo = function* (x, surf, o = {}) {
   const b = this.b; if (!surf) return;
   x = clamp(x, surf.x0 + 3, surf.x1 - 3);
   if (!standable(x, surf)) { for (let k = 1; k < 12; k++) { if (standable(x + k * 6, surf)) { x += k * 6; break; } if (standable(x - k * 6, surf)) { x -= k * 6; break; } } }
+  if (!o.exact && !surf.dynamic) { /* room for each other: never land in another jay's body (side by side, a little apart) */
+    const GAP = 27 * ((b.bs || B_SCALE) / B_SCALE);
+    for (let it = 0; it < 3; it++) { let c = null; for (const f of FLOCK) { const q = f.b; if (q === b) continue; const qa = q.action, qx = q.grounded && q.surf === surf ? q.x : qa && qa.surf === surf && isFinite(qa.tx) ? qa.tx : null; if (qx !== null && Math.abs(qx - x) < GAP) c = qx; }
+      if (c === null) break; const side = x >= c ? 1 : -1; let nx = c + side * GAP; if (!(nx > surf.x0 + 3 && nx < surf.x1 - 3 && standable(nx, surf))) nx = c - side * GAP; if (nx > surf.x0 + 3 && nx < surf.x1 - 3 && standable(nx, surf)) x = nx; else break; } }
   if (b.action instanceof Fly && b.action.ph === 'fly') { b.action.setTarget(b, x, surf); const a = b.action; while (!a.done && b.action === a) yield; if (b.surf === surf && Math.abs(b.x - x) < 4) return; }
   while (b.action && !(b.action instanceof Walk) && !(b.action instanceof Hover)) yield;
   if (!b.surf || b.mode === 'fly') { const a = new Fly(b, x, surf, { air: true }); b.action = a; while (!a.done && b.action === a) yield; return; }
