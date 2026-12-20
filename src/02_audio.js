@@ -262,7 +262,18 @@ const Snd = {
   startAmbience() {
     const ctx = this.ctx, t = this.t();
     const mkLoop = (buf, rate = 1) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(t, Math.random()); return s; };
-    // (no wind and no rustle of leaves: the meadow's air is quiet)
+    // wind body
+    // wind: not a constant bed but now and then a soft, breathy gust that swells and dies away (pink noise through a gentle
+    // band-pass, panned to where it seems to come from); calm air is close to silent
+    const w = mkLoop(this.pink, 0.8); this.windBP = this.filt('bandpass', 520, 0.55); this.windLP = this.filt('lowpass', 1400, 0.5); this.windG = ctx.createGain(); this.windG.gain.value = 0;
+    w.connect(this.windBP); this.windBP.connect(this.windLP); this.windLP.connect(this.windG);
+    if (ctx.createStereoPanner) { this.windPan = ctx.createStereoPanner(); this.windG.connect(this.windPan); this.windPan.connect(this.amb); } else this.windG.connect(this.amb);
+    this.puff = null; this.nextPuff = rnd(8, 20);
+    // leaves
+    const l = mkLoop(this.pink, 0.9); this.leafBP = this.filt('bandpass', 3000, 0.7); this.leafG = ctx.createGain(); this.leafG.gain.value = 0.0;
+    const leafHP = this.filt('highpass', 1800, 0.5);
+    l.connect(leafHP); leafHP.connect(this.leafBP); this.leafBP.connect(this.leafG);
+    if (ctx.createStereoPanner) { this.leafPan = ctx.createStereoPanner(); this.leafG.connect(this.leafPan); this.leafPan.connect(this.amb); } else this.leafG.connect(this.amb);
     // rain
     const r = mkLoop(this.pink, 1); const rh = this.filt('highpass', 500, 0.5), rl = this.filt('lowpass', 7000, 0.5); this.rainG = ctx.createGain(); this.rainG.gain.value = 0;
     r.connect(rh); rh.connect(rl); rl.connect(this.rainG); this.rainG.connect(this.amb);
@@ -274,6 +285,19 @@ const Snd = {
   },
   ambience(dt, env) { // env: {wind, gust, rain, night, waterX, waterY, dayT}
     if (!this.ok) return; const t = this.t();
+    const wind = env.wind;
+    // gusts: every so often (more often when it is windy), a breath of wind rises over two or three seconds, holds, and
+    // fades over four or five, with a light stir of leaves riding on it; between them, all but silence
+    const wk = Math.min(wind, 1.2);
+    this.nextPuff -= dt;
+    if (!this.puff && this.nextPuff < 0) { const up = rnd(1.8, 3.2), hold = rnd(0.5, 2), down = rnd(3.5, 5.5); this.puff = { t: 0, up, hold, down, dur: up + hold + down, lvl: (0.006 + 0.01 * wk) * rnd(0.7, 1.1), f: rnd(380, 650), pan: rnd(-0.6, 0.6) }; this.nextPuff = rnd(14, 40) / (0.6 + wk); }
+    let e = 0; const P = this.puff;
+    if (P) { P.t += dt; e = P.t < P.up ? Math.sin(P.t / P.up * PI / 2) ** 2 : P.t < P.up + P.hold ? 1 : Math.cos(clamp((P.t - P.up - P.hold) / P.down) * PI / 2) ** 2; if (P.t > P.dur) this.puff = null; }
+    this.windG.gain.setTargetAtTime(0.0015 + (P ? P.lvl * e : 0), t, 0.25);
+    if (P) { this.windBP.frequency.setTargetAtTime(P.f * (0.85 + 0.3 * e), t, 0.4); if (this.windPan) this.windPan.pan.setTargetAtTime(P.pan * (1 - e * 0.3), t, 0.6); }
+    this.leafG.gain.setTargetAtTime(P ? 0.006 * e * e * (0.5 + wk * 0.5) : 0, t, 0.3);
+    this.leafBP.frequency.setTargetAtTime(2600 + 800 * e, t, 0.5);
+    if (this.leafPan && P) this.leafPan.pan.setTargetAtTime(P.pan * 0.8, t, 0.5);
     this.rainG.gain.setTargetAtTime(env.rain * 0.08, t, 1.2);
     const ws = this.spatial(env.waterX, env.waterY);
     this.waterG.gain.setTargetAtTime(0.012 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
