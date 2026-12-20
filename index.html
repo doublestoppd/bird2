@@ -225,13 +225,27 @@ const Snd = {
   startMusic() {
     if (this.musicSrc || typeof MUSIC_B64 === 'undefined' || /[?&]nomusic\b/.test(location.search)) return;
     const ctx = this.ctx; this.musicSrc = 'loading';
+    if (this.musicBuf) { this.playMusic(this.musicBuf); return; } // decoded once; a rebuilt context reuses it
     let ab; try { const bin = atob(MUSIC_B64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); ab = u.buffer; } catch (e) { return; }
-    const ok = buf => {
-      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-      this.musicG = ctx.createGain(); this.musicG.gain.value = 0; src.connect(this.musicG); this.musicG.connect(this.master);
-      src.start(); this.musicSrc = src; this.musicG.gain.setTargetAtTime(this.MUSIC_VOL, ctx.currentTime, 2.5); // fade in
-    };
+    const ok = buf => { if (this.ctx !== ctx) return; this.musicBuf = buf; this.playMusic(buf); };
     const p = ctx.decodeAudioData(ab, ok, () => { this.musicSrc = null; }); if (p && p.catch) p.catch(() => { this.musicSrc = null; });
+  },
+  playMusic(buf) { // from where it had got to, if the context was rebuilt mid-play
+    const ctx = this.ctx, src = ctx.createBufferSource(), pos = (this.musicPos || 0) % buf.duration; src.buffer = buf; src.loop = true;
+    this.musicG = ctx.createGain(); this.musicG.gain.value = 0; src.connect(this.musicG); this.musicG.connect(this.master);
+    src.start(0, pos); this.musicSrc = src; this.musicT0 = ctx.currentTime - pos; this.musicG.gain.setTargetAtTime(this.MUSIC_VOL, ctx.currentTime, 2.5); // fade in
+  },
+  // iOS Safari can hand back a dead audio context after the page has been in the background (switching apps, a call): it
+  // stays silent, sometimes while claiming to run, and won't recover by itself. So the context is thrown away and built
+  // afresh inside the next tap. Voices keep their memory; times they kept on the old clock are moved onto the new one.
+  rebuild() {
+    const old = this.ctx; if (!old) { this.init(); return; }
+    const T = old.currentTime;
+    if (this.musicSrc && this.musicSrc.buffer) this.musicPos = (T - this.musicT0) % this.musicSrc.buffer.duration;
+    for (const v of this.voices || []) { v.envs.length = 0; v.busyUntil = 0; v.subsongUntil = 0; for (const k in v.lastCall) v.lastCall[k] -= T; for (const k in v.heard) v.heard[k].last -= T; }
+    try { old.onstatechange = null; old.close(); } catch (e) { }
+    this.ctx = null; this._ok = false; this.musicSrc = null; this.musicG = null; this.vocalEnvs = [];
+    this.init();
   },
   makeIR(sec, decay) {
     const ctx = this.ctx, sr = ctx.sampleRate, n = Math.floor(sec * sr), buf = ctx.createBuffer(2, n, sr);
@@ -516,7 +530,7 @@ const MUSIC_B64 = 'SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA/
 // ===== 03_voice.js =====
 // ---------- the bird's voice: a small repertoire of synthesized calls with emotional prosody ----------
 class Voice {
-  constructor(sig) { this.sig = sig; this.envs = []; this.busyUntil = 0; this.lastCall = {}; this.heard = {}; this.subsongUntil = 0; }
+  constructor(sig) { this.sig = sig; this.envs = []; this.busyUntil = 0; this.lastCall = {}; this.heard = {}; this.subsongUntil = 0; (Snd.voices || (Snd.voices = [])).push(this); if (Snd.voices.length > 40) Snd.voices.shift(); }
   get busy() { return Snd.ok && Snd.t() < this.busyUntil; }
   hear(token, w = 1) { // remember sounds for later mimicry
     const h = this.heard[token] || (this.heard[token] = { n: 0, last: 0 }); h.n += w; h.last = Snd.t();
@@ -8348,14 +8362,14 @@ function boot() {
   // going *down* does not count). Try on each of those until the audio is running; meanwhile a small label invites a tap.
   const sndEl = document.getElementById('snd'), evs = ['pointerup', 'touchend', 'click', 'keydown'];
   const unlock = () => {
-    if (document.hidden) return; Snd.init(); const c = Snd.ctx; if (!c) return; if (c.state === 'running') { done(); return; }
+    if (document.hidden) return; if (Snd.stale && started) { Snd.stale = false; Snd.rebuild(); setTimeout(checkAlive, 900); } Snd.init(); const c = Snd.ctx; if (!c) return; if (c.state === 'running') { done(); return; }
     try { const src = c.createBufferSource(); src.buffer = c.createBuffer(1, 1, 22050); src.connect(c.destination); src.start(0); } catch (e) { } // a silent blip wakes older iOS
     if (c.state === 'running') done(); else c.resume().then(() => { if (c.state === 'running') done(); }, () => { });
   };
-  const done = () => { sndEl.classList.remove('on'); if (Snd.ctx && !Snd.ctx.onstatechange) Snd.ctx.onstatechange = () => { if (Snd.ctx.state !== 'running' && !document.hidden) setTimeout(() => { if (Snd.ctx.state !== 'running' && !document.hidden) sndEl.classList.add('on'); }, 800); else if (Snd.ctx.state === 'running') sndEl.classList.remove('on'); }; };
+  const done = () => { sndEl.classList.remove('on'); if (Snd.ctx && !Snd.ctx.onstatechange) Snd.ctx.onstatechange = () => { if (Snd.ctx.state === 'interrupted') Snd.stale = true; if (Snd.ctx.state !== 'running' && !document.hidden) setTimeout(() => { if (Snd.ctx.state !== 'running' && !document.hidden) sndEl.classList.add('on'); }, 800); else if (Snd.ctx.state === 'running' && !Snd.stale) sndEl.classList.remove('on'); }; };
   for (const ev of evs) window.addEventListener(ev, unlock, true);
   const checkSnd = () => setTimeout(() => { if (!Snd.ctx || Snd.ctx.state !== 'running') sndEl.classList.add('on'); }, 1500); // offer a tap for sound only if Start didn't manage it
-  setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running') done(); }, 600); // however it started, hide the label once sound is on
+  setInterval(() => { if (Snd.ctx && Snd.ctx.state === 'running' && !Snd.stale) done(); }, 600); // however it started, hide the label once sound is on
   // Start must be a click (or Enter / Space): browsers, iOS above all, only let sound begin inside such a gesture
   document.getElementById('start').addEventListener('click', go);
   window.addEventListener('keydown', e => { if (!started && (e.key === 'Enter' || e.key === ' ')) go(e); });
@@ -8367,7 +8381,17 @@ function boot() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
+  // Back from the background: try to carry on. On iOS the context can come back dead (silent, even while 'running'), so
+  // there it is always rebuilt at the next tap, and the label asks for one; elsewhere it is rebuilt only if its clock has
+  // stopped. (A rebuilt context picks the music up where it was.)
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let hiddenAt = 0;
+  const checkAlive = () => { const c = Snd.ctx; if (!c || !started || document.hidden) return; const t0 = c.currentTime;
+    setTimeout(() => { if (Snd.ctx === c && !document.hidden && (c.state !== 'running' || c.currentTime - t0 < 0.1)) { Snd.stale = true; sndEl.classList.add('on'); } }, 450); };
+  const back = () => { if (!Snd.ctx || !started) return; Snd.ctx.resume().catch(() => { });
+    if (IOS && performance.now() - hiddenAt > 400) { Snd.stale = true; sndEl.classList.add('on'); } else setTimeout(checkAlive, 400); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else back(); });
+  window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
   window.__az = { CLOUDS, layerZoom, WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }

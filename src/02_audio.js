@@ -47,13 +47,27 @@ const Snd = {
   startMusic() {
     if (this.musicSrc || typeof MUSIC_B64 === 'undefined' || /[?&]nomusic\b/.test(location.search)) return;
     const ctx = this.ctx; this.musicSrc = 'loading';
+    if (this.musicBuf) { this.playMusic(this.musicBuf); return; } // decoded once; a rebuilt context reuses it
     let ab; try { const bin = atob(MUSIC_B64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); ab = u.buffer; } catch (e) { return; }
-    const ok = buf => {
-      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-      this.musicG = ctx.createGain(); this.musicG.gain.value = 0; src.connect(this.musicG); this.musicG.connect(this.master);
-      src.start(); this.musicSrc = src; this.musicG.gain.setTargetAtTime(this.MUSIC_VOL, ctx.currentTime, 2.5); // fade in
-    };
+    const ok = buf => { if (this.ctx !== ctx) return; this.musicBuf = buf; this.playMusic(buf); };
     const p = ctx.decodeAudioData(ab, ok, () => { this.musicSrc = null; }); if (p && p.catch) p.catch(() => { this.musicSrc = null; });
+  },
+  playMusic(buf) { // from where it had got to, if the context was rebuilt mid-play
+    const ctx = this.ctx, src = ctx.createBufferSource(), pos = (this.musicPos || 0) % buf.duration; src.buffer = buf; src.loop = true;
+    this.musicG = ctx.createGain(); this.musicG.gain.value = 0; src.connect(this.musicG); this.musicG.connect(this.master);
+    src.start(0, pos); this.musicSrc = src; this.musicT0 = ctx.currentTime - pos; this.musicG.gain.setTargetAtTime(this.MUSIC_VOL, ctx.currentTime, 2.5); // fade in
+  },
+  // iOS Safari can hand back a dead audio context after the page has been in the background (switching apps, a call): it
+  // stays silent, sometimes while claiming to run, and won't recover by itself. So the context is thrown away and built
+  // afresh inside the next tap. Voices keep their memory; times they kept on the old clock are moved onto the new one.
+  rebuild() {
+    const old = this.ctx; if (!old) { this.init(); return; }
+    const T = old.currentTime;
+    if (this.musicSrc && this.musicSrc.buffer) this.musicPos = (T - this.musicT0) % this.musicSrc.buffer.duration;
+    for (const v of this.voices || []) { v.envs.length = 0; v.busyUntil = 0; v.subsongUntil = 0; for (const k in v.lastCall) v.lastCall[k] -= T; for (const k in v.heard) v.heard[k].last -= T; }
+    try { old.onstatechange = null; old.close(); } catch (e) { }
+    this.ctx = null; this._ok = false; this.musicSrc = null; this.musicG = null; this.vocalEnvs = [];
+    this.init();
   },
   makeIR(sec, decay) {
     const ctx = this.ctx, sr = ctx.sampleRate, n = Math.floor(sec * sr), buf = ctx.createBuffer(2, n, sr);
