@@ -292,7 +292,8 @@ function render() {
   const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
   View.frame++; tileBudget = View.frame < 3 ? 999 : 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  drawSky(ctx);
+  const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
+  drawSky(S);
   M('sky');
   Ambient.drawSky(ctx);
   drawStatic(ctx);
@@ -304,44 +305,45 @@ function render() {
   PROPS.draw(ctx); worldXform(ctx, 1); drawGrass(ctx, GRASS.base, false);
   M('grassb');
   // things lying under the water are drawn first, so the water itself tints them like the pond bed
-  for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o);
+  for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(S, o);
   // pond with reflections
-  Water.drawBody(ctx);
-  if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(ctx);
+  Water.drawBody(S);
+  if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(S);
   for (const f of FLOCK) { const b = f.b; if (b.cx > W.wx0 - 80 && b.cx < W.wx1 + 80 && b.cy > W.waterY - 260) {
     ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = b.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; withBird(b, () => drawBird(ctx, p, { mirror: true })); p.cy = save; ctx.restore();
   } }
   if (SQ.visible && SQ.x > W.wx0 - 70 && SQ.y > W.waterY - 120 && SQ.loc.k !== 'd') { ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; ctx.translate(0, 2 * W.waterY); ctx.scale(1, -1); drawSquirrel(ctx, SQ, { mirror: true }); ctx.restore(); }
   ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
-  Water.drawSurface(ctx); Water.drawFall(ctx);
+  Water.drawSurface(S); Water.drawFall(S);
   M('water');
   drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); M('flowers');
-  drawJarBack(ctx); for (const o of OBJS) if (o.inJar && !o.held) drawObj(ctx, o); drawJarFront(ctx);
-  drawTin(ctx);
+  drawJarBack(S); for (const o of OBJS) if (o.inJar && !o.held) drawObj(S, o); drawJarFront(S);
+  drawTin(S);
   M('objs');
   // cached items show as tiny mounds
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
-  for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
+  for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(S, o); }
   // squirrel
-  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, SQ); }
+  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) drawPuppet(ctx, SQ.x - 85, SQ.y - 115, SQ.x + 85, SQ.y + 25, g => drawSquirrel(g, SQ)); else drawSquirrel(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, SQ); }
   M('squirrel');
   // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
-  drawNestBack(ctx); drawVisitors(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx);
+  drawNestBack(S);
+  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 42, v.y - 44, v.x + 42, v.y + 12, g => drawVisitor(g, v, false)); } else drawVisitors(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx);
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
-    const down = sitsIn(b) ? 7 : 0; if (down) { ctx.save(); ctx.translate(0, down); } // settled down into the cup
-    withBird(b, () => drawBird(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, b.pose));
-    if (down) ctx.restore();
-    if (b.held) drawObj(ctx, b.held);
+    const down = sitsIn(b) ? 7 : 0; // settled down into the cup
+    if (STORY.on) drawPuppet(ctx, b.cx - 100 * sz, b.cy - 90 * sz + down, b.cx + 100 * sz, b.cy + 72 * sz + down, g => { g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); });
+    else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, b.pose)); if (down) ctx.restore(); }
+    if (b.held) drawObj(S, b.held);
     if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
   }
-  drawNestFront(ctx);
+  drawNestFront(S);
   M('bird');
   drawGrass(ctx, GRASS.front, true);
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx);
   M('fol');
-  Hand.draw(ctx); if (Hand.holding) drawObj(ctx, Hand.holding);
+  Hand.draw(S); if (Hand.holding) drawObj(S, Hand.holding);
   M('hand');
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
   if (!SK.shafts) drawShafts(ctx);

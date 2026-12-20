@@ -1,4 +1,5 @@
 // ---------- looks: the scene repainted in a few different ways ----------
+// - storybook (the default): a pop-up book of printed card (see 05c_story.js)
 // - painted: brushwork laid into the scenery as it is drawn (see 05b_paint.js): crisp, at no cost per frame
 // The rest are small shaders run over each finished frame on the GPU:
 //  - oil paint: strokes laid along the forms (directions from the image's own edges), bristle ridges catching the light,
@@ -9,8 +10,8 @@
 //    a filmic grade (cool shadows, warm highlights), and a little lens softness and colour fringing toward the edges
 // The brush button (top right), the 'w' key or ?style=… steps through or picks one; the choice is remembered. A device
 // that can't keep up with a shader, or has no WebGL, gets the plain look.
-const STYLES = ['off', 'painted', 'oil', 'glass', 'cinematic'];
-const STYLE_NAME = { off: 'plain', painted: 'painted', oil: 'oil paint', glass: 'stained glass', cinematic: 'cinematic light' };
+const STYLES = ['storybook', 'off', 'painted', 'oil', 'glass', 'cinematic'];
+const STYLE_NAME = { storybook: 'storybook', off: 'plain', painted: 'painted', oil: 'oil paint', glass: 'stained glass', cinematic: 'cinematic light' };
 const STYLE_PAPER = { oil: true, glass: true }; // (no film grain over these)
 const SH_HEAD = `uniform sampler2D T; uniform sampler2D P; uniform vec2 R; uniform float S; uniform float K; uniform float N; varying vec2 uv;
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
@@ -133,8 +134,8 @@ const WC = {
     if (!STYLES.includes(style)) style = 'off';
     if (SH[style]) { if (!this.init()) style = 'off'; else try { this.program(style); } catch (err) { console.warn(err.message); style = 'off'; } }
     if (style !== this.style) this.k = 0; // each new look fades in from the plain one
-    this.style = style; this.on = !!SH[style]; this.slowT = 0; PAINT.set(style === 'painted');
-    if (remember) try { localStorage.setItem('azurine.style', style); } catch (e) { }
+    this.style = style; this.on = !!SH[style]; this.slowT = 0; PAINT.set(style === 'painted'); STORY.set(style === 'storybook');
+    if (remember) try { localStorage.setItem('azurine.look', style); } catch (e) { }
     if (this.on && this.cv) this.cv.style.display = 'block'; WCButton.sync();
   },
   next() { let i = STYLES.indexOf(this.style); do i = (i + 1) % STYLES.length; while (!this.ok && SH[STYLES[i]]); this.set(STYLES[i]); WCButton.label(STYLE_NAME[this.style]); },
@@ -179,12 +180,12 @@ const WCButton = {
     window.addEventListener('keydown', e => { if (e.key === 'w' || e.key === 'W') WC.next(); });
     this.sync();
   },
-  sync() { if (!this.el) return; this.el.classList.toggle('on', WC.style !== 'off'); this.el.setAttribute('aria-label', 'Look: ' + STYLE_NAME[WC.style] + ' (tap for the next)'); },
+  sync() { if (!this.el) return; this.el.classList.toggle('on', WC.style !== 'off' && WC.style !== 'storybook'); this.el.setAttribute('aria-label', 'Look: ' + STYLE_NAME[WC.style] + ' (tap for the next)'); },
   label(text) { if (!this.lab) return; this.lab.textContent = text; this.lab.classList.add('on'); clearTimeout(this.t); this.t = setTimeout(() => this.lab.classList.remove('on'), 1800); },
 };
-function wcBoot() { // the last look chosen (plain the first time), or ?style=… for this visit
-  let want = 'off';
-  try { const s = localStorage.getItem('azurine.style'); if (STYLES.includes(s)) want = s; } catch (e) { } // (looks since retired fall back to plain)
+function wcBoot() { // the last look chosen (the storybook the first time), or ?style=… for this visit
+  let want = 'storybook';
+  try { const s = localStorage.getItem('azurine.look'); if (STYLES.includes(s)) want = s; } catch (e) { }
   if (SEARCH.has('style')) want = SEARCH.get('style');
   WCButton.init(); WC.set(want, false); WC.k = WC.on ? 1 : 0;
 }

@@ -13,6 +13,7 @@ const CLOUD_SHAPES = [
 const CLOUD_PLACES = [[0, -380, 0.14, 1.1, 4], [1, 120, 0.3, 0.9, 6], [2, 560, 0.09, 1.4, 3], [3, 1010, 0.24, 1.2, 5], [0, 1520, 0.33, 0.85, 6.5], [1, 1880, 0.12, 1.3, 3.5]];
 const CLOUDS = [];
 function makeCloud(puffs) {
+  if (STORY.on) return makePaperCloud(puffs);
   // a soft, flat-bottomed cumulus: overlapping puffs, lit from above, shaded underneath
   const w = 640, h = 220, base = 150;
   const c = makeCanvas(w, h), g = c.getContext('2d');
@@ -27,6 +28,14 @@ function makeCloud(puffs) {
   const cut = g.createLinearGradient(0, base - 6, 0, base + 14); cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(1, 'rgba(0,0,0,1)'); g.fillStyle = cut; g.fillRect(0, base - 6, w, h);
   return c;
 }
+// the storybook's clouds: flat cut paper, a little shade printed along the bottom, a cut edge and a shadow
+function makePaperCloud(puffs) {
+  const w = 640, h = 220, base = 150, c = makeCanvas(w, h), g = c.getContext('2d');
+  const shape = (x, m) => { x.setTransform(1, 0, 0, 1, m, m); x.fillStyle = 'rgb(250,248,242)'; x.beginPath(); for (const [px, py, r] of puffs) { x.moveTo(px + r * 0.92, py); x.arc(px, py, r * 0.92, 0, TAU); } x.fill(); x.clearRect(-m, base + 4, w + m * 2, h); };
+  shape(g, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(176,186,206,0.55)'; g.fillRect(0, base - 26, w, 40); g.globalCompositeOperation = 'source-over';
+  storyCut(c, 1, shape, 0, 0, CUT_CLOUD); return c;
+}
+function rebuildClouds() { for (const cl of CLOUDS) cl.spr = makeCloud(CLOUD_SHAPES[cl.k]); }
 // the night sky: a fixed star chart [x 0-999, height 0-750, size]
 const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199 37 5,223 248 10,246 610 4,268 140 6,291 377 8,315 22 4,338 205 5,359 466 11,383 89 6,404 318 4,' +
   '428 555 5,451 171 9,470 41 5,493 262 6,517 690 4,539 128 7,560 401 5,584 9 10,606 233 4,627 506 6,649 77 5,672 351 13,694 160 4,716 598 6,739 28 7,760 286 5,783 441 4,' +
@@ -36,7 +45,7 @@ const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199
   '62 160 4,191 345 5,362 166 4,545 205 4,703 48 5,866 278 4,412 6 5,650 182 6,300 80 4,820 395 4,140 600 5,975 600 4';
 const STARS = STAR_CHART.split(',').map((t, i) => { const [x, y, r] = t.split(' ').map(Number); return [x / 1000, y / 1000, r / 10, (i * 2.39996) % TAU]; });
 function initDynamic() {
-  for (const [k, x, y, sc, v] of CLOUD_PLACES) CLOUDS.push({ spr: makeCloud(CLOUD_SHAPES[k]), x, y, s: sc, v });
+  for (const [k, x, y, sc, v] of CLOUD_PLACES) CLOUDS.push({ k, spr: makeCloud(CLOUD_SHAPES[k]), x, y, s: sc, v });
   initGrass(); initReeds(); initFlowers(); initFoliageSprites(); Water.init();
 }
 function horizonY() { return (1000 - W.cy0 * (1 - 0.1) - View.cy * 0.1) * View.z + View.sh / 2; }
@@ -201,7 +210,8 @@ function initFoliageSprites() {
   list.forEach(([x, y, rx, ry, t], i) => {
     rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
     const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    leafMass(PAINT.on ? paintCtx(g) : g, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 });
+    const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : PAINT.on ? paintCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
+    drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x, y, CUT_LEAF);
     FSPR.push({ c, x, y, w, h, ph: i * 1.9 % TAU, b: 0 });
   });
 }
@@ -389,6 +399,7 @@ const Rain = { drops: [], draw(ctx) {
 // slant away from the sun, widen and fade toward the ground, and shimmer as the leaves move
 const GAPS = [[480, 520, 22], [575, 445, 16], [700, 470, 26], [820, 430, 18], [925, 515, 22], [1005, 615, 14], [375, 612, 14], [770, 560, 12]];
 function drawShafts(ctx) {
+  if (STORY.on) return;
   const k = (1 - W.night) * (1 - W.rain * 0.9) * (W.sunUp ? 1 : 0) * smoothstep(0.05, 0.35, W.sunEl);
   if (k < 0.02 || View.cx - View.hw > 1250 || View.cx + View.hw < 200) return;
   worldXform(ctx, 1); ctx.save();
@@ -435,6 +446,7 @@ function drawGrade(ctx) {
   if (W.night > 0.05) { ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = W.night * 0.6; ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, v.sw, v.sh); ctx.globalAlpha = 1; } // colour fades from the world at night
   ctx.globalCompositeOperation = 'source-over';
   // low warm glow from the sun side at golden hours
+  if (STORY.on) return; // (no glow, vignette or grain on paper)
   if (s.glow > 0.05 && W.sunScreen && W.rain < 0.8) { // warm low-sun glow (cheap blend, only around the sun)
     const [x, y] = W.sunScreen, R = Math.max(v.sw, v.sh) * 0.9; const gr = ctx.createRadialGradient(x, y, 0, x, y, R);
     gr.addColorStop(0, `rgba(255,190,120,${0.22 * s.glow * (1 - W.rain)})`); gr.addColorStop(1, 'rgba(255,190,120,0)');
@@ -449,6 +461,7 @@ function drawGrade(ctx) {
   if (!WC.paper()) drawGrain(ctx); // a painted look's paper replaces the film grain
 }
 function drawMist(ctx) {
+  if (STORY.on) return;
   const k = clamp(smoothstep(0.22, 0.28, W.dayT) * smoothstep(0.42, 0.3, W.dayT) * 0.9 + W.rain * 0.4 + W.night * 0.25);
   if (k < 0.02) return; worldXform(ctx, 1);
   for (let i = 0; i < 3; i++) {

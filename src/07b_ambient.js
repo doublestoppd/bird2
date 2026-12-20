@@ -75,7 +75,7 @@ const Ambient = {
   draw(ctx) { // world space
     const day = this.day(), t = this.t;
     // motes
-    if (day > 0.05) for (const m of this.motes) { if (!onScreen(m.x, m.y, 10)) continue; const fade = Math.min(1, m.t, m.life - m.t); const a = fade * day * (0.35 + 0.35 * Math.sin(t * 2 + m.ph * 3)); if (a < 0.02) continue; ctx.fillStyle = `rgba(255,246,215,${a})`; ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, TAU); ctx.fill(); }
+    if (day > 0.05 && !STORY.on) for (const m of this.motes) { if (!onScreen(m.x, m.y, 10)) continue; const fade = Math.min(1, m.t, m.life - m.t); const a = fade * day * (0.35 + 0.35 * Math.sin(t * 2 + m.ph * 3)); if (a < 0.02) continue; ctx.fillStyle = `rgba(255,246,215,${a})`; ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, TAU); ctx.fill(); }
     // gnat swarms (day & dusk)
     const ga = Math.max(day * 0.6, this.dusk());
     if (ga > 0.05) { ctx.fillStyle = `rgba(40,40,30,${0.55 * ga})`; for (const g of this.gnats) { if (!onScreen(g.x, g.y, 40)) continue; const cy = g.y + Math.sin(t * 0.7 + g.ph) * 8; for (const [a, r, sp, p] of g.pts) { const aa = a + t * sp; ctx.fillRect(g.x + Math.cos(aa) * r + Math.sin(t * 9 + p) * 1.2, cy + Math.sin(aa * 1.3) * r * 0.6, 0.9, 0.9); } } }
