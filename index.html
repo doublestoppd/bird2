@@ -4429,6 +4429,11 @@ function physics(dt) {
     const light = o.def.light;
     if (light) { const w = windAt(o.x); o.vy = damp(o.vy + G * dt * 0.1, 28, 3, dt); o.vx = damp(o.vx, w * 40 + Math.sin(o.age * 3 + o.ph) * 18, 1.5, dt); o.av = Math.sin(o.age * 2.4 + o.ph) * 2; }
     else o.vy += G * dt;
+    // the frozen pond: things land on the ice and lie there (they don't sink through it)
+    if (Water.ice > 0.02 && isWater(o.x) && !o.inWater && Water.iceAt(o.x) && o.vy >= 0 && o.y + o.r >= W.waterY - 2) {
+      const v = o.vy; o.y = W.waterY - 2 - o.r; o.vy = v > 90 ? -v * 0.18 : 0; o.vx *= Math.exp(-1.2 * dt); o.av *= Math.exp(-3 * dt);
+      if (v > 90) Snd.peck(o.x, o.y, 'stone', clamp(v / 500, 0.15, 0.5));
+    }
     // water
     if (isWater(o.x) && o.y + o.r * 0.3 > W.waterY) {
       if (!o.inWater) { o.inWater = true; o.wet = 1; const v = Math.hypot(o.vx, o.vy); if (v > 60) { Snd.plunk(o.x, W.waterY, clamp(v / 400, 0.2, 1)); Water.disturb(o.x, v * 0.25 * (o.def.weight || 1)); Water.ripple(o.x, 0.6); for (let i = 0; i < 5; i++) Parts.add({ kind: 'drop', x: o.x, y: W.waterY, vx: rnd(-60, 60), vy: rnd(-200, -60), life: 1 }); World_onSound && World_onSound('plunk', o.x, o.y, 0.7, o); } }
@@ -10173,7 +10178,7 @@ function sunHead(s) { return flowerHead(s); }
 function drawEast(ctx) {
   const v = View; if (v.cx + v.hw < 3600) return;
   // ants over the anthill
-  if (W.night < 0.5 && onScreen(SCN.ants.x, groundAt(SCN.ants.x), 60)) { const { x, r } = SCN.ants, gy = groundAt(x) + 3; ctx.fillStyle = '#5b3a44';
+  if (W.night < 0.5 && SEASON.at('winter') < 0.5 /* (ants stay below ground in winter) */ && onScreen(SCN.ants.x, groundAt(SCN.ants.x), 60)) { const { x, r } = SCN.ants, gy = groundAt(x) + 3; ctx.fillStyle = '#5b3a44';
     for (let i = 0; i < 14; i++) { const u = (W.t * (0.05 + (i % 4) * 0.012) + i * 0.137) % 1, px = x - r + u * 2 * r * (i % 2 ? 1 : -1) + (i % 2 ? 0 : 2 * r), k = (px - x) / r, py = gy + 1 - ANT_H * Math.pow(Math.max(0, 1 - k * k), 0.75) * 0.97;
       ctx.beginPath(); ctx.ellipse(px, py, 1.3, 0.8, 0, 0, TAU); ctx.fill(); } }
   // water in the birdbath
@@ -10257,7 +10262,7 @@ const eastG = {
   ant() { return { name: 'ant', dur: rnd(1.6, 2.4), fn(b, u, T) { const k = Math.sin(u * PI * 5); T.crouch = 0.6; T.out = 0.5 + 0.3 * k; T.foldN = 0.55; T.droop = 0.5; T.tailA = -0.35; T.tailSp = 0.5; T.fluff = 0.6;
     T.headWorld = b.bodyToW(-4 + k * 6, 8); T.haOver = 1.2; T.lid = 0.4; } }; },
 };
-BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || !W.sunUp || m.e.fear > 0.3 || m.antT && m.t - m.antT < 700) ? null : { s: (0.1 + m.d.dirt * 0.5) * smoothstep(0.35, 0.9, W.sunEl) * nearFactor(m, SCN.ants.x) }, run: function* (m) { // a warm, still day's treat, now and then
+BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || !W.sunUp || SEASON.at('winter') > 0.5 || m.e.fear > 0.3 || m.antT && m.t - m.antT < 700) ? null : { s: (0.1 + m.d.dirt * 0.5) * smoothstep(0.35, 0.9, W.sunEl) * nearFactor(m, SCN.ants.x) }, run: function* (m) { // a warm, still day's treat, now and then
   m.antT = m.t; const b = m.b, x = SCN.ants.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 34, GROUND); yield* m.face(x);
   m.lockGaze({ x, y: groundAt(x) - 10 }, 1.2, 2); yield* m.wait(rnd(0.6, 1.2));
   for (let i = 0; i < rndi(3, 6); i++) {
