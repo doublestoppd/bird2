@@ -11319,7 +11319,9 @@ const JH = {
   sqRecacheGone(d) { return { k: 'sqRecache', pri: 2, icon: 'squirrel', text: `The squirrel went back for the nut ${jName(d.seer, 'squirrel')} had seen it bury — too late. It was gone, and the squirrel knew who to blame.` }; },
   dugNothing(d) { const fake = jRecent('fakeEv', 900, x => x.who === d.owner).length;
     if (!fake) return null;
-    return { k: 'fooled', pri: 3, first: 'fooled', icon: 'jay', text: `${jName(d.who)} dug where ${jName(d.owner, d.who)} had been burying something — and found nothing. It had only been a pretend.` }; },
+    const f = jFirst('fooled'), who = jName(d.who), own = jName(d.owner, d.who);
+    return { k: 'fooled', pri: f ? 3 : jRecent('fooledEv', 5400).length ? 1 : 2, first: 'fooled', icon: jRole(d.who) === 'juv' ? 'juv' : 'jay', text: (jRec('fooledEv', {}), f ? `${who} dug where ${own} had been burying something — and found nothing. It had only been a pretend.`
+      : jPick('fooled', [`${who} dug where ${own} had been burying something — and found nothing. It had only been a pretend.`, `Fooled again: ${who} searched the spot where ${own} had buried something, and came up empty.`, `${who} fell for ${own}'s pretend burial and dug up nothing but earth.`])) }; },
   // alarms
   trick(d) { jRec('trick', d); const n = jToday('trick'), f = jFirst('trick');
     if (!f && n !== 3) return { k: 'trick', pri: 1, icon: 'alarm', text: `${jName(d.who)} cried “hawk!” again to clear ${jName(d.dupe, d.who)} from ${J_FOODPLACE[d.place] || 'the food'}.` };
@@ -11389,6 +11391,8 @@ const JH = {
       : `The squirrel ${waited ? 'waited under your hand and ' : ''}took ${jA(it)} — the ${jOrd(n)} time today.` }; },
   sqSnatch(d) { const f = jFirst('snatch'); return { k: 'snatch', pri: f ? 3 : 1, first: 'snatch', icon: 'squirrel', text: `The squirrel snatched the kernel ${jName(d.from, 'squirrel')} had only just cracked.` + (f ? ' Cheek.' : '') }; },
   sqFollow(d) { const f = jFirst('sqFollow'); if (!f && !chance(0.4)) return null; return { k: 'sqFollow', pri: f ? 3 : 1, first: 'sqFollow', icon: 'squirrel', text: f ? `The squirrel has started following ${jName(d.who, 'squirrel')} about. Where the jays go, food turns up.` : `The squirrel tagged along behind ${jName(d.who, 'squirrel')}, hoping for leftovers.` }; },
+  sqMobbed(d) { const f = jFirst('sqMobbed');
+    return { k: 'sqMobbed', pri: f ? 3 : 1, first: 'sqMobbed', icon: 'alarm', text: f ? 'The jays mobbed the squirrel, scolding from every side, until it gave up and slunk off.' : jPick('sqMobbed', ['The jays ganged up on the squirrel again, and it gave way.', 'Too many jays, too much scolding: the squirrel left them to it.']) }; },
   sqLean() { return { k: 'sqLean', pri: 2, icon: 'squirrel', text: 'Food is getting scarce, and the squirrel has grown bolder at the feeder and around the jays\u2019 caches.' }; },
   sqLate(d) { return { k: 'sqLate', pri: 1, icon: 'squirrel', text: `The squirrel stayed in its den late this morning${/owl/.test(d.why || '') ? ' — it had heard the owl in the night' : ''}.` }; },
   trust(d) { return { k: 'trust', pri: 3, once: true, first: 'trust:' + d.lvl, icon: 'hand', text: d.lvl === 'warm' ? 'The jay is beginning to trust your hand.' : d.lvl === 'close' ? 'The jay trusts you now; he comes when your hand appears.' : 'The jay has grown wary of your hand.' }; },
@@ -11473,6 +11477,7 @@ const J_RX = [
   [/^squirrel snatches the kernel (jay:\w+) just cracked/, m => ['sqSnatch', { from: m[1] }]],
   [/^squirrel follows (jay:\w+)/, m => ['sqFollow', { who: m[1] }]],
   [/^squirrel: food is scarce/, () => ['sqLean', {}]],
+  [/^squirrel gives way to the jays mobbing it/, () => ['sqMobbed', {}]],
   [/^squirrel comes out late \(dayT [\d.]+\): (.*)/, m => ['sqLate', { why: m[1] }]],
   [/^eco: the (walnut|oak)'s crop turns (\w+)/, m => ['mast', { tree: m[1], st: m[2] }]],
   [/^eco: the feeder is empty at [\d:]+ \(eaten since it was filled: ([\w:]+)/, m => ['feederEmpty', { top: m[1] }]],
