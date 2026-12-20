@@ -233,7 +233,7 @@ const MTN_FACETS = [ // sunlit flanks: down the right slope from each summit, ba
 const MTN_FRONT = [[-1700, 34], [-1600, 30], [-1450, 46], [-1300, 38], [-1150, 52], [-1000, 40], [-850, 30], [-700, 44], [-560, 58], [-420, 46], [-280, 34], [-140, 44], [0, 56],
   [140, 46], [280, 36], [420, 48], [560, 62], [700, 50], [840, 38], [980, 46], [1120, 58], [1260, 48], [1400, 36], [1540, 44], [1680, 54], [1820, 42], [1950, 36], [2050, 40]];
 { const p = 0.06, B = baseY(p);
-  BG.hills = new TileLayer({ p, resMul: 0.45, maxRes: 0.8, T: 512, bounds: [-1700, B - 260, 2000, 1800], draw(g, r) {
+  BG.hills = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1700, B - 260, 2000, 1800], draw(g, r) {
     const line = MTN_BACK.map(([x, h]) => [x, B - h]);
     const sil = () => { g.beginPath(); g.moveTo(-1700, 1800); pathOpen(g, line, 0.35, false); g.lineTo(2000, 1800); g.closePath(); };
     sil(); const gr = g.createLinearGradient(0, B - 190, 0, B + 40); gr.addColorStop(0, hz('#6e86a2', 0.5)); gr.addColorStop(1, hz('#93a7b6', 0.62)); g.fillStyle = gr; g.fill();
@@ -306,7 +306,7 @@ const RIDGE_RUINS = [['tower', -560, 1, 0], ['keep', 200, 0.95, 0], ['aqueduct',
 const FOREST_RUINS = [['chapel', -150, 1.5, 0], ['circle', 560, 1.45, 0], ['menhir', 1350, 1.6, 0], ['tower', 2100, 1.25, 0], ['wall', -900, 1.35, 0]];
 const FRINGE = [[0, 4], [6, 6.5], [11, 5], [17, 7.5], [22, 5.5], [28, 4], [33, 6], [39, 8], [45, 5.5]]; // repeats every 52
 { const p = 0.15, B = baseY(p);
-  BG.ridge = new TileLayer({ p, resMul: 0.5, maxRes: 0.9, T: 512, bounds: [-1600, B - 200, 2400, 1800], draw(g, r) {
+  BG.ridge = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 200, 2400, 1800], draw(g, r) {
     const hb = x => knotY(RIDGE_BACK, x);
     g.fillStyle = hz('#40605a', 0.46); g.beginPath();
     for (let x0 = Math.floor((r.x0 - 60) / 52) * 52; x0 < r.x1 + 60; x0 += 52) for (const [dx, h] of FRINGE) { const x = x0 + dx; lobe(g, x, B - hb(x) - h * 0.35, h * 0.62, h * 0.6, 6, dx); }
@@ -336,7 +336,7 @@ const FOREST_RUN = [[0, -1600, 1], [1, -1050, 0.95], [2, -500, 1.05], [0, 50, 0.
 const FIR = [[0, -1], [0.2, -0.78], [0.12, -0.76], [0.36, -0.5], [0.2, -0.48], [0.5, -0.2], [0.28, -0.18], [0.62, 0.06], [-0.62, 0.06], [-0.3, -0.18], [-0.5, -0.2], [-0.22, -0.48], [-0.38, -0.5], [-0.14, -0.76], [-0.2, -0.78]];
 const FIR_LIT = [[0, -1], [0.2, -0.78], [0.12, -0.76], [0.36, -0.5], [0.2, -0.48], [0.5, -0.2], [0.28, -0.18], [0.62, 0.06], [0.1, 0.02], [0.04, -0.5]];
 { const p = 0.3, B = baseY(p);
-  BG.forest = new TileLayer({ p, resMul: 0.6, maxRes: 1.1, T: 512, bounds: [-1600, B - 160, 2800, 1800], draw(g, r) {
+  BG.forest = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 160, 2800, 1800], draw(g, r) {
     for (const row of [0, 1]) {
       const k = row ? 0.3 : 0.42, by = B + row * 6, hs = row ? 1 : 0.86, off = row ? 0 : 270;
       const C = { dk: hz(row ? '#2c4636' : '#34503f', k), mid: hz(row ? '#3e5e43' : '#45634a', k), lit: hz(row ? '#5e7c52' : '#64805a', k + 0.03) };
@@ -400,7 +400,7 @@ function motifTree(g, m, x, base, s, flip, C, leaf) {
   if (m.flat) g.restore();
 }
 { const p = 0.55, B = baseY(p);
-  BG.mid = new TileLayer({ p, resMul: 0.8, maxRes: 2, T: 512, bounds: [-1500, B - 280, 3600, 1800], draw(g, r) {
+  BG.mid = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 280, 3600, 1800], draw(g, r) {
     // trees standing behind the rise come first, so the crest of the land hides their feet
     let banded = false;
     const band = () => { banded = true; bandFill(g, r, B + 2, x => hillY('m', x), hz('#7a9150', 0.16), hz('#5e7a3a', 0.1)); crestRim(g, r, x => B + 2 - hillY('m', x), hz('#a4b878', 0.16)); };
@@ -450,7 +450,7 @@ function turf(g, x0, x1, rows, yAt, skip) {
 }
 const NEAR_TURF = [[4, 9, 0, 5, 'rgba(150,160,80,0.4)'], [11, 12, 0.5, 6, 'rgba(70,95,40,0.45)'], [22, 16, 0.25, 7, 'rgba(70,95,40,0.4)'], [36, 21, 0.7, 8, 'rgba(60,82,34,0.38)']];
 { const p = 0.8, B = baseY(p);
-  BG.near = new TileLayer({ p, resMul: 0.9, maxRes: 2.4, T: 512, bounds: [-1500, B - 160, 4500, 1800], draw(g, r) {
+  BG.near = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 160, 4500, 1800], draw(g, r) {
     const yAt = x => B + 2 - hillY('n', x);
     bandFill(g, r, B + 2, x => hillY('n', x), hz('#78924a', 0.06), hz('#5b7637', 0.03));
     crestRim(g, r, yAt, hz('#a3b76e', 0.06));
