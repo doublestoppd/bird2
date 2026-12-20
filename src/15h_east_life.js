@@ -232,35 +232,40 @@ BEH({ name: 'playtoss', lock: 5, score: m => {
 } });
 
 // ---- the squirrel ----
-SQBEH({ name: 'feeder', lock: 6, score: m => (W.night > 0.5 || EAST.feeder.seeds < 3 || m.e.fear > 0.35 || m.d.hunger < 0.15) ? null : { s: (m.d.hunger * 0.7 + 0.05) * (m.q.x > 2094 ? 1 : 0.55) }, run: function* (m) {
+SQBEH({ name: 'feeder', busy: true, lock: 6, score: m => (W.night > 0.5 || EAST.feeder.seeds < 3 || m.e.fear > 0.35 || m.d.hunger < 0.15) ? null : { s: (m.d.hunger * 0.7 + 0.05 + (W.dayT < 0.42 ? 0.12 : 0)) * (m.side ? 1 : Math.max(0.3 * smoothstep(40, 160, m.t - m.crossT), m.sideK(SCN.feeder.x))) }, run: function* (m) {
   // up onto the feeder's tray in one leap; sit and stuff its cheeks until the seed is gone or it is driven off
   const q = m.q, F = SURFMAP.feeder; if (!(yield* m.goTo({ k: 's', s: F, x: SCN.feeder.x + rnd(-6, 6) }))) return;
   m.say('squeak'); const e = m.t + rnd(10, 22);
   while (m.t < e && EAST.feeder.seeds > 0 && m.e.fear < 0.55 && q.loc.s === F) {
+    // a jay coming in at it: a squirrel holds a feeder it has found against jays, with a feint at the bird and a burst of chatter
+    if (m.bird.seen && m.bird.d < 110 && m.t - (m.lungeT || -9) > 2.5 && (bird.mode === 'fly' || m.bird.appr > 30)) {
+      m.lungeT = m.t; m.lockGaze('bird', 1.2, 3); yield* m.face(bird.cx); m.say('chatter', { dur: rnd(0.5, 1) }); q.flick(1.2); yield* m.doG(SG.lunge());
+      m.e.fear = Math.max(0, m.e.fear - m.P.bold * 0.25); m.e.anger = clamp(m.e.anger + 0.15); continue;
+    }
     yield* m.doG(SG.chew(rnd(0.9, 1.5))); EAST.feeder.seeds = Math.max(0, EAST.feeder.seeds - 2); m.d.hunger = clamp(m.d.hunger - 0.06);
     if (chance(0.5)) Parts.add({ kind: 'crumb', x: q.x + rnd(-14, 14), y: SCN.feeder.tray, vx: rnd(-50, 50), vy: rnd(-30, 10), life: 1.5, c: '#e9c98f' });
     if (chance(0.3)) { yield* m.doG(SG.alert(rnd(0.5, 1))); if (m.bird.seen && m.bird.d < 200) { m.say('chatter'); q.flick(0.9); } }
   }
   if (m.e.fear > 0.5) m.say('chatter');
 } });
-SQBEH({ name: 'acorn', lock: 5, score: m => {
+SQBEH({ name: 'acorn', busy: true, lock: 5, score: m => {
   if (m.e.fear > 0.45 || W.night > 0.6) return null; let best = null, bs = 0;
   for (const o of OBJS) { if (o.type !== 'acorn' || o.held || o.cached || o.inJar || o.removed || o.inWater || !m.objSurf(o)) continue;
-    const d = dist(o.x, o.y, m.q.x, m.q.y), s = (m.d.hunger * 0.5 + m.d.hoard * 0.6 + 0.08) / (1 + d / 900); if (s > bs) { bs = s; best = o; } }
+    const d = dist(o.x, o.y, m.q.x, m.q.y), s = (m.d.hunger * 0.5 + m.d.hoard * 0.6 + 0.08) / (1 + d / 900) * m.sideK(o.x); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs, arg: best } : null;
 }, run: function* (m, o) {
   // squirrels scatter-hoard: each acorn buried on its own, somewhere new
   m.lockGaze(o, 0.8, 2); yield* m.wait(rnd(0.2, 0.5)); if (!(yield* m.fetch(o))) return;
   if (m.d.hunger > 0.5) { yield* m.settleToEat(); yield* m.eatHeld(); } else yield* m.cacheHeld();
 } });
-SQBEH({ name: 'bathdrink', score: m => m.d.thirst > 0.3 && W.night < 0.6 && EAST.bath.level > 0.15 && m.q.x > 2094 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) } : null, run: function* (m) {
+SQBEH({ name: 'bathdrink', score: m => m.d.thirst > 0.3 && W.night < 0.6 && EAST.bath.level > 0.15 && m.side ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) } : null, run: function* (m) {
   const q = m.q, B = SURFMAP.bath, x = SCN.bath.x + (q.x < SCN.bath.x ? -42 : 42); if (!(yield* m.goTo({ k: 's', s: B, x }))) return; yield* m.face(SCN.bath.x);
-  const g = q.gesture('drink', rnd(2, 3.5), (q, u, T) => { T.crouch = 0.8; T.headDown = 1; T.jaw = 0.4 + 0.4 * Math.sin(u * 60); }); while (!g.done) yield; EAST.bath.ripT = 0.8;
+  q.drinkHD = 0.6; yield* m.doG(SG.drink(rnd(2, 3.5), bathWaterY() + 1)); EAST.bath.ripT = 0.8;
   m.d.thirst = 0; if (chance(0.5)) yield* m.doG(SG.groom(1));
 } });
-SQBEH({ name: 'sunflower', lock: 5, score: m => {
+SQBEH({ name: 'sunflower', busy: true, lock: 5, score: m => {
   if (W.night > 0.5 || m.d.hunger < 0.2 || m.e.fear > 0.35) return null; const ripe = EAST.sun.filter(s => s.seeds > 4); if (!ripe.length) return null;
-  return { s: (m.d.hunger * 0.55 + 0.04) * (m.q.x > 2094 ? 1 : 0.4), arg: pick(ripe) };
+  return { s: (m.d.hunger * 0.55 + 0.04) * m.sideK(4000), arg: pick(ripe) };
 }, run: function* (m, s) {
   // stand at the foot of the stalk and rear up against it: the head nods over and seed rains down, and it eats what falls
   const q = m.q; if (!(yield* m.goTo({ k: 's', s: GROUND, x: sqClampX(s.x - 26) }))) return; yield* m.face(s.x);
@@ -270,7 +275,7 @@ SQBEH({ name: 'sunflower', lock: 5, score: m => {
     yield* m.doG(SG.chew(rnd(1, 1.6))); s.seeds = Math.max(0, s.seeds - 2); m.d.hunger = clamp(m.d.hunger - 0.06); }
   s.heldUntil = 0; Sqs.rustle(s.x, groundAt(s.x) - 40, 0.6);
 } });
-SQBEH({ name: 'fencerun', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 || m.e.fear > 0.3 || m.d.hunger > 0.7) ? null : { s: m.d.play * m.P.play * 0.5 * (m.q.x > 2094 ? 1 : 0.35) }, run: function* (m) {
+SQBEH({ name: 'fencerun', busy: true, lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 || m.e.fear > 0.3 || m.d.hunger > 0.6) ? null : { s: m.d.play * m.P.play * 0.32 * (m.side ? 1 : 0.4 * m.sideK(SURFMAP.fence.x0)) }, run: function* (m) {
   // zoomies along the fence rail, end to end, with leaps on and off
   const q = m.q, F = SURFMAP.fence; m.e.joy = clamp(m.e.joy + 0.2);
   if (!(yield* m.goTo({ k: 's', s: F, x: F.x0 + 12 }, { fast: true }))) return;
