@@ -24,7 +24,7 @@ const EAST = {
   sun: SCN.sunflowers.map(([x, h, lean], i) => ({ x, h, lean, ph: i * 1.31, b: 0, load: 0, stiff: 0.3, seeds: 16, max: 16, sun: true })),
   acornT: 25, regrowT: 0,
 };
-const bathWaterY = () => SCN.bath.rim + 6.5 - EAST.bath.level * 3.5;
+const bathWaterY = () => SCN.bath.rim + 9 - EAST.bath.level * 4.8;
 const feederBusy = () => SQ && SQ.visible && SQ.loc && SQ.loc.k === 's' && SQ.loc.s === SURFMAP.feeder;
 function eastUpdate(dt) {
   const B = EAST.bath, F = EAST.feeder;
@@ -46,10 +46,10 @@ function drawEast(ctx) {
     for (let i = 0; i < 14; i++) { const u = (W.t * (0.05 + (i % 4) * 0.012) + i * 0.137) % 1, px = x - r + u * 2 * r * (i % 2 ? 1 : -1) + (i % 2 ? 0 : 2 * r), k = (px - x) / r, py = gy + 1 - ANT_H * Math.pow(Math.max(0, 1 - k * k), 0.75) * 0.97;
       ctx.beginPath(); ctx.ellipse(px, py, 1.3, 0.8, 0, 0, TAU); ctx.fill(); } }
   // water in the birdbath
-  const B = EAST.bath; if (B.level > 0.03 && onScreen(SCN.bath.x, SCN.bath.rim, 60)) { const { x } = SCN.bath, y = bathWaterY(), w = 28 + B.level * 7;
-    ctx.fillStyle = '#7ccfcb'; ctx.beginPath(); ctx.ellipse(x, y + 1.5, w, 3.6 + B.level * 1.2, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#c4ece4'; ctx.beginPath(); ctx.ellipse(x - 5, y + 0.4, w * 0.6, 1.3, 0, 0, TAU); ctx.fill();
-    if (B.ripT > 0) { ctx.strokeStyle = `rgba(240,252,250,${Math.min(1, B.ripT)})`; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.ellipse(x + Math.sin(W.t * 3) * 6, y + 1, (1.2 - B.ripT) * 16 + 3, 1.6, 0, 0, TAU); ctx.stroke(); } }
+  const B = EAST.bath; if (B.level > 0.03 && onScreen(SCN.bath.x, SCN.bath.rim, 80)) { const { x } = SCN.bath, y = bathWaterY(), w = 38 + B.level * 10;
+    ctx.fillStyle = '#7ccfcb'; ctx.beginPath(); ctx.ellipse(x, y + 2, w, 5 + B.level * 1.6, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c4ece4'; ctx.beginPath(); ctx.ellipse(x - 7, y + 0.6, w * 0.6, 1.7, 0, 0, TAU); ctx.fill();
+    if (B.ripT > 0) { ctx.strokeStyle = `rgba(240,252,250,${Math.min(1, B.ripT)})`; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.ellipse(x + Math.sin(W.t * 3) * 9, y + 1.5, (1.2 - B.ripT) * 24 + 4, 2.2, 0, 0, TAU); ctx.stroke(); } }
   // seed on the feeder's tray
   const F = EAST.feeder; if (F.seeds > 0 && onScreen(SCN.feeder.x, SCN.feeder.tray, 60)) { const { x, tray } = SCN.feeder, n = Math.ceil(F.seeds * 1.4);
     for (let i = 0; i < n; i++) { const u = (i * 0.618) % 1, sx = x - 30 + u * 60, h = Math.max(0, 1 - Math.abs(u - 0.5) * 2) * Math.min(7, F.seeds / 4), sy = tray - 1 - ((i * 0.381) % 1) * h;
@@ -114,7 +114,7 @@ const eastG = {
   bowl(y) { let next = 0; return { name: 'bathe', dur: rnd(2, 3), fn(b, u, T, dt) {
     const k = Math.sin(b.t * 15); T.crouch = 1; T.ba = -0.05 + Math.sin(b.t * 6) * 0.12; T.foldN = T.foldF = 0.35; T.flapN = T.flapF = -0.4 + k * 0.6; T.out = 0.6; T.tailSp = 0.6; T.tailA = 0.25 + k * 0.1; T.fluff = 0.7; T.neck = 0.2; T.lid = 0.5;
     T.headWorld = [b.x + b.F * 12, y - 2 + Math.sin(b.t * 5) * 4];
-    next -= dt; if (next < 0) { next = rnd(0.05, 0.14); Parts.add({ kind: 'drop', x: b.cx + rnd(-16, 16), y: y - 3, vx: rnd(-120, 120), vy: rnd(-220, -70), life: 1.1, r: rnd(1, 1.8) }); EAST.bath.ripT = 1.2; EAST.bath.level = Math.max(0, EAST.bath.level - 0.004); if (chance(0.3)) Snd.burst(b.x, b.y, rnd(1400, 2800), 1.2, 0.07, 0.1); }
+    next -= dt; if (next < 0) { next = rnd(0.05, 0.14); Parts.add({ kind: 'drop', x: b.cx + rnd(-22, 22), y: y - 3, vx: rnd(-120, 120), vy: rnd(-220, -70), life: 1.1, r: rnd(1, 1.8) }); EAST.bath.ripT = 1.2; EAST.bath.level = Math.max(0, EAST.bath.level - 0.004); if (chance(0.3)) Snd.burst(b.x, b.y, rnd(1400, 2800), 1.2, 0.07, 0.1); }
     b.wet = Math.min(1, b.wet + dt * 0.5); } }; },
   // a dust bath: the same shuffling, fluffed and low, throwing up dust instead of water
   dust() { let next = 0; return { name: 'dust', dur: rnd(2.2, 3.4), fn(b, u, T, dt) {
@@ -146,18 +146,18 @@ BEH({ name: 'dustbathe', lock: 6, score: m => (!dryDay() || m.b.wet > 0.2 || m.e
   m.d.dirt = clamp(m.d.dirt - 0.5); yield* m.preenBout(rndi(2, 4));
 } });
 BEH({ name: 'bathdrink', score: m => m.d.thirst > 0.25 && W.night < 0.7 && EAST.bath.level > 0.1 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1.1 : 0.55) } : null, run: function* (m) {
-  const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 26, SURFMAP.bath); yield* m.face(x);
+  const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 44, SURFMAP.bath); yield* m.face(x);
   m.lockGaze({ x, y: bathWaterY() }, 0.8, 2); yield* m.wait(rnd(0.3, 0.7));
-  for (let i = 0; i < rndi(1, 3); i++) { yield* m.doG(G.drink([b.x + b.F * 18, bathWaterY() + 1])); EAST.bath.ripT = 0.8; m.d.thirst = clamp(m.d.thirst - 0.3); }
+  for (let i = 0; i < rndi(1, 3); i++) { yield* m.doG(G.drink([b.x + b.F * 20, bathWaterY() + 1])); EAST.bath.ripT = 0.8; m.d.thirst = clamp(m.d.thirst - 0.3); }
   if (chance(0.4)) yield* m.doG(G.shake());
 } });
 BEH({ name: 'bathbathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.wet > 0.4 || EAST.bath.level < 0.3) ? null : { s: (m.d.dirt * 0.7 + (W.sunUp ? 0.08 : 0)) * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1 : 0.5) * (m.history.includes('bathbathe') ? 0.5 : 1) }, run: function* (m) {
-  const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 26, SURFMAP.bath); yield* m.face(x);
+  const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 44, SURFMAP.bath); yield* m.face(x);
   m.lockGaze({ x, y: bathWaterY() }, 1, 2); yield* m.wait(rnd(0.5, 1.2));
-  yield* m.goTo(x + side * 4, SURFMAP.bath, { walkMax: 40 }); b.inWater = true; Snd.splash(b.x, b.y, 0.25);
+  yield* m.goTo(x + side * 6, SURFMAP.bath, { walkMax: 40 }); b.inWater = true; Snd.splash(b.x, b.y, 0.25);
   for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(eastG.bowl(bathWaterY())); yield* m.wait(rnd(0.3, 0.8)); m.lockGaze({ x: b.x + rnd(-200, 200), y: b.y - 80 }, 0.5, 2); if (m.e.fear > 0.45) break; }
   b.inWater = false; m.d.dirt = 0; b.wet = 1;
-  yield* m.goTo(x + side * 28, SURFMAP.bath); yield* m.doG(G.shake(true)); yield* m.wait(0.3); yield* m.doG(G.shake(true));
+  yield* m.goTo(x + side * 46, SURFMAP.bath); yield* m.doG(G.shake(true)); yield* m.wait(0.3); yield* m.doG(G.shake(true));
   const p = m.pickSpot('sun', p => rnd(0, 200) - Math.abs(p.x - b.x) * 0.3); yield* m.goTo(p.x, p.surf); yield* m.preenBout(rndi(3, 5));
   if (W.sunUp && chance(0.5)) yield* m.doG(G.sunbathe(rnd(5, 9)));
 } });
@@ -254,7 +254,7 @@ SQBEH({ name: 'acorn', lock: 5, score: m => {
   if (m.d.hunger > 0.5) { yield* m.settleToEat(); yield* m.eatHeld(); } else yield* m.cacheHeld();
 } });
 SQBEH({ name: 'bathdrink', score: m => m.d.thirst > 0.3 && W.night < 0.6 && EAST.bath.level > 0.15 && m.q.x > 2094 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) } : null, run: function* (m) {
-  const q = m.q, B = SURFMAP.bath, x = SCN.bath.x + (q.x < SCN.bath.x ? -24 : 24); if (!(yield* m.goTo({ k: 's', s: B, x }))) return; yield* m.face(SCN.bath.x);
+  const q = m.q, B = SURFMAP.bath, x = SCN.bath.x + (q.x < SCN.bath.x ? -42 : 42); if (!(yield* m.goTo({ k: 's', s: B, x }))) return; yield* m.face(SCN.bath.x);
   const g = q.gesture('drink', rnd(2, 3.5), (q, u, T) => { T.crouch = 0.8; T.headDown = 1; T.jaw = 0.4 + 0.4 * Math.sin(u * 60); }); while (!g.done) yield; EAST.bath.ripT = 0.8;
   m.d.thirst = 0; if (chance(0.5)) yield* m.doG(SG.groom(1));
 } });
@@ -284,11 +284,11 @@ Visitor.prototype.runFeeder = function* () {
   for (let i = 0; i < rndi(3, 8) && EAST.feeder.seeds > 0 && !feederBusy(); i++) { yield* this.pecks(rndi(1, 3), SCN.feeder.x); if (chance(0.5) && EAST.feeder.seeds > 0) EAST.feeder.seeds--; if (chance(0.3)) yield* this.look(rnd(0.4, 1)); }
 };
 Visitor.prototype.runBath = function* () {
-  const B = SURFMAP.bath, side = chance(0.5) ? -1 : 1; if (!(yield* this.flyTo({ surf: B, x: SCN.bath.x + side * 24 }))) return; this.F = -side;
+  const B = SURFMAP.bath, side = chance(0.5) ? -1 : 1; if (!(yield* this.flyTo({ surf: B, x: SCN.bath.x + side * 42 }))) return; this.F = -side;
   for (let i = 0; i < rndi(2, 4); i++) { this.peck = 1; yield* this.wait(0.25); EAST.bath.ripT = 0.6; this.peck = -0.4; yield* this.wait(0.4); }
-  if (chance(0.6) && EAST.bath.level > 0.3) { yield* this.hopTo(SCN.bath.x + side * 6); // in for a splash
+  if (chance(0.6) && EAST.bath.level > 0.3) { yield* this.hopTo(SCN.bath.x + side * 10); // in for a splash
     for (let i = 0; i < rndi(6, 12); i++) { this.wing = 0.6; this.puff = 1; Parts.add({ kind: 'drop', x: this.x + rnd(-6, 6), y: bathWaterY() - 2, vx: rnd(-90, 90), vy: rnd(-160, -60), life: 0.9, r: rnd(0.8, 1.4) }); EAST.bath.ripT = 1; yield* this.wait(rnd(0.08, 0.18)); }
-    this.wing = 0; yield* this.hopTo(SCN.bath.x + side * 24); this.puff = 1; yield* this.look(rnd(0.6, 1.2)); }
+    this.wing = 0; yield* this.hopTo(SCN.bath.x + side * 42); this.puff = 1; yield* this.look(rnd(0.6, 1.2)); }
 };
 Visitor.prototype.runSunflower = function* () {
   const L = EAST.sun.filter(s => s.seeds > 0 && !VISITORS.some(v => v.perch && v.perch.flower === s)); if (!L.length) return; const s = pick(L);

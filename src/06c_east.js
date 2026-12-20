@@ -101,12 +101,12 @@ function drawFence(g) { if (STORY.on) return sbFence(g);
 }
 { const D0 = PROPS.drawFn; PROPS.drawFn = function (g, r) { D0.call(this, g, r);
   if (r.x1 > 1720 && r.x0 < 2340) drawStones(g);
-  if (r.x1 > SCN.bath.x - 60 && r.x0 < SCN.bath.x + 60) drawBath(g);
+  if (r.x1 > SCN.bath.x - 76 && r.x0 < SCN.bath.x + 76) drawBath(g);
   if (r.x1 > SCN.feeder.x - 60 && r.x0 < SCN.feeder.x + 60) drawFeederPost(g);
   if (r.x1 > SCN.fence.x0 - 20 && r.x0 < SCN.fence.x1 + 20) drawFence(g);
 }; }
-PROPS.b[2] = W.w; PROPS.boxes.push([4560, 1000, 4690, 1110], [4835, 880, 4970, 1110], [5610, 1010, 5920, 1110]);
-PROP_FEET.push([4594, 4650], [4894, 4910], ...SCN.fence.posts.map(x => [x - 6, x + 6]));
+PROPS.b[2] = W.w; PROPS.boxes.push([4544, 960, 4700, 1110], [4835, 880, 4970, 1110], [5610, 1010, 5920, 1110]);
+PROP_FEET.push([4584, 4660], [4894, 4910], ...SCN.fence.posts.map(x => [x - 6, x + 6]));
 
 { const W0 = drawWall; drawWall = g => STORY.on ? sbWall(g) : W0(g); }
 
@@ -242,13 +242,13 @@ function sbStones(g) {
   });
 }
 
-// ---- the birdbath: a stone dish on a waisted pillar, each a flat sheet, lit down its left and shaded on its right ----
+// ---- the birdbath (big enough for a jay to stand on the rim and bathe in the dish): a stone dish on a waisted pillar, each a flat sheet, lit down its left and shaded on its right ----
 function sbBath(g) {
-  const { x, rim } = SCN.bath, gy = groundAt(x) + 3;
-  const P = new Path2D(); pathClosed(P, [[x - 27, gy], [x - 19, gy - 10], [x - 12, gy - 26], [x - 11, rim + 40], [x - 18, rim + 19], [x + 18, rim + 19], [x + 11, rim + 40], [x + 12, gy - 26], [x + 19, gy - 10], [x + 27, gy]], 0.35);
-  pfill(g, P, '#ddd0c8', 0.8); g.save(); g.clip(P); g.fillStyle = '#f4eae1'; g.fillRect(x - 30, rim, 15, gy - rim + 4); g.fillStyle = '#bfaaa9'; g.fillRect(x + 6, rim, 26, gy - rim + 4); g.restore();
-  const D = new Path2D(); pathClosed(D, [[x - 46, rim + 0.5], [x - 43, rim - 1.5], [x + 43, rim - 1.5], [x + 46, rim + 0.5], [x + 33, rim + 14], [x + 17, rim + 20], [x - 17, rim + 20], [x - 33, rim + 14]], 0.3);
-  pfill(g, D, '#ddd0c8', 0.8); g.save(); g.clip(D); g.fillStyle = '#f4eae1'; g.fillRect(x - 50, rim - 4, 100, 7.5); g.fillStyle = '#bfaaa9'; g.fillRect(x - 50, rim + 14.5, 100, 8); g.restore();
+  const { x, rim } = SCN.bath, gy = groundAt(x) + 3, k = 1.36;
+  const P = new Path2D(); pathClosed(P, [[-27, gy], [-19, gy - 10 * k], [-12, gy - 26 * k], [-11, rim + 40 * k], [-18, rim + 19 * k], [18, rim + 19 * k], [11, rim + 40 * k], [12, gy - 26 * k], [19, gy - 10 * k], [27, gy]].map(([dx, y]) => [x + dx * k, y]), 0.35);
+  pfill(g, P, '#ddd0c8', 0.8); g.save(); g.clip(P); g.fillStyle = '#f4eae1'; g.fillRect(x - 30 * k, rim, 15 * k, gy - rim + 4); g.fillStyle = '#bfaaa9'; g.fillRect(x + 6 * k, rim, 26 * k, gy - rim + 4); g.restore();
+  const D = new Path2D(); pathClosed(D, [[-46, 0.5], [-43, -1.5], [43, -1.5], [46, 0.5], [33, 14], [17, 20], [-17, 20], [-33, 14]].map(([dx, dy]) => [x + dx * k, rim + dy * k]), 0.3);
+  pfill(g, D, '#ddd0c8', 0.8); g.save(); g.clip(D); g.fillStyle = '#f4eae1'; g.fillRect(x - 50 * k, rim - 4 * k, 100 * k, 7.5 * k); g.fillStyle = '#bfaaa9'; g.fillRect(x - 50 * k, rim + 14.5 * k, 100 * k, 8 * k); g.restore();
 }
 // ---- the seed feeder: a tray on a post under a pitched roof ----
 function sbFeeder(g) {
