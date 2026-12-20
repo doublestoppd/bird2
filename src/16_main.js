@@ -432,8 +432,10 @@ const Q = { dprCap: 2, ft: 16, lowT: 0 };
 function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 Hz display is not a slow device)
   Q.ft = lerp(Q.ft, dt * 1000, 0.05); const w = Q.work || 0;
   const steps = [2, 1.75, 1.5, 1.25, 1], i = steps.indexOf(Q.dprCap);
-  if (w > 24 && i < steps.length - 1) { Q.lowT += dt; if (Q.lowT > 1.5) { Q.dprCap = steps[i + 1]; Q.lowT = 0; Q.hiT = 0; resize(); } }
-  else if (w < 10 && i > 0 && (window.devicePixelRatio || 1) > Q.dprCap) { Q.hiT = (Q.hiT || 0) + dt; if (Q.hiT > 8) { Q.dprCap = steps[i - 1]; Q.hiT = 0; resize(); } }
+  /* each change of resolution redraws the whole scene (a hitch), so it steps down only when slow for a good while, and
+     steps back up rarely: never once it has had to come down twice (it would only bounce between busy and quiet places) */
+  if (w > 24 && i < steps.length - 1) { Q.lowT += dt; if (Q.lowT > 3) { Q.dprCap = steps[i + 1]; Q.lowT = 0; Q.hiT = 0; Q.downs = (Q.downs || 0) + 1; resize(); } }
+  else if (w < 9 && i > 0 && (Q.downs || 0) < 2 && (window.devicePixelRatio || 1) > Q.dprCap) { Q.hiT = (Q.hiT || 0) + dt; if (Q.hiT > 40) { Q.dprCap = steps[i - 1]; Q.hiT = 0; resize(); } }
   else { Q.lowT = Math.max(0, Q.lowT - dt); }
 }
 // ---------- render ----------
@@ -493,7 +495,7 @@ function render() {
   if (!STORY.on) Ambient.drawSky(SCREEN);
   /* In the storybook, at dawn, dusk and night the land is drawn on a sheet of its own and takes the light there, apart
      from the sky (which has its own colours for every hour): the sky is never darkened twice. */
-  const LT = STORY.on ? sbLandTint(W.dayT) : null; LAND.on = !!LT && (LT[1] > 0.01 || farWash(W.sky || skyAt(W.dayT)) > 0.01);
+  const LT = STORY.on ? sbLandTint(W.dayT) : null; LAND.on = !!LT && LT[1] > 0.04; /* (a separate sheet only when the light is strong enough to see; the far wash is laid in the landscape's own buffers) */
   let ctx = SCREEN;
   if (LAND.on) { const w = SCREEN.canvas.width, h = SCREEN.canvas.height; if (!LAND.c || LAND.c.width !== w || LAND.c.height !== h) { LAND.c = makeCanvas(w, h); LAND.g = LAND.c.getContext('2d'); }
     ctx = LAND.g; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h); }

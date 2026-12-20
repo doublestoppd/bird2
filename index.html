@@ -1233,11 +1233,17 @@ function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
   // the cut edge: an even ring of the silhouette all round it (four diagonal copies while it is thin, eight once it is
   // thick enough for the gaps between four to show, past 4 px); it grows with the zoom up to 2.5, like the scenery's cut edges
-  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk)), n = 4; /* (four copies, the edge capped at a few pixels: eight full-size copies of every animal each frame cost too much on a phone) */
+  const zk = v.dpr * Math.min(2.5, v.z), X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.min(2.6 * v.dpr, Math.max(1, 1.3 * zk));
+  // the cut edge (four diagonal copies of the silhouette) and the piece itself are put together off the page, so the
+  // page takes one draw per animal (with its shadow), not six
+  const R = Math.ceil(r) + 1, TW = W + 2 * R, TH = H + 2 * R;
+  if (!PUP.t || PUP.t.width < TW || PUP.t.height < TH) { if (PUP.t) PUP.t.width = PUP.t.height = 0; PUP.t = makeCanvas(Math.max(TW, PUP.c.width + 2 * R + 8), Math.max(TH, PUP.c.height + 2 * R + 8)); }
+  const t = PUP.t, tg = t.getContext('2d'); tg.setTransform(1, 0, 0, 1, 0, 0); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, TW + 2, TH + 2);
+  for (let i = 0; i < 4; i++) { const a = (i + 0.5) * TAU / 4; tg.drawImage(s, 0, 0, W, H, R + Math.cos(a) * r, R + Math.sin(a) * r, W, H); }
+  tg.drawImage(c, 0, 0, W, H, R, R, W, H);
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  for (let i = 0; i < n; i++) { const a = (i + 0.5) * TAU / n; ctx.drawImage(s, 0, 0, W, H, X + Math.cos(a) * r, Y + Math.sin(a) * r, W, H); }
   ctx.shadowColor = 'rgba(84,52,76,0.26)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 2 * zk; ctx.shadowOffsetY = 4 * zk; // the shadow
-  ctx.drawImage(c, 0, 0, W, H, X, Y, W, H);
+  ctx.drawImage(t, 0, 0, TW, TH, X - R, Y - R, TW, TH);
   ctx.restore();
 }
 
@@ -2358,7 +2364,7 @@ const SB_MOTIF = {
   oakA: [[14, -104, 40, 2], [-30, -90, 27, 1], [-12, -132, 21, 2], [46, -80, 22, 1], [-52, -72, 15, 0]],
   oakB: [[-10, -128, 37, 2], [26, -104, 27, 1], [-40, -102, 21, 1], [30, -148, 17, 2], [6, -88, 20, 0]],
   oakC: [[-18, -86, 36, 2], [30, -80, 28, 1], [62, -62, 17, 1], [-56, -64, 20, 0], [12, -112, 19, 2]],
-  pop: [[0, -98, 19, 2], [-5, -72, 15, 1], [5, -128, 13, 2], [-2, -150, 8, 1]],
+  pop: [[0, -98, 19, 2], [-5, -72, 15, 1], [5, -128, 13, 2], [-2, -150, 8, 1], [1, -54, 10, 0]], /* (the lowest lobe sits on the trunk's top: no gap) */
   shrub: [[-8, -16, 21, 2], [18, -12, 14, 1], [-30, -10, 12, 1], [8, -32, 11, 2]],
 };
 BG.mid.storyFn = function (g, r) {
@@ -2806,10 +2812,10 @@ function drawSky(ctx) {
     const sx = v.sw / 2 + X * zc, sy = hy - (1 - c.y * 1.2) * H0 * rel, w = 640 * c.s * k, h = 220 * c.s * k;
     if (sx + w / 2 < 0 || sx - w / 2 > v.sw || sy + h / 2 < 0 || sy - h / 2 > v.sh) continue; // out of sight
     if (STORY.on && c.sprN) { // paper is opaque. Each cloud is kept cut at the size it is shown, so it is drawn as a plain copy
-      const q = c.s * k * v.dpr, C = c.cut; if ((!C || Math.abs(C.q / q - 1) > 0.04) && cloudCuts-- > 0) { const t = CLOUD_TINT[c.layer]; if (C) { C.d.width = C.d.height = 0; if (C.n) C.n.width = C.n.height = 0; } c.cut = { q, d: makePaperCloud(CLOUD_SHAPES[c.k], false, t, q), n: null }; }
+      const q = c.s * k * v.dpr, C = c.cut, zooming = performance.now() - ZOOM.t < 320; if ((!C || (!zooming && Math.abs(C.q / q - 1) > 0.04)) && cloudCuts-- > 0) { /* (while the zoom is moving, the last cut is scaled smoothly; it is cut afresh once the zoom settles) */ const t = CLOUD_TINT[c.layer]; if (C) { C.d.width = C.d.height = 0; if (C.n) C.n.width = C.n.height = 0; } c.cut = { q, d: makePaperCloud(CLOUD_SHAPES[c.k], false, t, q), n: null }; }
       if (c.cut && !c.cut.n && (W.night > 0.02 || W.rain > 0.02) && cloudCuts-- > 0) c.cut.n = makePaperCloud(CLOUD_SHAPES[c.k], true, CLOUD_TINT[c.layer], c.cut.q); // (the night version only when it is needed)
       const E = c.cut, D = v.dpr; ctx.globalAlpha = 1;
-      if (E && Math.abs(E.q / q - 1) <= 0.04) { const X0 = Math.round((sx - w / 2) * D) / D, Y0 = Math.round((sy - h / 2) * D) / D, ew = E.d.width / D, eh = E.d.height / D;
+      if (E && Math.abs(E.q / q - 1) <= 0.04 && !zooming) { const X0 = Math.round((sx - w / 2) * D) / D, Y0 = Math.round((sy - h / 2) * D) / D, ew = E.d.width / D, eh = E.d.height / D;
         ctx.drawImage(E.d, X0, Y0, ew, eh); const dk = Math.max(W.night, W.rain * 0.8); if (dk > 0.02 && E.n) { ctx.globalAlpha = dk; ctx.drawImage(E.n, X0, Y0, ew, eh); } } /* (rain clouds take the night's grey-lilac card) */
       else { const a = E ? E.d : c.spr, b = E ? (E.n || c.sprN) : c.sprN, sc = E ? q / E.q : 1; ctx.drawImage(a, sx - w / 2, sy - h / 2, E ? a.width / D * sc : w, E ? a.height / D * sc : h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(b, sx - w / 2, sy - h / 2, E ? b.width / D * sc : w, E ? b.height / D * sc : h); } }
       continue; }
@@ -10266,8 +10272,10 @@ const Q = { dprCap: 2, ft: 16, lowT: 0 };
 function adaptQuality(dt) { // Q.work: ms spent in our own code per frame (a 30 Hz display is not a slow device)
   Q.ft = lerp(Q.ft, dt * 1000, 0.05); const w = Q.work || 0;
   const steps = [2, 1.75, 1.5, 1.25, 1], i = steps.indexOf(Q.dprCap);
-  if (w > 24 && i < steps.length - 1) { Q.lowT += dt; if (Q.lowT > 1.5) { Q.dprCap = steps[i + 1]; Q.lowT = 0; Q.hiT = 0; resize(); } }
-  else if (w < 10 && i > 0 && (window.devicePixelRatio || 1) > Q.dprCap) { Q.hiT = (Q.hiT || 0) + dt; if (Q.hiT > 8) { Q.dprCap = steps[i - 1]; Q.hiT = 0; resize(); } }
+  /* each change of resolution redraws the whole scene (a hitch), so it steps down only when slow for a good while, and
+     steps back up rarely: never once it has had to come down twice (it would only bounce between busy and quiet places) */
+  if (w > 24 && i < steps.length - 1) { Q.lowT += dt; if (Q.lowT > 3) { Q.dprCap = steps[i + 1]; Q.lowT = 0; Q.hiT = 0; Q.downs = (Q.downs || 0) + 1; resize(); } }
+  else if (w < 9 && i > 0 && (Q.downs || 0) < 2 && (window.devicePixelRatio || 1) > Q.dprCap) { Q.hiT = (Q.hiT || 0) + dt; if (Q.hiT > 40) { Q.dprCap = steps[i - 1]; Q.hiT = 0; resize(); } }
   else { Q.lowT = Math.max(0, Q.lowT - dt); }
 }
 // ---------- render ----------
@@ -10327,7 +10335,7 @@ function render() {
   if (!STORY.on) Ambient.drawSky(SCREEN);
   /* In the storybook, at dawn, dusk and night the land is drawn on a sheet of its own and takes the light there, apart
      from the sky (which has its own colours for every hour): the sky is never darkened twice. */
-  const LT = STORY.on ? sbLandTint(W.dayT) : null; LAND.on = !!LT && (LT[1] > 0.01 || farWash(W.sky || skyAt(W.dayT)) > 0.01);
+  const LT = STORY.on ? sbLandTint(W.dayT) : null; LAND.on = !!LT && LT[1] > 0.04; /* (a separate sheet only when the light is strong enough to see; the far wash is laid in the landscape's own buffers) */
   let ctx = SCREEN;
   if (LAND.on) { const w = SCREEN.canvas.width, h = SCREEN.canvas.height; if (!LAND.c || LAND.c.width !== w || LAND.c.height !== h) { LAND.c = makeCanvas(w, h); LAND.g = LAND.c.getContext('2d'); }
     ctx = LAND.g; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h); }
