@@ -397,23 +397,32 @@ function famRoostBias(m, p) {
 }
 
 // ---- drawing the nest ----
+// The nest is cut from three crescents of card: the far rim (darkest) behind the hollow, the bowl, and a pale front rim
+// with a ragged, zig-zag top; a few tapered twigs poke out of it at odd angles. While it is only a few sticks, it is a
+// little raft of twig slivers on the branch. The front rim's lowest notch stays above the line a sitting bird is cut at.
 const NEST_STICKS = (() => { const r = mulberry32(42), L = []; for (let i = 0; i < 16; i++) L.push({ y: r(), a: (r() - 0.5) * 0.5, l: 0.55 + r() * 0.5, o: r() - 0.5, c: ['#b98572', '#c99a84', '#946471', '#dcaa90', '#a9787a'][i % 5], w: 1.4 + r() * 1.2 }); return L; })();
+// twigs poking out of the full nest: [where across (-1..1), how far down the bowl (0..1), angle, how far it pokes out]
+const NEST_TWIGS = [[-0.92, 0.25, -2.95, 15], [0.9, 0.45, -0.1, 18], [-0.45, 0.88, 2.5, 11], [0.4, 0.92, 0.6, 10], [0.72, 0.1, -0.65, 11]];
+// the zig-zag of the front rim: [across (-1..1), how high the tip stands]
+const NEST_TEETH = (() => { const r = mulberry32(7), L = []; for (let i = 0; i <= 9; i++) L.push([i / 9 * 2 - 1 + (i % 9 ? (r() - 0.5) * 0.12 : 0), 1.2 + r() * 3.4]); return L; })();
 const chickX = (i, n) => NEST.x + (i - (n - 1) / 2) * 13;
 const sitsIn = b => FAM.nest && FAM.nest.sticks >= FAM.nest.need * 0.6 && b.grounded && b.surf === NEST.surf && Math.abs(b.x - NEST.x) < 7;
 // a full nest is a deep, broad cup, big enough for a sitting jay to settle down into, hidden to the shoulders
 const NEST_H = f => 8 + 20 * f, NEST_W = f => 18 + 22 * f, NEST_SINK = 15;
 function nestFrac() { const N = FAM.nest; return N ? clamp(N.sticks / N.need) : 0; }
+const nestTop = (x, y, h, w, u) => y - h + 1 + 2 * (1 - u * u); // the bowl's top edge, sagging a little in the middle
+function sliver(P, x, y, a, len, w) { const c = Math.cos(a), s = Math.sin(a), nx = -s * w, ny = c * w; P.moveTo(x + nx, y + ny); P.quadraticCurveTo(x + c * len * 0.5 + nx * 0.6, y + s * len * 0.5 + ny * 0.6, x + c * len, y + s * len); P.quadraticCurveTo(x + c * len * 0.5 - nx * 0.6, y + s * len * 0.5 - ny * 0.6, x - nx, y - ny); P.closePath(); }
 function drawNestBack(ctx) {
   const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
   const x = NEST.x, y = NEST.y, f = nestFrac(), h = NEST_H(f), w = NEST_W(f);
-  ctx.save();
-  // the hollow inside the cup
-  if (f > 0.6) { ctx.fillStyle = '#7a5160'; ctx.beginPath(); ctx.ellipse(x, y - h + 1, w - 5, 6, 0, 0, TAU); ctx.fill(); }
+  if (f > 0.25) { // the far rim and the hollow inside the cup
+    const B = new Path2D(); B.ellipse(x, y - h + 1.5, w - 1, 4 + 2.5 * f, 0, 0, TAU); pfill(ctx, B, '#946471', 0.5);
+    if (f > 0.6) { ctx.fillStyle = '#7a5160'; ctx.beginPath(); ctx.ellipse(x, y - h + 2.5, w - 6, 3.6, 0, 0, TAU); ctx.fill(); }
+  }
   // eggs and chicks sit inside, behind the front of the cup
   const sit = nestSitter();
-  if (N.eggs > 0 && !sit) for (let i = 0; i < N.eggs; i++) { const ex = chickX(i, N.eggs); ctx.fillStyle = '#b9d8d0'; ctx.beginPath(); ctx.ellipse(ex, y - h + 1, 4.2, 5.4, 0.2 * (i - 1), 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(60,70,60,0.5)'; ctx.fillRect(ex - 1.6, y - h - 1, 1.1, 1.1); ctx.fillRect(ex + 1, y - h + 1.8, 1, 1); ctx.fillRect(ex - 0.4, y - h + 3, 0.9, 0.9); }
-  for (let i = 0; i < N.chicks.length; i++) drawChick(ctx, N.chicks[i], chickX(i, N.chicks.length), y - h + 2, !!sit);
-  ctx.restore();
+  if (N.eggs > 0 && !sit) { const E = new Path2D(); for (let i = 0; i < N.eggs; i++) { const ex = chickX(i, N.eggs), ea = 0.2 * (i - 1); E.moveTo(ex + Math.cos(ea) * 4.2, y - h + 1 + Math.sin(ea) * 4.2); E.ellipse(ex, y - h + 1, 4.2, 5.4, ea, 0, TAU); } pfill(ctx, E, '#b9d8d0', 0.35); }
+  ctx.save(); for (let i = 0; i < N.chicks.length; i++) drawChick(ctx, N.chicks[i], chickX(i, N.chicks.length), y - h + 2, !!sit); ctx.restore();
 }
 function drawChick(ctx, c, x, y, covered) {
   const g = c.g, r = 3.8 + g * 4.2, up = (covered ? 0 : c.beg * (7 + g * 7)) + Math.sin(W.t * 9 + c.ph) * c.beg * 1.2, hy = y - r * 0.5 - up;
@@ -435,16 +444,25 @@ function drawChick(ctx, c, x, y, covered) {
 function drawNestFront(ctx) {
   const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
   const x = NEST.x, y = NEST.y, f = nestFrac(), h = NEST_H(f), w = NEST_W(f), n = Math.min(NEST_STICKS.length, Math.ceil(N.sticks * NEST_STICKS.length / N.need));
-  ctx.save();
-  // the bowl: woven twigs, denser and taller as it grows
-  if (f > 0.25) { ctx.fillStyle = '#b98572'; ctx.shadowColor = 'rgba(104,64,88,0.22)'; ctx.shadowOffsetX = 1.5; ctx.shadowOffsetY = 3; // a paper cup with a crisp shadow
-    ctx.beginPath(); ctx.moveTo(x - w, y - h + 1); ctx.quadraticCurveTo(x - w + 1, y + 1, x, y + 2); ctx.quadraticCurveTo(x + w - 1, y + 1, x + w, y - h + 1); ctx.quadraticCurveTo(x, y - h + 5, x - w, y - h + 1); ctx.fill(); ctx.shadowColor = 'rgba(0,0,0,0)'; }
-  ctx.lineCap = 'round';
-  for (let i = 0; i < n; i++) { const s = NEST_STICKS[i], yy = lerp(y, y - h + 1, s.y * (f > 0.4 ? 1 : 0.45)), half = w * s.l;
-    ctx.strokeStyle = s.c; ctx.lineWidth = s.w; ctx.beginPath(); ctx.moveTo(x - half + s.o * 4, yy - s.a * half); ctx.quadraticCurveTo(x + s.o * 3, yy + 1.5, x + half + s.o * 4, yy + s.a * half); ctx.stroke(); }
-  // a few loose ends
-  ctx.strokeStyle = '#946471'; ctx.lineWidth = 1.2; for (let i = 0; i < Math.min(5, n); i++) { const s = NEST_STICKS[i + 5] || s; const ax = x + (i - 2) * w * 0.4; ctx.beginPath(); ctx.moveTo(ax, y - h * 0.6); ctx.lineTo(ax + s.o * 10, y - h * 0.6 - 3 - s.l * 3); ctx.stroke(); }
-  ctx.restore();
+  if (f <= 0.25) { // a raft of twigs laid on the branch
+    const P = [new Path2D(), new Path2D()]; for (let i = 0; i < n; i++) { const s = NEST_STICKS[i], half = w * s.l; sliver(P[i % 2], x - half + s.o * 4, y - 1 - s.y * 3, s.a * 0.6, half * 2, s.w * 0.6); }
+    pfill(ctx, P[0], '#dcaa90', 0.4); pfill(ctx, P[1], '#946471', 0.4); return;
+  }
+  const top = u => nestTop(x, y, h, w, u);
+  // twigs poking out from behind the bowl at odd angles
+  const T = new Path2D(), nt = Math.min(NEST_TWIGS.length, Math.ceil((f - 0.2) * 6.5));
+  for (let i = 0; i < nt; i++) { const [u, v, a, len] = NEST_TWIGS[i], bx = x + u * w, by = lerp(top(u), y, v), l = len * (0.5 + 0.5 * f) + 7; sliver(T, bx - Math.cos(a) * 7, by - Math.sin(a) * 7, a, l, 1.9); }
+  pfill(ctx, T, '#946471', 0.4);
+  // the bowl
+  const B = new Path2D(); B.moveTo(x - w, top(-1)); B.quadraticCurveTo(x - w + 1, y + 1, x, y + 2); B.quadraticCurveTo(x + w - 1, y + 1, x + w, top(1)); B.quadraticCurveTo(x, top(0) + 2, x - w, top(-1)); B.closePath();
+  pfill(ctx, B, '#b98572', 0.9);
+  // the front rim: a pale band with a ragged top, its notches all above the line a sitting bird is cut at
+  const R = new Path2D(), th = 3.5 + 3.5 * f, cut = y - h + 3.4; let first = true;
+  for (let i = 0; i < NEST_TEETH.length; i++) { const [u, hh] = NEST_TEETH[i], ux = clamp(u, -1, 1), px = x + ux * (w + 0.5), notch = Math.min(top(ux) + 0.2, cut), tip = top(ux) - hh * (0.7 + 0.3 * f);
+    if (first) { R.moveTo(px, notch); first = false; } else { const pu = NEST_TEETH[i - 1][0], mx = x + (clamp(pu, -1, 1) + ux) / 2 * (w + 0.5); R.lineTo(mx, Math.min(top((pu + ux) / 2) + 0.2, cut)); }
+    R.lineTo(px, tip); }
+  for (let k = 10; k >= 0; k--) { const u = k / 5 - 1; R.lineTo(x + u * (w + 0.5), top(u) + th * Math.sqrt(1 - u * u * 0.85)); }
+  R.closePath(); pfill(ctx, R, '#dcaa90', 0.6);
 }
 
 // ---- saving and loading the family ----

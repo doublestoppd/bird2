@@ -46,7 +46,8 @@ class Bird {
     this.t += dt;
     const T = this.baseTargets();
     // turning
-    if (this.turnT < 1) { this.turnT = Math.min(1, this.turnT + dt / 0.15); if (this.turnT >= 0.5 && this.F === this.turnFrom) { this.F = -this.turnFrom; this.hfT = 1; this.hf = 1; } this.squash = Math.max(0.12, Math.abs(Math.cos(PI * this.turnT))); } else this.squash = 1;
+    // turning round is a paper card flipping: half width, mirrored, half width, whole (in steps, over about 70 ms; drawBird lifts it as it flips)
+    if (this.turnT < 1) { this.turnT = Math.min(1, this.turnT + dt / 0.07); if (this.turnT >= 0.5 && this.F === this.turnFrom) { this.F = -this.turnFrom; this.hfT = 1; this.hf = 1; } this.squash = this.turnT < 1 ? 0.5 : 1; } else this.squash = 1;
     // locomotion
     const pmode = this.mode, pcx = this.cx, pcy = this.cy;
     if (!this.action && this.mode === 'fly') this.action = new Hover();

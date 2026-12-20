@@ -326,14 +326,14 @@ function drawVisitor(ctx, v, mirror) {
   const post = fly ? -0.05 + clamp(-(v.vy || 0) / 600, -0.3, 0.3) : S.post + v.peck * 0.5;
   const hip = fly ? [0, -6] : [0, kind === 'emberwren' ? -6.5 : -5];
   // legs
-  if (!fly) { ctx.strokeStyle = C.leg; ctx.lineWidth = 0.9; ctx.lineCap = 'round'; for (const dx of [-1.2, 1.2]) { ctx.beginPath(); ctx.moveTo(hip[0] + dx * 0.6, hip[1] + 1); ctx.lineTo(dx, 0); ctx.lineTo(dx + 2, 0.2); ctx.stroke(); } }
-  else { ctx.strokeStyle = C.leg; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(-1, hip[1] + 3); ctx.lineTo(-4, hip[1] + 4); ctx.stroke(); }
+  if (!fly) { ctx.strokeStyle = C.leg; ctx.lineWidth = 1.15; ctx.lineCap = 'round'; for (const dx of [-1.2, 1.2]) { ctx.beginPath(); ctx.moveTo(hip[0] + dx * 0.6, hip[1] + 1); ctx.lineTo(dx, 0); ctx.lineTo(dx + 2, 0.2); ctx.stroke(); } }
+  else { ctx.strokeStyle = C.leg; ctx.lineWidth = 1.1; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-1, hip[1] + 3); ctx.lineTo(-4, hip[1] + 4); ctx.stroke(); }
   ctx.translate(hip[0], hip[1]); ctx.rotate(post);
   // tail
   ctx.save();
   if (kind === 'goldcap') { ctx.translate(-6, 0.5); ctx.rotate(0.15 + v.tailK * 0.1); ctx.fillStyle = C.tail; ctx.beginPath(); ctx.moveTo(0, -1.3); ctx.lineTo(-8, -1.6); ctx.lineTo(-6.5, 0); ctx.lineTo(-8, 1.4); ctx.lineTo(0, 1.4); ctx.fill(); }
-  else if (kind === 'emberwren') { ctx.translate(-5.5, -1); ctx.rotate(-0.6 - v.tailK * 0.5); ctx.fillStyle = C.tail; ctx.beginPath(); ctx.moveTo(0, -1.4); ctx.lineTo(-8, -1.8); ctx.quadraticCurveTo(-9, 0, -8, 1.8); ctx.lineTo(0, 1.4); ctx.fill(); ctx.strokeStyle = C.bar; ctx.lineWidth = 0.35; for (let i = 2; i < 8; i += 1.6) { ctx.beginPath(); ctx.moveTo(-i, -1.6); ctx.lineTo(-i, 1.6); ctx.stroke(); } }
-  else { ctx.translate(-7, 0.3); ctx.rotate(0.1 + v.tailK * 0.45); ctx.fillStyle = C.tail; ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(-17, -3.2); ctx.lineTo(-12, -0.3); ctx.lineTo(-17, 2.8); ctx.lineTo(0, 1); ctx.fill(); ctx.strokeStyle = 'rgba(90,110,170,0.35)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(-1, -0.6); ctx.lineTo(-16, -2.8); ctx.stroke(); }
+  else if (kind === 'emberwren') { ctx.translate(-5.5, -1); ctx.rotate(-0.6 - v.tailK * 0.5); ctx.fillStyle = C.tail; ctx.beginPath(); ctx.moveTo(0, -1.4); ctx.lineTo(-8, -1.8); ctx.quadraticCurveTo(-9, 0, -8, 1.8); ctx.lineTo(0, 1.4); ctx.fill(); ctx.fillStyle = C.bar; ctx.beginPath(); for (const i of [2.6, 4.6, 6.6]) ctx.rect(-i - 0.45, -1.75, 0.9, 3.5); ctx.fill(); } /* three bold bars */
+  else { ctx.translate(-7, 0.3); ctx.rotate(0.1 + v.tailK * 0.45); ctx.fillStyle = C.tail; ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(-17, -3.2); ctx.lineTo(-12, -0.3); ctx.lineTo(-17, 2.8); ctx.lineTo(0, 1); ctx.fill(); }
   ctx.restore();
   // far wing in flight
   const flap = fly ? Math.sin(v.flapPh * TAU) * v.wing : 0;
@@ -346,14 +346,13 @@ function drawVisitor(ctx, v, mirror) {
   else if (kind === 'emberwren') { g.addColorStop(0, C.back); g.addColorStop(0.45, C.breast); g.addColorStop(1, C.belly); }
   else { g.addColorStop(0, C.body); g.addColorStop(0.7, C.body); g.addColorStop(1, '#2a2e38'); }
   ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, rx * puff, ry * puff, 0, 0, TAU); ctx.fill();
-  if (kind === 'sootwing') { ctx.fillStyle = C.vent; ctx.beginPath(); ctx.ellipse(-4.5, 2.6, 2.4, 1.3, 0.3, 0, TAU); ctx.fill(); ctx.strokeStyle = C.sheen; ctx.globalAlpha = 0.5; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.ellipse(0.5, -1, rx * 0.7, ry * 0.55, 0, PI * 1.1, PI * 1.8); ctx.stroke(); ctx.globalAlpha = 1; }
+  if (kind === 'sootwing') { ctx.fillStyle = C.vent; ctx.beginPath(); ctx.ellipse(-4.5, 2.6, 2.4, 1.3, 0.3, 0, TAU); ctx.fill(); }
   if (kind === 'emberwren') { ctx.fillStyle = C.back; ctx.beginPath(); ctx.ellipse(-1.5, -2.5, rx * 0.85, ry * 0.5, -0.1, PI, TAU); ctx.fill(); }
   // folded wing
   if (!fly) {
     ctx.fillStyle = C.wing; ctx.beginPath(); ctx.moveTo(3, -2.5); ctx.quadraticCurveTo(-2, -3.6, -8.5, -0.4); ctx.quadraticCurveTo(-3, 2.2, 3.5, 0.8); ctx.closePath(); ctx.fill();
-    if (kind === 'goldcap') { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.7; for (const xx of [0.5, -2.5]) { ctx.beginPath(); ctx.moveTo(xx, -2.4); ctx.lineTo(xx - 1.5, 0.8); ctx.stroke(); } ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(-4, -1.2); ctx.lineTo(-8, -0.3); ctx.stroke(); }
+    if (kind === 'goldcap') { ctx.save(); ctx.clip(); ctx.fillStyle = C.bar; vChevron(ctx, 0.6, 2.2); ctx.restore(); } /* a white chevron cut across the wing */
     if (kind === 'emberwren' && !STORY.on) { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.35; for (let i = -6; i < 2; i += 1.4) { ctx.beginPath(); ctx.moveTo(i, -2.2); ctx.lineTo(i - 0.8, 0.8); ctx.stroke(); } }
-    if (kind === 'sootwing') { ctx.strokeStyle = 'rgba(120,140,200,0.25)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(2, -2); ctx.lineTo(-7.5, -0.4); ctx.stroke(); }
   }
   ctx.restore();
   // head
@@ -371,7 +370,6 @@ function drawVisitor(ctx, v, mirror) {
   const ex = hr * 0.35, ey = -hr * 0.2;
   if (kind === 'emberwren') { ctx.fillStyle = C.ring; ctx.beginPath(); ctx.arc(ex, ey, 1.25, 0, TAU); ctx.fill(); }
   ctx.fillStyle = C.eye; ctx.beginPath(); ctx.arc(ex, ey, kind === 'sootwing' ? 0.95 : 0.85, 0, TAU); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.arc(ex + 0.3, ey - 0.3, 0.28, 0, TAU); ctx.fill();
   ctx.restore();
   // something in the bill
   if (v.held) { ctx.save(); ctx.translate(hx + hr + 2, hy + 0.5); if (v.held === 'berry') { ctx.fillStyle = '#b8202c'; ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, TAU); ctx.fill(); } else { ctx.strokeStyle = '#7da23a'; ctx.lineWidth = 1.2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-1, 0); ctx.quadraticCurveTo(1, 2, 3, 1); ctx.stroke(); } ctx.restore(); }
@@ -379,11 +377,14 @@ function drawVisitor(ctx, v, mirror) {
   if (fly) drawVWing(ctx, v, 1, flap);
   ctx.restore();
 }
+function vChevron(ctx, x, w) { // a notched chevron band pointing back, cut across a wing (clip to the wing first)
+  ctx.beginPath(); ctx.moveTo(x + 1.6, -5); ctx.lineTo(x - 0.9, -0.7); ctx.lineTo(x + 1.6, 3.6); ctx.lineTo(x + 1.6 - w, 3.6); ctx.lineTo(x - 0.9 - w, -0.7); ctx.lineTo(x + 1.6 - w, -5); ctx.closePath(); ctx.fill();
+}
 function drawVWing(ctx, v, side, flap) { // a spread wing, beating
   const C = v.C, a = -0.2 - flap * 1.1 * (side > 0 ? 1 : 0.8), len = v.kind === 'sootwing' ? 13 : 10;
   ctx.save(); ctx.translate(1, -1.5); ctx.rotate(a); ctx.globalAlpha *= side > 0 ? 1 : 0.75;
   ctx.fillStyle = C.wing; ctx.beginPath(); ctx.moveTo(2.5, 0); ctx.quadraticCurveTo(-len * 0.4, -4.2, -len, -1.5); ctx.quadraticCurveTo(-len * 0.6, 1, 0, 1.6); ctx.closePath(); ctx.fill();
-  if (v.kind === 'goldcap') { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(-2, -1.5); ctx.lineTo(-6, -1.2); ctx.stroke(); }
+  if (v.kind === 'goldcap') { ctx.save(); ctx.clip(); ctx.fillStyle = C.bar; vChevron(ctx, -4.5, 1.8); ctx.restore(); }
   ctx.restore();
 }
 function drawVisitors(ctx) { for (const v of VISITORS) drawVisitor(ctx, v, false); }
