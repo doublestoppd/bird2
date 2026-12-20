@@ -49,7 +49,7 @@ function drawSky(ctx) {
   const v = View, s = skyAt(W.dayT); W.sky = s;
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   const hy = horizonY();
-  if (STORY.on) sbSky(ctx, hy); else {
+  if (STORY.on) { sbSky(ctx, hy); Ambient.drawSky(ctx); } /* distant flocks fly behind the clouds */ else {
   const gr = ctx.createLinearGradient(0, Math.min(0, hy - v.sh * 1.2), 0, hy);
   gr.addColorStop(0, rgbStr(s.top)); gr.addColorStop(1, rgbStr(s.bot));
   const rainGrey = [150, 160, 170];

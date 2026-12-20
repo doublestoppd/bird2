@@ -60,13 +60,13 @@ const Ambient = {
     for (const b of this.bats) { b.ph += dt; b.vx = damp(b.vx, Math.sin(b.ph * 0.9) * 140 + Math.sin(b.ph * 3.1) * 60 + clamp((View.cx - b.x) * 0.25, -90, 90), 3, dt); b.vy = damp(b.vy, Math.cos(b.ph * 1.7) * 70, 3, dt); b.x += b.vx * dt; b.y += b.vy * dt; b.y = clamp(b.y, Math.max(320, View.cy - View.hh + 30), 780); if (b.x < 200) b.vx = Math.abs(b.vx); if (b.x > 3600) b.vx = -Math.abs(b.vx); }
     // a distant flock now and then
     this.flockT -= dt;
-    if (this.flockT < 0) { this.flockT = rnd(40, 110); if (day > 0.5) { const dir = chance(0.5) ? 1 : -1, n = rndi(4, 9); this.flocks.push({ x: dir > 0 ? -0.15 : 1.15, y: rnd(0.12, 0.3), dir, n, ph: rnd(TAU), off: Array.from({ length: n }, (_, i) => [-(i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.012 * dir * -1, Math.ceil(i / 2) * 0.009 + rnd(-0.002, 0.002), rnd(TAU)]) }); } }
+    if (this.flockT < 0) { this.flockT = rnd(40, 110); if (day > 0.5) { const dir = chance(0.5) ? 1 : -1, n = rndi(4, 9); this.flocks.push({ x: dir > 0 ? -0.15 : 1.15, y: rnd(0.12, 0.3), dir, n, ph: rnd(TAU), off: Array.from({ length: n }, (_, i) => { const k = Math.ceil(i / 2), arm = i % 2 ? 1 : -1; return [-dir * k * (arm > 0 ? 0.013 : 0.011) + rnd(-0.0015, 0.0015), arm * k * 0.02 + rnd(-0.002, 0.002), rnd(TAU)]; }) }); } } /* a skein seen passing: the leader in front, two arms trailing behind it, one a little above the other */
     for (let i = this.flocks.length - 1; i >= 0; i--) { const f = this.flocks[i]; f.x += f.dir * dt * 0.025; if (f.x < -0.3 || f.x > 1.3) this.flocks.splice(i, 1); }
   },
   critters() { return this.drag.concat(this.butt); },
   drawSky(ctx) { // distant flocks, in screen space with light parallax
     if (!this.flocks.length) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); const hy = horizonY();
-    ctx.strokeStyle = `rgba(40,48,60,${0.55 * this.day()})`; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
+    ctx.strokeStyle = STORY.on ? `rgba(95,72,118,${0.6 * this.day()})` : `rgba(40,48,60,${0.55 * this.day()})`; ctx.lineWidth = 1.2; ctx.lineCap = 'round';
     for (const f of this.flocks) for (const [ox, oy, ph] of f.off) {
       const x = (f.x + ox) * v.sw - (v.cx - 1900) * layerZoom(0.03) * 0.03, y = (f.y + oy) * hy, w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
       ctx.beginPath(); ctx.moveTo(x - s, y - w); ctx.quadraticCurveTo(x - s * 0.4, y - 0.5, x, y); ctx.quadraticCurveTo(x + s * 0.4, y - 0.5, x + s, y - w); ctx.stroke();
