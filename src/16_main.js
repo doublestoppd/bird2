@@ -251,18 +251,16 @@ const Indicator = {
     for (const f of FLOCK) { if (f.role === 'leaver') continue; L.push({ key: f.role === 'main' ? 'main' : f.role + (f.b.uid || (f.b.uid = ++Indicator.uid)), kind: f.role === 'main' ? 'jay' : f.role === 'mate' ? 'mate' : 'juv', x: f.b.cx, y: f.b.cy }); }
     if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', kind: 'sq', x: SQ.x, y: SQ.y - 10 });
     return L; },
-  // the frame's window: inside the rose band, under the arch (the same curve drawBookFrame cuts), above the pages; less the safe areas
+  // the frame's window: inside the rose band, under the arch (the same curve drawBookFrame cuts), above the foot band; less the safe areas
   geo() { const v = View, { u, t, pb, ah } = bookMetrics(), i = t * 3, r = clamp(u * 0.09, 24, 60) + i * 0.4, cx = v.sw / 2, ys = i + ah;
     if (performance.now() - SAFE.at > 2000) { SAFE.at = performance.now(); readSafe(); }
     const top = x => ys - ah * Math.cos(clamp((x - cx) / (cx - i), -1, 1) * PI / 2), slope = x => ah * PI / 2 / (cx - i) * Math.sin(clamp((x - cx) / (cx - i), -1, 1) * PI / 2);
-    const k = clamp(u / 560, 0.62, 1.25), base = v.sh - pb * 0.62; // the side flats standing in the lower corners (the tabs keep off them: they stand in front of the band)
-    return { x0: Math.max(i, SAFE.l), x1: v.sw - Math.max(i, SAFE.r), top, slope, ys, r, yt: Math.max(ys + r, SAFE.t), yb: v.sh - Math.max(pb * 0.62, SAFE.b),
-      ybL: base - 168 * k, ybR: base - 125 * k, xbL: t * 2.2 + 60 * k, xbR: v.sw - t * 2.2 - 44 * k }; },
+    return { x0: Math.max(i, SAFE.l), x1: v.sw - Math.max(i, SAFE.r), top, slope, ys, r, yt: Math.max(ys + r, SAFE.t), yb: v.sh - Math.max(i, SAFE.b) }; },
   // screen rects the tabs keep clear of: the sound ribbon and the hint caption, while they show
   clear() { const L = []; for (const id of ['snd', 'note']) { const el = document.getElementById(id); if (el && el.classList.contains('on')) { const r = el.getBoundingClientRect(); if (r.width) L.push(r); } } return L; },
   update(dt) {
     const v = View, G = this.geo(), R = this.R, D = this.D, seen = new Set(), placed = [], rects = this.clear(), show = started && introGone;
-    const yA = G.yt + R + 4, xA = G.x0 + G.r + R, xB = G.x1 - G.r - R;
+    const yA = G.yt + R + 4, yB = Math.max(yA, G.yb - G.r - R - 4), xA = G.x0 + G.r + R, xB = G.x1 - G.r - R; /* (clear of the window's rounded corners) */
     for (const t of this.targets()) {
       seen.add(t.key); let k = this.marks.get(t.key); if (!k) this.marks.set(t.key, k = { a: 0, root: null });
       const [sx, sy] = toScreen(t.x, t.y);
@@ -271,7 +269,7 @@ const Indicator = {
       if (!k.off) continue;
       // the edge the animal is furthest beyond (as a share of the screen), and the place along it nearest the animal
       const ox = sx < G.x0 ? (G.x0 - sx) / v.sw : sx > G.x1 ? (sx - G.x1) / v.sw : 0, oy = sy < G.ys ? (G.ys - sy) / v.sh : sy > G.yb ? (sy - G.yb) / v.sh : 0;
-      const e = ox >= oy ? (sx < G.x0 ? 'l' : 'r') : (sy < G.ys ? 't' : 'b'), side = e === 'l' || e === 'r', lo = side ? yA : e === 'b' ? Math.max(xA, G.xbL + R + 4) : xA, hi = side ? Math.max(yA, (e === 'l' ? G.ybL : G.ybR) - R - 6) : e === 'b' ? Math.min(xB, G.xbR - R - 4) : xB;
+      const e = ox >= oy ? (sx < G.x0 ? 'l' : 'r') : (sy < G.ys ? 't' : 'b'), side = e === 'l' || e === 'r', lo = side ? yA : xA, hi = side ? yB : xB;
       let s = clamp(side ? sy : sx, lo, hi);
       const box = s => { const x = e === 'l' ? G.x0 : e === 'r' ? G.x1 - D : s - R, y = e === 't' ? Math.max(G.top(s), SAFE.t) : e === 'b' ? G.yb - D : s - R; return side ? [x, y, x + D, y + 2 * R] : [x, y, x + 2 * R, y + D]; };
       for (let n = 0; n < 8; n++) { let moved = false;
@@ -611,13 +609,13 @@ function buildCover(force) {
   const bx0 = hx + e * 0.75, bx1 = x1 - e, by0 = y0 + e, by1 = y1 - e, br = Math.max(10, r - e * 0.4);
   const wx0 = bx0 + g, wx1 = bx1 - g, wy0 = by0 + g, wy1 = by1 - g, wr = Math.max(8, br - g * 0.4), ww = wx1 - wx0, wh = wy1 - wy0, wcx = (wx0 + wx1) / 2;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${SW}" height="${SH}" viewBox="0 0 ${SW} ${SH}">`;
-  s += `<defs><clipPath id="cvWin"><path d="${archD(wx0, wy0, wx1, wy1, ah, wr, 6)}"/></clipPath></defs>`;
-  s += `<path d="${archD(x0, y0, x1, y1, ah, r, 14)}" fill="${SHD}" transform="translate(3 5)"/><path d="${archD(x0, y0, x1, y1, ah, r, 14)}" fill="#5fa39a"/>`;
-  s += `<path d="M${hx - 1.5} ${y0 + ah + r * 0.5}V${y1 - 10}" stroke="#4a8a81" stroke-width="3"/><path d="M${hx + 1.5} ${y0 + ah + r * 0.5 + 2}V${y1 - 8}" stroke="#82bdb3" stroke-width="2"/>`;
-  const bd = archD(bx0, by0, bx1, by1, ah, br, 10);
+  s += `<defs><clipPath id="cvWin"><path d="${archD(wx0, wy0, wx1, wy1, ah, wr, wr)}"/></clipPath></defs>`;
+  s += `<path d="${archD(x0, y0, x1, y1, ah, r, r)}" fill="${SHD}" transform="translate(3 5)"/><path d="${archD(x0, y0, x1, y1, ah, r, r)}" fill="#5fa39a"/>`;
+  s += `<path d="M${hx - 1.5} ${y0 + ah + r * 0.5}V${y1 - r * 0.5}" stroke="#4a8a81" stroke-width="3"/><path d="M${hx + 1.5} ${y0 + ah + r * 0.5 + 2}V${y1 - r * 0.5 + 2}" stroke="#82bdb3" stroke-width="2"/>`;
+  const bd = archD(bx0, by0, bx1, by1, ah, br, br);
   s += `<path d="${bd}" fill="none" stroke="#82bdb3" stroke-width="2.5" transform="translate(1.5 2)"/><path d="${bd}" fill="none" stroke="#4a8a81" stroke-width="3"/>`;
   // the picture, on a cream mat
-  const wd = archD(wx0, wy0, wx1, wy1, ah, wr, 6), md = archD(wx0 - 5, wy0 - 5, wx1 + 5, wy1 + 5, ah, wr + 3, 9);
+  const wd = archD(wx0, wy0, wx1, wy1, ah, wr, wr), md = archD(wx0 - 5, wy0 - 5, wx1 + 5, wy1 + 5, ah, wr + 3, wr + 3);
   s += `<path d="${md}" fill="${SHD}" transform="translate(2 4)"/><path d="${md}" fill="#fff6ea"/><g clip-path="url(#cvWin)"><path d="${wd}" fill="#b9d3f1"/>`;
   const hz = clamp(wh * (SW > SH ? 0.32 : 0.4), 90, 300), hb = wy1 - hz, R1 = Math.max(wh * 0.8, ww * 0.56); // the hills' zone, and the sky's arcs over it
   for (const [k, col] of [[1, '#d3d1f0'], [0.86, '#e6d3ec'], [0.72, '#f3d1df'], [0.58, '#fbe3d8']]) s += `<path d="${circ(wcx, hb + hz * 0.5, R1 * k)}" fill="rgba(104,64,88,.12)" transform="translate(0 3)"/><path d="${circ(wcx, hb + hz * 0.5, R1 * k)}" fill="${col}"/>`;
@@ -660,11 +658,11 @@ function drawCoverJay(cv, ph) {
   cv.style.width = cw + 'px'; cv.style.height = ch + 'px'; cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
   const g = cv.getContext('2d'); g.setTransform(dpr * k, 0, 0, dpr * k, -box[0] * k * dpr, -box[1] * k * dpr); withBird(b, () => drawBird(g, b.pose));
 }
-// the sound label: a ribbon bookmark out from under the frame's left band, just above the side flat in that corner
+// the sound label: a ribbon bookmark out from under the frame's left band, low on the left, just above the window's rounded corner
 function placeSnd() {
-  const el = document.getElementById('snd'); if (!el || !View.sw) return; const v = View, { u, t, pb, ah } = bookMetrics(), k = clamp(u / 560, 0.62, 1.25); readSafe();
-  const flatTop = v.sh - pb * 0.62 - 172 * k, hi = t * 3 + ah + clamp(u * 0.09, 24, 60) + 12; // (the top of the flat's crown, and the foot of the arch's shoulder)
-  el.style.top = Math.round(Math.max(hi, Math.min(flatTop - 60, v.sh * 0.62))) + 'px'; el.style.left = Math.round(Math.max(t * 3, SAFE.l)) + 'px';
+  const el = document.getElementById('snd'); if (!el || !View.sw) return; const v = View, { u, t, ah } = bookMetrics(), i = t * 3, r = clamp(u * 0.09, 24, 60) + i * 0.4; readSafe();
+  const foot = v.sh - Math.max(i, SAFE.b) - r - 6, hi = i + ah + r + 12; // (the foot of the straight side, and below the arch's shoulder)
+  el.style.top = Math.round(Math.max(hi, foot - 46)) + 'px'; el.style.left = Math.round(Math.max(i, SAFE.l)) + 'px';
   if (!placeSnd.txt) { placeSnd.txt = 1; const w = TAP === 'click' ? 'click for sound' : 'tap for sound'; document.getElementById('sndTxt').textContent = w; el.setAttribute('aria-label', w); }
 }
 // ---------- boot ----------
