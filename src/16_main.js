@@ -55,13 +55,13 @@ const Spawner = {
   update(dt) {
     const day = W.night < 0.5;
     if (OBJS.length > 130) { const junk = OBJS.filter(o => !o.held && !o.bush && !o.inJar && !o.cached && (o.def.junk || o.def.edible || o.type === 'leaf' || o.type === 'feather') && Math.abs(o.x - SCN.stump.x) > 40).sort((p, q) => q.age - p.age); for (let i = 0; i < OBJS.length - 120 && i < junk.length; i++) removeObj(junk[i]); }
-    this.nut -= dt; if (this.nut < 0) { this.nut = rnd(40, 110) * (day ? 1 : 3); /* now and then a ripe walnut lets go: a branch stirs, a leaf comes down with it, and it drops and bounces */
+    this.nut -= dt; if (this.nut < 0) { this.nut = rnd(40, 110) * (day ? 1 : 3) / ECO.rate('walnut'); /* (15n: good and poor walnut spells) */ /* now and then a ripe walnut lets go: a branch stirs, a leaf comes down with it, and it drops and bounces */
       const nuts = OBJS.filter(o => o.type === 'walnut' && !o.held && !o.cached && o.x > 300 && o.x < 1100).length;
-      if (nuts < 4 && W.rain < 0.8) { const x = rnd(330, 1060), y = rnd(470, 640), o = spawn('walnut', x, y, { noBranch: true }); o.vx = rnd(-40, 40); o.vy = rnd(-30, 10);
+      if (nuts < ECO.cap('walnut') && W.rain < 0.8) { const x = rnd(330, 1060), y = rnd(470, 640), o = spawn('walnut', x, y, { noBranch: true }); o.vx = rnd(-40, 40); o.vy = rnd(-30, 10);
         Snd.burst(x, y, 3500, 1, 0.3, 0.08); if (typeof jostleCrown === 'function') jostleCrown(x, y, 0.5);
         if (chance(0.7)) Parts.add({ kind: 'leaf', x: x + rnd(-10, 10), y: y + rnd(-6, 6), vx: rnd(-20, 20), vy: 10, a: rnd(TAU), av: rnd(-3, 3), ph: rnd(TAU), life: 40, c: pick(['#c2a14a', '#a6b04a', '#9a6a32']) }); } }
-    this.bug -= dt; if (this.bug < 0) { this.bug = rnd(50, 140); if (day && OBJS.filter(o => o.type === 'beetle').length < 2) { const x = chance(0.5) ? rnd(2760, 3160) : meadowX(); if (standable(x, GROUND)) spawn('beetle', x, groundAt(x) - 4); } }
-    this.moth -= dt; if (this.moth < 0) { this.moth = rnd(90, 200); if (OBJS.filter(o => o.type === 'moth').length < 1 && W.rain < 0.3) { const x = rnd(1100, 3200); spawn('moth', x, groundAt(x) - rnd(60, 150)); } }
+    this.bug -= dt; if (this.bug < 0) { this.bug = rnd(50, 140) / ECO.rate('beetle'); if (OBJS.filter(o => o.type === 'beetle').length < ECO.cap('beetle')) { const x = ECO.placeX('beetle') || (chance(0.5) ? rnd(2760, 3160) : meadowX()); if (standable(x, GROUND)) spawn('beetle', x, groundAt(x) - 4); } }
+    this.moth -= dt; if (this.moth < 0) { this.moth = rnd(90, 200) / ECO.rate('moth'); if (OBJS.filter(o => o.type === 'moth').length < ECO.cap('moth') && W.rain < 0.3) { const x = rnd(1100, 3200); spawn('moth', x, groundAt(x) - rnd(60, 150)); } }
     this.shiny -= dt; if (this.shiny < 0) { this.shiny = rnd(300, 600); if (OBJS.filter(o => o.def.shiny).length < 7) { const x = meadowX(); if (standable(x, GROUND)) spawn(pick(['coin', 'button', 'cap', 'marble', 'button']), x, groundAt(x) - 6); } }
   },
 };
