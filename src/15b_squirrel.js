@@ -5,7 +5,10 @@
 // leaps, and slips in and out of its den. Its range is the tree side of the pond.
 const SQC = { back: '#8a3f1e', side: '#b8602d', lit: '#e39a5c', belly: '#f3e8d4', dark: '#55260f', tail: '#a64f1e', tailLit: '#eaa865', tuft: '#3a1a0b',
   ear: '#c98a6a', nose: '#2b1913', eye: '#100806', ring: '#f2e4c8', claw: '#2a1e16' };
-const SQ_RANGE = [40, 1688];
+const SQ_RANGE = [40, W.w - 140];
+// its ground is the tree side of the pond and, by the stepping stones, the east; the pond itself it crosses by leaping
+const SQ_SIDES = [[40, 1688], [2500, W.w - 140]];
+function sqClampX(x, pad = 4) { const S = x < 2094 ? SQ_SIDES[0] : SQ_SIDES[1]; return clamp(x, S[0] + pad, S[1] - pad); }
 const SQ_REACH = 38; // nose ahead of the feet, standing
 let SQ = null, sqMind = null; // the squirrel's body and mind, made at boot
 
@@ -24,21 +27,21 @@ const SQNAV = (() => {
   });
   return { T, trunkX, limbs, top: T[T.length - 1][1] + 8, base: groundAt(T[0][0]) - 2, den: { x: 653, y: 906 } };
 })();
-const SQ_PERCHES = () => ['stump', 'anvil', 'bush', 'tin'].map(k => SURFMAP[k]).filter(Boolean);
+const SQ_PERCHES = () => ['stump', 'anvil', 'bush', 'tin', 'feeder', 'bath', 'fence'].map(k => SURFMAP[k]).filter(Boolean);
 function sqStandable(x, s) {
   if (!s || x < s.x0 + 2 || x > s.x1 - 2) return false; if (s.top(x) === null) return false;
-  if (s === GROUND) return x > SQ_RANGE[0] && x < SQ_RANGE[1] && waterDepth(x) <= 0 && waterDepth(x + 8) <= 0 && Math.abs(x - Jar.x) > 30;
+  if (s === GROUND) return ((x > SQ_SIDES[0][0] && x < SQ_SIDES[0][1]) || (x > SQ_SIDES[1][0] && x < SQ_SIDES[1][1])) && waterDepth(x) <= 0 && waterDepth(x + 8) <= 0 && Math.abs(x - Jar.x) > 30;
   return true;
 }
 // a route from where the squirrel is to a destination: a list of legs for the movement actions
 // locations: { k: 's', s, x } on a surface, { k: 't', y } on the trunk, { k: 'd' } in the den
-function sqRoute(from, to) {
+function sqRoute1(from, to) { // a route on one side of the pond
   const N = SQNAV, L = [];
   const isLimb = s => s && s.id && s.id.startsWith('sq');
   const toTrunk = (f) => { // legs to get from f onto the trunk; returns the trunk height arrived at
     if (f.k === 't') return f.y; if (f.k === 'd') { L.push({ a: 'unden' }); return N.den.y; }
     if (isLimb(f.s)) { L.push({ a: 'run', s: f.s, x: f.s.jx }); L.push({ a: 'on', y: f.s.jy - 4 }); return f.s.jy - 4; }
-    if (f.s !== GROUND) { const gx = clamp(f.x + (f.x < N.T[0][0] ? 30 : -30), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'leap', s: GROUND, x: gx }); f = { k: 's', s: GROUND, x: gx }; }
+    if (f.s !== GROUND) { const gx = sqClampX(f.x + (f.x < N.T[0][0] ? 30 : -30)); L.push({ a: 'leap', s: GROUND, x: gx }); f = { k: 's', s: GROUND, x: gx }; }
     const side = f.x < N.T[0][0] ? -1 : 1; L.push({ a: 'run', s: GROUND, x: N.T[0][0] + side * 16 }); L.push({ a: 'on', y: N.base - 10 }); return N.base - 10;
   };
   const fromTrunk = (t) => { // legs from the trunk to t
@@ -47,17 +50,17 @@ function sqRoute(from, to) {
     if (isLimb(t.s)) { L.push({ a: 'climb', y: t.s.jy - 4 }); L.push({ a: 'off', s: t.s, x: t.s.jx }); L.push({ a: 'run', s: t.s, x: t.x }); return; }
     const side = t.x < N.T[0][0] ? -1 : 1; L.push({ a: 'climb', y: N.base - 10 }); L.push({ a: 'off', s: GROUND, x: N.T[0][0] + side * 16 });
     if (t.s === GROUND) L.push({ a: 'run', s: GROUND, x: t.x });
-    else { const lx = clamp(t.x + (t.x < N.T[0][0] + side * 16 ? -34 : 34), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: t.s, x: t.x }); }
+    else { const lx = sqClampX(t.x + (t.x < N.T[0][0] + side * 16 ? -34 : 34)); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: t.s, x: t.x }); }
   };
   // same surface
   if (from.k === 's' && to.k === 's' && from.s === to.s) { L.push({ a: 'run', s: to.s, x: to.x }); return L; }
   if (from.k === 'd' && to.k === 'd') return L;
   // ground <-> low perches: leap
   if (from.k === 's' && to.k === 's' && !isLimb(from.s) && !isLimb(to.s)) {
-    if (from.s === GROUND) { const lx = clamp(to.x + (from.x < to.x ? -34 : 34), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L; }
-    const gx = clamp(from.x + (to.x < from.x ? -30 : 30), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'leap', s: GROUND, x: gx });
+    if (from.s === GROUND) { const lx = sqClampX(to.x + (from.x < to.x ? -34 : 34)); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L; }
+    const gx = sqClampX(from.x + (to.x < from.x ? -30 : 30)); L.push({ a: 'leap', s: GROUND, x: gx });
     if (to.s === GROUND) { L.push({ a: 'run', s: GROUND, x: to.x }); return L; }
-    const lx = clamp(to.x + (gx < to.x ? -34 : 34), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L;
+    const lx = sqClampX(to.x + (gx < to.x ? -34 : 34)); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L;
   }
   // branch to branch: a leap through the crown if one is in reach, else by way of the trunk
   if (from.k === 's' && to.k === 's' && isLimb(from.s) && isLimb(to.s)) {
@@ -72,6 +75,20 @@ function sqRoute(from, to) {
   toTrunk(from); fromTrunk(to); return L;
 }
 
+// crossing the pond: from the bank, leap from stone to stone (the old step stone among them) to the spring's boulder, and down
+const SQ_BANK = [1680, 2508];
+function sqCross() { return [[SURFMAP.st0, 1765], [SURFMAP.st1, 1872], [SURFMAP.step, 1986], [SURFMAP.st2, 2094], [SURFMAP.st3, 2196], [SURFMAP.st4, 2292], [SURFMAP.fall, 2424]]; }
+function sqSide(l) { if (l.k !== 's') return 0; if (sqCross().some(c => c[0] === l.s)) return 0.5; return l.x < 2094 ? 0 : 1; }
+function sqRoute(from, to) {
+  const a = sqSide(from), b = sqSide(to); if (a === b && a !== 0.5) return sqRoute1(from, to);
+  const C = sqCross(), east = b === 1 || (b === 0.5 && a === 0) || (a === 0.5 && b === 0.5 && to.x > from.x);
+  let L = [], i;
+  if (a === 0.5) i = C.findIndex(c => c[0] === from.s) + (east ? 1 : -1);
+  else { L = sqRoute1(from, { k: 's', s: GROUND, x: SQ_BANK[east ? 0 : 1] }); i = east ? 0 : C.length - 1; }
+  for (; i >= 0 && i < C.length; i += east ? 1 : -1) { L.push({ a: 'leap', s: C[i][0], x: C[i][1] }); if (b === 0.5 && C[i][0] === to.s) return L; }
+  const bank = { k: 's', s: GROUND, x: SQ_BANK[east ? 1 : 0] }; L.push({ a: 'leap', s: GROUND, x: bank.x });
+  return L.concat(sqRoute1(bank, to));
+}
 // ---- movement actions (each returns true when finished) ----
 class SqRun {
   constructor(s, x, o = {}) { this.s = s; this.x = clamp(x, s.x0 + 2, s.x1 - 2); this.speed = o.speed || 150; this.gait = o.gait || (this.speed > 70 ? 'bound' : 'hop'); }

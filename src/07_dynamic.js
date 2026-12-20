@@ -218,7 +218,7 @@ function initFoliageSprites() {
   list.forEach(([x, y, rx, ry, t], i) => {
     rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
     const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : PAINT.on ? paintCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
+    const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
     drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x, y, CUT_LEAF);
     FSPR.push({ c, x, y, w, h, ph: i * 1.9 % TAU, b: 0 });
   });
@@ -467,7 +467,7 @@ function drawGrade(ctx) {
     const gr = vg.createRadialGradient(128, 120, 40, 128, 128, 182); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.7, 'rgba(5,8,10,0.05)'); gr.addColorStop(1, 'rgba(5,8,10,0.26)'); vg.fillStyle = gr; vg.fillRect(0, 0, 256, 256);
   }
   ctx.drawImage(vignetteC, 0, 0, v.sw, v.sh);
-  if (!WC.paper()) drawGrain(ctx); // a painted look's paper replaces the film grain
+  drawGrain(ctx);
 }
 function drawMist(ctx) {
   if (STORY.on) return;

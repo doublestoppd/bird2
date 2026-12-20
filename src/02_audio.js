@@ -43,7 +43,7 @@ const Snd = {
     setTimeout(() => this.startMusic(), 1200); // after the first frames, so decoding never stalls the start
   },
   // the music: a quiet loop under everything, low enough that the birds and the ambience carry over it
-  MUSIC_VOL: 0.085,
+  MUSIC_VOL: 0.15,
   startMusic() {
     if (this.musicSrc || typeof MUSIC_B64 === 'undefined' || /[?&]nomusic\b/.test(location.search)) return;
     const ctx = this.ctx; this.musicSrc = 'loading';

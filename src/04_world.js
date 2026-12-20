@@ -1,6 +1,6 @@
 // ---------- world: terrain, surfaces, static scenery ----------
 const W = {
-  w: 3800, h: 1500, waterY: 1124, pond: { x0: 1680, x1: 2380 }, cy0: 900,
+  w: 6200, h: 1500, waterY: 1124, pond: { x0: 1680, x1: 2380 }, cy0: 900,
   dayT: 0.29, day: 0, wind: 0.25, gust: 0, rain: 0, rainTarget: 0, rainTimer: 90, night: 0, light: 1, t: 0,
 };
 const DAYLEN = 26 * 60; // seconds per daylight-weighted cycle
@@ -10,7 +10,12 @@ const GROUND_KNOTS = [[0, 922], [50, 935], [100, 963], [150, 998], [200, 1034], 
   [600, 1107], [700, 1103], [800, 1101], [900, 1104], [1000, 1110], [1100, 1111.5], [1200, 1108], [1300, 1104], [1400, 1103], [1500, 1101],
   [1600, 1096], [1700, 1093], [1800, 1093], [1900, 1094], [2000, 1095], [2100, 1095], [2200, 1094], [2300, 1094], [2400, 1097], [2500, 1097],
   [2600, 1096], [2700, 1092], [2800, 1091], [2900, 1093], [3000, 1094], [3100, 1093], [3200, 1092.5], [3300, 1097.5], [3400, 1106], [3450, 1109.5],
-  [3500, 1104.5], [3550, 1087], [3600, 1057], [3650, 1020], [3700, 983.5], [3750, 956], [3800, 946]];
+  [3500, 1104.5], [3550, 1087], [3600, 1057], [3650, 1020], [3700, 983.5], [3750, 956], [3800, 946],
+  // the east: over the oak's knoll and down into the long meadow (anthill, birdbath, feeder, sunflowers, a dusty patch, the
+  // fence), rising again to the far wood
+  [3850, 942], [3900, 946], [3950, 960], [4000, 985], [4050, 1015], [4100, 1045], [4150, 1068], [4200, 1083], [4300, 1094], [4400, 1098],
+  [4500, 1100], [4600, 1101], [4700, 1100], [4800, 1098], [4900, 1097], [5000, 1098], [5100, 1101], [5200, 1103], [5300, 1104], [5400, 1103],
+  [5500, 1100], [5600, 1097], [5700, 1095], [5800, 1094], [5900, 1090], [5950, 1080], [6000, 1062], [6050, 1036], [6100, 1008], [6150, 985], [6200, 972]];
 function groundRaw(x) {
   let y = knotY(GROUND_KNOTS, x);
   const p = W.pond;
@@ -30,7 +35,7 @@ function waterDepth(x) { return Math.max(0, groundAt(x) - W.waterY); }
 W.wx0 = W.pond.x0; W.wx1 = W.pond.x1;
 for (let x = W.pond.x0 - 100; x < W.pond.x1; x += 1) if (isWater(x)) { W.wx0 = x; break; }
 for (let x = W.pond.x1 + 100; x > W.pond.x0; x -= 1) if (isWater(x)) { W.wx1 = x; break; }
-function groundMat(x) { if (isWater(x)) return 'water'; if (x > 2380 && x < 2480) return 'stone'; return 'grass'; }
+function groundMat(x) { if (isWater(x)) return 'water'; if (x > 2380 && x < 2480) return 'stone'; if (x > 5446 && x < 5536) return 'soil'; return 'grass'; }
 
 // ---------- surfaces (one-way tops the bird and objects can stand on) ----------
 class Surface {
@@ -121,6 +126,40 @@ addSurf(new Surface('fall', [[2396, 1052], [2410, 1042], [2432, 1036], [2458, 10
 addSurf(new Surface('post', [[3193, 960], [3205, 957], [3217, 960]], 'wood'));
 { const pts = [[3296, 953], [3316, 954.8], [3336, 947.5], [3356, 948.3], [3376, 948.6], [3396, 952.1], [3416, 953], [3436, 955.9], [3456, 948.6], [3476, 947.8], [3496, 953.5], [3516, 963], [3536, 972.1], [3556, 983.1], [3576, 984.1]]; addSurf(new Surface('wall', pts, 'stone')); SCN.wall.pts = pts; }
 function logTop(x) { return SURFMAP.log.top(x); }
+
+// --- stepping stones across the pond (the squirrel's way over; birds drink from them) ---
+const STONES = [[1765, 1107, 21], [1872, 1106, 20], [2094, 1107, 21], [2196, 1106, 20], [2292, 1107, 21]]; // [x, top, half width]
+STONES.forEach(([x, t, w], i) => addSurf(new Surface('st' + i, [[x - w + 3, t + 2.5], [x - w * 0.4, t], [x + w * 0.4, t], [x + w - 3, t + 2.5]], 'stone')));
+
+// --- the east ---
+// the oak on the knoll: a broad spreading crown, four perching limbs, acorns in autumn colours
+const OAK = { x: 3832, limbs: [], perches: [] };
+(function buildOak() {
+  const gy = groundAt(OAK.x); OAK.gy = gy;
+  const L = (pts, perch = true) => { const l = { pts: pts.map(p => [p[0], p[1]]), w: pts.map(p => p[2]), perch }; OAK.limbs.push(l); return l; };
+  L([[3826, gy + 8, 66], [3830, gy - 40, 54], [3834, gy - 100, 46], [3838, gy - 160, 38], [3842, gy - 215, 30], [3846, gy - 270, 20]], false);
+  L([[3834, gy - 112, 26], [3788, gy - 134, 19], [3738, gy - 146, 14], [3688, gy - 146, 10], [3648, gy - 138, 6]]);
+  L([[3838, gy - 132, 26], [3890, gy - 150, 19], [3944, gy - 158, 14], [3994, gy - 156, 10], [4032, gy - 148, 6]]);
+  L([[3842, gy - 196, 22], [3800, gy - 232, 16], [3754, gy - 252, 12], [3712, gy - 258, 7]]);
+  L([[3844, gy - 212, 22], [3886, gy - 246, 16], [3930, gy - 264, 11], [3972, gy - 268, 6]]);
+  let k = 0;
+  for (const l of OAK.limbs) { if (!l.perch) continue; const pts = [], ws = [];
+    for (let i = 1; i < l.pts.length; i++) { const [x, y] = l.pts[i], w = l.w[i]; if (w > 24) continue; pts.push([x, y - w / 2 + 1]); ws.push(w); }
+    const order = pts.map((p, i) => i).sort((a, b) => pts[a][0] - pts[b][0]);
+    const s = new Surface('oak' + (k++), order.map(i => pts[i]), 'wood', 'branch', 6); s.w = order.map(i => ws[i]); OAK.perches.push(s); addSurf(s); }
+  OAK.crown = [[3660, gy - 168, 40, 1], [3720, gy - 210, 55, 1], [3800, gy - 252, 62, 2], [3882, gy - 262, 64, 2], [3962, gy - 214, 56, 2], [4022, gy - 172, 40, 1], [3760, gy - 302, 52, 2],
+    [3852, gy - 334, 58, 3], [3932, gy - 302, 50, 3], [3702, gy - 258, 40, 1], [3992, gy - 256, 40, 2], [3812, gy - 190, 46, 1], [3902, gy - 186, 44, 1]];
+})();
+SCN.ants = { x: 4382, r: 28 };                                            // an anthill: anting
+SCN.bath = { x: 4622, rim: 1040, rx: 34 };                                // a stone birdbath: drinking and bathing
+SCN.feeder = { x: 4902, tray: 1004, roof: 960 };                          // a seed feeder on a post
+SCN.sunflowers = [[5128, 168, 0.04], [5162, 204, -0.05], [5200, 186, 0.07], [5236, 222, -0.03], [5274, 176, 0.05], [5312, 196, -0.06]]; // [x, height, lean]
+SCN.dust = { x0: 5446, x1: 5536 };                                        // a dry, bare patch: dust baths
+SCN.fence = { x0: 5626, x1: 5904, posts: [5632, 5712, 5792, 5872, 5898], top: 1030 };
+addSurf(new Surface('bath', [[SCN.bath.x - 34, 1041.5], [SCN.bath.x - 26, 1039.5], [SCN.bath.x + 26, 1039.5], [SCN.bath.x + 34, 1041.5]], 'stone'));
+addSurf(new Surface('feeder', [[SCN.feeder.x - 27, SCN.feeder.tray], [SCN.feeder.x + 27, SCN.feeder.tray]], 'wood', 'branch', 3));
+addSurf(new Surface('roof', [[SCN.feeder.x - 32, SCN.feeder.roof + 10], [SCN.feeder.x, SCN.feeder.roof - 4], [SCN.feeder.x + 32, SCN.feeder.roof + 10]], 'wood', 'branch', 3));
+addSurf(new Surface('fence', [[SCN.fence.x0, SCN.fence.top + 1], [lerp(SCN.fence.x0, SCN.fence.x1, 0.5), SCN.fence.top], [SCN.fence.x1, SCN.fence.top + 1]], 'wood', 'branch', 3));
 
 // find the support directly below (x,y): one-way platforms + ground
 function supportBelow(x, y, skip) {

@@ -135,7 +135,7 @@ class SqMind {
     // up the trunk, into the den if it is badly scared, unless the threat sits between it and the tree: then run the other way
     const tx = SQNAV.trunkX, blocked = q.loc.k === 's' && q.loc.s === GROUND && Math.abs(q.x - tx) > 60 && sign(x - q.x) === sign(tx - q.x) && Math.abs(x - q.x) < Math.abs(tx - q.x) && Math.abs(y - q.y) < 160;
     if (blocked) {
-      const away = clamp(q.x + sign(q.x - x) * rnd(220, 360), SQ_RANGE[0] + 20, SQ_RANGE[1] - 20); let tgt = { k: 's', s: GROUND, x: away };
+      const away = sqClampX(q.x + sign(q.x - x) * rnd(220, 360), 20); let tgt = { k: 's', s: GROUND, x: away };
       const p = this.pickSpot('perch', p => -Math.abs(p.x - away) + (sign(p.x - x) === sign(q.x - x) ? 200 : -400)); if (p && Math.abs(p.x - away) < 200) tgt = p;
       yield* this.goTo(tgt, { fast: true });
     } else if (s > 0.75 || this.e.fear > 0.7) yield* this.goTo({ k: 'd' }, { fast: true });
@@ -239,7 +239,7 @@ class SqMind {
     const N = SQNAV, L = [];
     const along = (s, a, b) => ({ k: 's', s, x: lerp(s.jx, s.tip, rnd(a, b)) });
     if (kind === 'perch' || kind === 'sun' || kind === 'lookout') { for (const s of N.limbs) L.push(along(s, 0.25, 0.85)); for (const s of SQ_PERCHES()) if (s.id !== 'tin') L.push({ k: 's', s, x: lerp(s.x0, s.x1, rnd(0.3, 0.7)) }); }
-    if (kind === 'ground') for (let i = 0; i < 5; i++) { const x = chance(0.6) ? rnd(260, 1060) : rnd(1060, 1660); if (sqStandable(x, GROUND)) L.push({ k: 's', s: GROUND, x }); }
+    if (kind === 'ground') for (let i = 0; i < 5; i++) { const x = chance(this.q.x > 2094 ? 0.75 : 0.18) ? rnd(2560, 5900) : chance(0.6) ? rnd(260, 1060) : rnd(1060, 1660); if (sqStandable(x, GROUND)) L.push({ k: 's', s: GROUND, x }); }
     if (kind === 'trunk') L.push({ k: 't', y: rnd(SQNAV.top + 40, SQNAV.base - 80) });
     return L;
   }
@@ -302,7 +302,7 @@ class SqMind {
     const q = this.q, o = q.held; if (!o) return false;
     for (let attempt = 0; attempt < 3; attempt++) {
       let best = null, bs = -1e9;
-      for (let i = 0; i < 6; i++) { const x = chance(0.55) ? rnd(200, 1080) : rnd(1080, 1660); if (!sqStandable(x, GROUND)) continue; const bd = this.bird.seen ? Math.abs(x - bird.cx) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 30);
+      for (let i = 0; i < 6; i++) { const x = q.x > 2094 ? (chance(0.5) ? rnd(2560, 3150) : rnd(4150, 5600)) : chance(0.55) ? rnd(200, 1080) : rnd(1080, 1660); if (!sqStandable(x, GROUND)) continue; const bd = this.bird.seen ? Math.abs(x - bird.cx) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 30);
         const s = Math.min(bd, 500) * (0.5 + this.rel.robbed * 0.2) - Math.abs(x - q.x) * 0.25 - (old ? 180 : 0) + rnd(0, 120); if (s > bs) { bs = s; best = x; } }
       if (best === null) return false;
       if (!(yield* this.goTo({ k: 's', s: GROUND, x: best }))) return false;
@@ -329,7 +329,7 @@ class SqMind {
   *search(x, tries = 3) {
     const q = this.q;
     for (let i = 0; i < tries; i++) {
-      const sx = clamp(x + (i ? rnd(-26, 26) : 0), SQ_RANGE[0] + 10, SQ_RANGE[1] - 10); if (!sqStandable(sx - q.F * 10, GROUND)) continue;
+      const sx = sqClampX(x + (i ? rnd(-26, 26) : 0), 10); if (!sqStandable(sx - q.F * 10, GROUND)) continue;
       if (!(yield* this.goTo({ k: 's', s: GROUND, x: sx - 12 }))) return null; yield* this.face(sx);
       yield* this.doG(SG.sniff(rnd(0.6, 1.1)));
       const found = OBJS.find(o => o.cached && !o.held && Math.abs(o.x - (q.x + q.F * 12)) < 18 + i * 4);
@@ -496,7 +496,7 @@ SQBEH({ name: 'scrounge', lock: 6, score: m => {
   if (!m.mem.anvil || !mind || !mind.task || mind.task.name !== 'crackNut' || m.e.fear > 0.35 || m.P.bold < 0.3) return null;
   return { s: (m.d.hunger * 0.5 + 0.3) * m.P.bold };
 }, run: function* (m) { // wait near the anvil stone while the bird drops its walnut, ready to dash in
-  const q = m.q, ax = m.mem.anvil.x, side = q.x < ax ? -1 : 1; yield* m.goTo({ k: 's', s: GROUND, x: clamp(ax + side * rnd(60, 90), SQ_RANGE[0], SQ_RANGE[1]) });
+  const q = m.q, ax = m.mem.anvil.x, side = q.x < ax ? -1 : 1; yield* m.goTo({ k: 's', s: GROUND, x: sqClampX(ax + side * rnd(60, 90), 0) });
   const end = m.t + 20; while (m.t < end && mind.task && mind.task.name === 'crackNut') { m.lockGaze('bird', 0.5, 2); yield* m.doG(SG.alert(rnd(0.6, 1.2))); }
 } });
 SQBEH({ name: 'chaseBird', pri: 1, lock: 4, score: m => {
@@ -514,7 +514,7 @@ SQBEH({ name: 'chaseBird', pri: 1, lock: 4, score: m => {
   for (let i = 0; i < 3; i++) {
     if (!m.bird.seen) break; const bx = bird.cx, by = bird.cy;
     let dest = null; const s = supportBelow(bx, by + 10).s;
-    if (s === GROUND) dest = { k: 's', s: GROUND, x: clamp(bx + (q.x < bx ? -14 : 14), SQ_RANGE[0], SQ_RANGE[1]) };
+    if (s === GROUND) dest = { k: 's', s: GROUND, x: sqClampX(bx + (q.x < bx ? -14 : 14), 0) };
     else if (s.kind === 'branch' && s.id && s.id.startsWith('branch')) { const sl = SQNAV.limbs.find(l => bx > l.x0 && bx < l.x1 && Math.abs(l.top(bx) - s.top(bx)) < 18); if (sl) dest = { k: 's', s: sl, x: bx + (q.x < bx ? -14 : 14) }; }
     else if (SQ_PERCHES().includes(s)) dest = { k: 's', s, x: bx };
     if (!dest || !sqStandable(dest.x, dest.s)) break;

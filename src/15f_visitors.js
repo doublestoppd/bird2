@@ -32,7 +32,7 @@ function visitorSpots(kind) {
   return L;
 }
 function flowerHead(f) { // where a flower's head is now (it bends under a bird's weight)
-  const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0);
+  const k = f.stiff || 1, by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * k * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0) * k; // (a sunflower's thick stalk bends less)
   return [f.x + Math.sin(a) * f.h, by - Math.cos(a) * f.h];
 }
 

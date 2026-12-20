@@ -21,6 +21,10 @@ const STORY = {
     if (typeof SBSKY !== 'undefined') SBSKY.key = '';
   },
 };
+function parseCol(s) { // '#rrggbb' or 'rgb(a)(...)' -> [r, g, b, a]
+  if (s[0] === '#') { const n = parseInt(s.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255, 1]; }
+  const m = s.match(/[\d.]+/g); return m ? [+m[0], +m[1], +m[2], m[3] === undefined ? 1 : +m[3]] : null;
+}
 // ---- 1. printing: gradients become flat tones ----
 class PrintGrad {
   constructor(kind, a, pastel) { this.kind = kind; this.a = a; this.stops = []; this.ok = true; this.pastel = pastel; }

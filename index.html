@@ -41,14 +41,6 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 #edgeT,#edgeB{position:fixed;left:0;right:0;height:3px;pointer-events:auto;touch-action:none;z-index:5}
 #edgeT{top:0;background:#fcf1e2}
 #edgeB{bottom:0;background:#fdf5e8}
-#wc{pointer-events:none}
-#wcb{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;
-  background:rgba(8,14,18,.3);color:rgba(235,240,230,.6);cursor:pointer;z-index:2;transition:color .6s ease,background .6s ease}
-#wcb.on{color:rgba(250,236,200,.92);background:rgba(8,14,18,.42)}
-#wcb svg{width:18px;height:18px}
-#wcl{position:fixed;right:calc(max(12px,env(safe-area-inset-right)) + 42px);top:calc(max(12px,env(safe-area-inset-top)) + 8px);color:rgba(240,236,224,.9);font-family:Georgia,serif;font-style:italic;font-size:13px;letter-spacing:.04em;
-  text-shadow:0 1px 5px rgba(0,0,0,.6);pointer-events:none;opacity:0;transition:opacity .5s ease;z-index:2;white-space:nowrap}
-#wcl.on{opacity:1}
 #dbg{position:fixed;left:6px;top:6px;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe;background:rgba(0,0,0,.45);padding:6px 8px;white-space:pre;pointer-events:none;display:none;z-index:3}
 </style>
 </head>
@@ -57,8 +49,6 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 <div id="note"></div>
 <div id="dbg"></div>
 <div id="edgeT"></div><div id="edgeB"></div>
-<div id="wcl"></div>
-<div id="wcb" role="button" aria-label="Look" title="Painted look (w)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5l6 6-8.2 8.2a2.5 2.5 0 0 1-3.5 0l-2.5-2.5a2.5 2.5 0 0 1 0-3.5z"/><path d="M7.6 14.8c-1.6.3-2.9 1.6-3.1 3.6-.1 1-.6 1.8-1.5 2.1 2.4.9 6.3.4 7.2-2.6"/></svg></div>
 <div id="snd" role="button" aria-label="Tap for sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" fill-opacity=".25"/><path d="M17 9l5 6M22 9l-5 6"/></svg>tap for sound</div>
 <div id="intro">
   <h1>AZURINE</h1>
@@ -221,7 +211,7 @@ const Snd = {
     setTimeout(() => this.startMusic(), 1200); // after the first frames, so decoding never stalls the start
   },
   // the music: a quiet loop under everything, low enough that the birds and the ambience carry over it
-  MUSIC_VOL: 0.085,
+  MUSIC_VOL: 0.15,
   startMusic() {
     if (this.musicSrc || typeof MUSIC_B64 === 'undefined' || /[?&]nomusic\b/.test(location.search)) return;
     const ctx = this.ctx; this.musicSrc = 'loading';
@@ -669,7 +659,7 @@ class Voice {
 // ===== 04_world.js =====
 // ---------- world: terrain, surfaces, static scenery ----------
 const W = {
-  w: 3800, h: 1500, waterY: 1124, pond: { x0: 1680, x1: 2380 }, cy0: 900,
+  w: 6200, h: 1500, waterY: 1124, pond: { x0: 1680, x1: 2380 }, cy0: 900,
   dayT: 0.29, day: 0, wind: 0.25, gust: 0, rain: 0, rainTarget: 0, rainTimer: 90, night: 0, light: 1, t: 0,
 };
 const DAYLEN = 26 * 60; // seconds per daylight-weighted cycle
@@ -679,7 +669,12 @@ const GROUND_KNOTS = [[0, 922], [50, 935], [100, 963], [150, 998], [200, 1034], 
   [600, 1107], [700, 1103], [800, 1101], [900, 1104], [1000, 1110], [1100, 1111.5], [1200, 1108], [1300, 1104], [1400, 1103], [1500, 1101],
   [1600, 1096], [1700, 1093], [1800, 1093], [1900, 1094], [2000, 1095], [2100, 1095], [2200, 1094], [2300, 1094], [2400, 1097], [2500, 1097],
   [2600, 1096], [2700, 1092], [2800, 1091], [2900, 1093], [3000, 1094], [3100, 1093], [3200, 1092.5], [3300, 1097.5], [3400, 1106], [3450, 1109.5],
-  [3500, 1104.5], [3550, 1087], [3600, 1057], [3650, 1020], [3700, 983.5], [3750, 956], [3800, 946]];
+  [3500, 1104.5], [3550, 1087], [3600, 1057], [3650, 1020], [3700, 983.5], [3750, 956], [3800, 946],
+  // the east: over the oak's knoll and down into the long meadow (anthill, birdbath, feeder, sunflowers, a dusty patch, the
+  // fence), rising again to the far wood
+  [3850, 942], [3900, 946], [3950, 960], [4000, 985], [4050, 1015], [4100, 1045], [4150, 1068], [4200, 1083], [4300, 1094], [4400, 1098],
+  [4500, 1100], [4600, 1101], [4700, 1100], [4800, 1098], [4900, 1097], [5000, 1098], [5100, 1101], [5200, 1103], [5300, 1104], [5400, 1103],
+  [5500, 1100], [5600, 1097], [5700, 1095], [5800, 1094], [5900, 1090], [5950, 1080], [6000, 1062], [6050, 1036], [6100, 1008], [6150, 985], [6200, 972]];
 function groundRaw(x) {
   let y = knotY(GROUND_KNOTS, x);
   const p = W.pond;
@@ -699,7 +694,7 @@ function waterDepth(x) { return Math.max(0, groundAt(x) - W.waterY); }
 W.wx0 = W.pond.x0; W.wx1 = W.pond.x1;
 for (let x = W.pond.x0 - 100; x < W.pond.x1; x += 1) if (isWater(x)) { W.wx0 = x; break; }
 for (let x = W.pond.x1 + 100; x > W.pond.x0; x -= 1) if (isWater(x)) { W.wx1 = x; break; }
-function groundMat(x) { if (isWater(x)) return 'water'; if (x > 2380 && x < 2480) return 'stone'; return 'grass'; }
+function groundMat(x) { if (isWater(x)) return 'water'; if (x > 2380 && x < 2480) return 'stone'; if (x > 5446 && x < 5536) return 'soil'; return 'grass'; }
 
 // ---------- surfaces (one-way tops the bird and objects can stand on) ----------
 class Surface {
@@ -790,6 +785,40 @@ addSurf(new Surface('fall', [[2396, 1052], [2410, 1042], [2432, 1036], [2458, 10
 addSurf(new Surface('post', [[3193, 960], [3205, 957], [3217, 960]], 'wood'));
 { const pts = [[3296, 953], [3316, 954.8], [3336, 947.5], [3356, 948.3], [3376, 948.6], [3396, 952.1], [3416, 953], [3436, 955.9], [3456, 948.6], [3476, 947.8], [3496, 953.5], [3516, 963], [3536, 972.1], [3556, 983.1], [3576, 984.1]]; addSurf(new Surface('wall', pts, 'stone')); SCN.wall.pts = pts; }
 function logTop(x) { return SURFMAP.log.top(x); }
+
+// --- stepping stones across the pond (the squirrel's way over; birds drink from them) ---
+const STONES = [[1765, 1107, 21], [1872, 1106, 20], [2094, 1107, 21], [2196, 1106, 20], [2292, 1107, 21]]; // [x, top, half width]
+STONES.forEach(([x, t, w], i) => addSurf(new Surface('st' + i, [[x - w + 3, t + 2.5], [x - w * 0.4, t], [x + w * 0.4, t], [x + w - 3, t + 2.5]], 'stone')));
+
+// --- the east ---
+// the oak on the knoll: a broad spreading crown, four perching limbs, acorns in autumn colours
+const OAK = { x: 3832, limbs: [], perches: [] };
+(function buildOak() {
+  const gy = groundAt(OAK.x); OAK.gy = gy;
+  const L = (pts, perch = true) => { const l = { pts: pts.map(p => [p[0], p[1]]), w: pts.map(p => p[2]), perch }; OAK.limbs.push(l); return l; };
+  L([[3826, gy + 8, 66], [3830, gy - 40, 54], [3834, gy - 100, 46], [3838, gy - 160, 38], [3842, gy - 215, 30], [3846, gy - 270, 20]], false);
+  L([[3834, gy - 112, 26], [3788, gy - 134, 19], [3738, gy - 146, 14], [3688, gy - 146, 10], [3648, gy - 138, 6]]);
+  L([[3838, gy - 132, 26], [3890, gy - 150, 19], [3944, gy - 158, 14], [3994, gy - 156, 10], [4032, gy - 148, 6]]);
+  L([[3842, gy - 196, 22], [3800, gy - 232, 16], [3754, gy - 252, 12], [3712, gy - 258, 7]]);
+  L([[3844, gy - 212, 22], [3886, gy - 246, 16], [3930, gy - 264, 11], [3972, gy - 268, 6]]);
+  let k = 0;
+  for (const l of OAK.limbs) { if (!l.perch) continue; const pts = [], ws = [];
+    for (let i = 1; i < l.pts.length; i++) { const [x, y] = l.pts[i], w = l.w[i]; if (w > 24) continue; pts.push([x, y - w / 2 + 1]); ws.push(w); }
+    const order = pts.map((p, i) => i).sort((a, b) => pts[a][0] - pts[b][0]);
+    const s = new Surface('oak' + (k++), order.map(i => pts[i]), 'wood', 'branch', 6); s.w = order.map(i => ws[i]); OAK.perches.push(s); addSurf(s); }
+  OAK.crown = [[3660, gy - 168, 40, 1], [3720, gy - 210, 55, 1], [3800, gy - 252, 62, 2], [3882, gy - 262, 64, 2], [3962, gy - 214, 56, 2], [4022, gy - 172, 40, 1], [3760, gy - 302, 52, 2],
+    [3852, gy - 334, 58, 3], [3932, gy - 302, 50, 3], [3702, gy - 258, 40, 1], [3992, gy - 256, 40, 2], [3812, gy - 190, 46, 1], [3902, gy - 186, 44, 1]];
+})();
+SCN.ants = { x: 4382, r: 28 };                                            // an anthill: anting
+SCN.bath = { x: 4622, rim: 1040, rx: 34 };                                // a stone birdbath: drinking and bathing
+SCN.feeder = { x: 4902, tray: 1004, roof: 960 };                          // a seed feeder on a post
+SCN.sunflowers = [[5128, 168, 0.04], [5162, 204, -0.05], [5200, 186, 0.07], [5236, 222, -0.03], [5274, 176, 0.05], [5312, 196, -0.06]]; // [x, height, lean]
+SCN.dust = { x0: 5446, x1: 5536 };                                        // a dry, bare patch: dust baths
+SCN.fence = { x0: 5626, x1: 5904, posts: [5632, 5712, 5792, 5872, 5898], top: 1030 };
+addSurf(new Surface('bath', [[SCN.bath.x - 34, 1041.5], [SCN.bath.x - 26, 1039.5], [SCN.bath.x + 26, 1039.5], [SCN.bath.x + 34, 1041.5]], 'stone'));
+addSurf(new Surface('feeder', [[SCN.feeder.x - 27, SCN.feeder.tray], [SCN.feeder.x + 27, SCN.feeder.tray]], 'wood', 'branch', 3));
+addSurf(new Surface('roof', [[SCN.feeder.x - 32, SCN.feeder.roof + 10], [SCN.feeder.x, SCN.feeder.roof - 4], [SCN.feeder.x + 32, SCN.feeder.roof + 10]], 'wood', 'branch', 3));
+addSurf(new Surface('fence', [[SCN.fence.x0, SCN.fence.top + 1], [lerp(SCN.fence.x0, SCN.fence.x1, 0.5), SCN.fence.top], [SCN.fence.x1, SCN.fence.top + 1]], 'wood', 'branch', 3));
 
 // find the support directly below (x,y): one-way platforms + ground
 function supportBelow(x, y, skip) {
@@ -885,7 +914,7 @@ class TileLayer {
     const rect = { x0: tx * T - 2 - m, x1: (tx + 1) * T + 2 + m, y0: ty * T - this.yoff - 2 - m, y1: (ty + 1) * T - this.yoff + 2 + m };
     g.beginPath(); g.rect(rect.x0 + 2, rect.y0 + 2, T + 2 * m, T + 2 * m); g.clip();
     const fn = STORY.on && this.storyFn ? this.storyFn : this.drawFn; // the storybook has its own art for some layers
-    fn.call(this, STORY.on ? storyCtx(g) : PAINT.on ? paintCtx(g) : g, rect); // printed, or with brushwork, by look
+    fn.call(this, STORY.on ? storyCtx(g) : g, rect); // printed
   }
   draw(ctx, scale = 1) {
     const v = View, p = this.p, T = this.T, z = layerZoom(p), d = v.dpr * scale, hw = v.sw / 2 / z, hh = v.sh / 2 / z;
@@ -943,94 +972,6 @@ const toScreen = (x, y) => [(x - View.cx) * View.z + View.sw / 2, (y - View.cy) 
 const toWorld = (sx, sy) => [(sx - View.sw / 2) / View.z + View.cx, (sy - View.sh / 2) / View.z + View.cy];
 function onScreen(x, y, m = 80) { const [sx, sy] = toScreen(x, y); return sx > -m && sx < View.sw + m && sy > -m && sy < View.sh + m; }
 
-// ===== 05b_paint.js =====
-// ---------- painted at the source: brushwork added as the scenery is drawn ----------
-// When the 'painted' look is on, the cached scenery tiles (and, more lightly, the animals) are drawn through a thin
-// wrapper around the canvas. It follows each shape as it is built, and after the shape is filled it lays brush strokes
-// inside it (clipped to the shape, running along it, in nearby shades of its own colour) and a broken dry-brush edge
-// around it. The marks are part of the drawing, at full resolution, so the result is crisp, not blurred. Tiles are drawn
-// once and cached, so it costs almost nothing per frame. Strokes are seeded from the shape's own bounds, so a shape cut
-// across two tiles gets the same strokes on both sides of the seam.
-const PAINT = {
-  on: false,
-  set(on) {
-    if (on === this.on) return; this.on = on;
-    // everything cached is redrawn with (or without) brushwork
-    for (const L of [MAIN, PROPS, LIMBS, BG.hills, BG.ridge, BG.forest, BG.mid, BG.near]) if (L) L.flush();
-    if (typeof CROWN !== 'undefined' && CROWN.cache) { for (const e of CROWN.cache.values()) e.c.width = e.c.height = 0; CROWN.cache.clear(); CROWN.px = 0; }
-    if (typeof FSPR !== 'undefined') { FSPR.length = 0; initFoliageSprites(); }
-    if (typeof BGC !== 'undefined') BGC.key = '';
-  },
-};
-function parseCol(s) {
-  if (s[0] === '#') { const n = parseInt(s.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255, 1]; }
-  const m = s.match(/[\d.]+/g); return m ? [+m[0], +m[1], +m[2], m[3] === undefined ? 1 : +m[3]] : null;
-}
-const colStr = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
-function shiftCol(c, k, warm) { // k > 0 lighter, k < 0 darker; warm nudges the hue a little
-  const t = k > 0 ? [255, 250, 236] : [18, 14, 26], a = Math.abs(k);
-  return [c[0] + (t[0] - c[0]) * a + warm * 14, c[1] + (t[1] - c[1]) * a + warm * 4, c[2] + (t[2] - c[2]) * a - warm * 12];
-}
-const bbHash = bb => ((Math.round(bb[0]) * 73856093) ^ (Math.round(bb[1]) * 19349663) ^ (Math.round(bb[2]) * 83492791) ^ (Math.round(bb[3]) * 4256249)) >>> 0;
-// wrap a 2D context; opt.anim: a moving animal (fewer, smaller strokes, seeded by draw order so they move with it)
-function paintCtx(g, opt = {}) {
-  let path = new Path2D(), bb = [1e9, 1e9, -1e9, -1e9], nFill = 0;
-  const grow = (x, y) => { if (x < bb[0]) bb[0] = x; if (y < bb[1]) bb[1] = y; if (x > bb[2]) bb[2] = x; if (y > bb[3]) bb[3] = y; };
-  const own = {
-    beginPath() { path = new Path2D(); bb = [1e9, 1e9, -1e9, -1e9]; g.beginPath(); },
-    moveTo(x, y) { path.moveTo(x, y); grow(x, y); g.moveTo(x, y); },
-    lineTo(x, y) { path.lineTo(x, y); grow(x, y); g.lineTo(x, y); },
-    quadraticCurveTo(a, b, x, y) { path.quadraticCurveTo(a, b, x, y); grow(a, b); grow(x, y); g.quadraticCurveTo(a, b, x, y); },
-    bezierCurveTo(a, b, c, d, x, y) { path.bezierCurveTo(a, b, c, d, x, y); grow(a, b); grow(c, d); grow(x, y); g.bezierCurveTo(a, b, c, d, x, y); },
-    arc(x, y, r, a0, a1, ccw) { path.arc(x, y, r, a0, a1, ccw); grow(x - r, y - r); grow(x + r, y + r); g.arc(x, y, r, a0, a1, ccw); },
-    arcTo(a, b, c, d, r) { path.arcTo(a, b, c, d, r); grow(a, b); grow(c, d); g.arcTo(a, b, c, d, r); },
-    ellipse(x, y, rx, ry, rot, a0, a1, ccw) { path.ellipse(x, y, rx, ry, rot, a0, a1, ccw); const m = Math.max(rx, ry); grow(x - m, y - m); grow(x + m, y + m); g.ellipse(x, y, rx, ry, rot, a0, a1, ccw); },
-    rect(x, y, w, h) { path.rect(x, y, w, h); grow(x, y); grow(x + w, y + h); g.rect(x, y, w, h); },
-    closePath() { path.closePath(); g.closePath(); },
-    fill(a, b) {
-      if (a && typeof a === 'object') { g.fill(a, b); brush(g, a, null, b, nFill++, opt); } // a reusable path: no bounds to read, so paint across the canvas, clipped to it
-      else { a ? g.fill(a) : g.fill(); brush(g, path, bb, a, nFill++, opt); }
-    },
-  };
-  const bound = {};
-  return new Proxy(g, {
-    get(t, k) { if (Object.prototype.hasOwnProperty.call(own, k)) return own[k]; const v = t[k]; return typeof v === 'function' ? (bound[k] || (bound[k] = v.bind(t))) : v; },
-    set(t, k, v) { t[k] = v; return true; },
-  });
-}
-function brush(g, path, bb, rule, idx, opt) {
-  const m = g.getTransform(), sc = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1; // device pixels per drawing unit
-  if (!bb) { // the whole canvas, in drawing units
-    const inv = m.inverse(), W = g.canvas.width, H = g.canvas.height, pts = [[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => [inv.a * x + inv.c * y + inv.e, inv.b * x + inv.d * y + inv.f]);
-    bb = [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))];
-  }
-  const w = bb[2] - bb[0], h = bb[3] - bb[1]; if (!(w > 0 && h > 0)) return;
-  const area = w * h * sc * sc; if (area < (opt.anim ? 1400 : 300)) return; // too small to carry brush marks
-  const fs = g.fillStyle, solid = typeof fs === 'string' ? parseCol(fs) : null; if (solid && solid[3] < 0.05) return;
-  const R = mulberry32(opt.anim ? idx * 7919 + 17 : bbHash(bb) + idx * 0);
-  const ga = g.globalAlpha, bw = (opt.anim ? 3 : 5) / sc, small = Math.min(w, h) * sc;
-  // strokes run along the shape: its long axis, or a direction of its own
-  const ang = (w > h * 1.5 ? 0 : h > w * 1.5 ? PI / 2 : R() * PI) + (R() - 0.5) * 0.5;
-  const n = Math.min(opt.anim ? 18 : 240, Math.round(area / (opt.anim ? 700 : 260)));
-  g.save(); g.clip(path, rule === 'evenodd' ? 'evenodd' : 'nonzero'); g.lineCap = 'round'; g.setLineDash([]);
-  for (let i = 0; i < n; i++) {
-    const x = bb[0] + R() * w, y = bb[1] + R() * h, L = Math.min(bw * (4 + R() * 7), Math.max(w, h)), a = ang + (R() - 0.5) * 0.55, bend = (R() - 0.5) * L * 0.35;
-    const k = (R() - 0.5) * (solid ? 0.55 : 1), warm = (R() - 0.5) * 1.6;
-    if (solid) { g.strokeStyle = colStr(shiftCol(solid, k, warm)); g.globalAlpha = ga * solid[3] * (0.45 + R() * 0.4); }
-    else { g.strokeStyle = k > 0 ? 'rgb(255,247,228)' : 'rgb(24,18,12)'; g.globalAlpha = ga * (0.13 + R() * 0.15); }
-    const dx = Math.cos(a) * L / 2, dy = Math.sin(a) * L / 2, s = new Path2D();
-    s.moveTo(x - dx, y - dy); s.quadraticCurveTo(x - Math.sin(a) * bend, y + Math.cos(a) * bend, x + dx, y + dy);
-    g.lineWidth = bw * (0.55 + R() * 0.9); g.stroke(s);
-    if (!opt.anim && R() < 0.5) { g.lineWidth = bw * 0.22; g.globalAlpha *= 0.8; const o = bw * 0.45, s2 = new Path2D(); s2.moveTo(x - dx - Math.sin(a) * o, y - dy + Math.cos(a) * o); s2.lineTo(x + dx - Math.sin(a) * o, y + dy + Math.cos(a) * o); g.stroke(s2); } // a bristle line
-  }
-  // a dry-brush edge: the outline, broken, a shade darker than the paint inside
-  if (small > (opt.anim ? 14 : 8)) {
-    g.globalAlpha = ga * (solid ? solid[3] : 1) * 0.55; g.strokeStyle = solid ? colStr(shiftCol(solid, -0.32, 0)) : 'rgb(28,20,12)';
-    g.lineWidth = (opt.anim ? 1.4 : 2.2) / sc; g.setLineDash([(5 + R() * 9) / sc, (2 + R() * 5) / sc, (2 + R() * 4) / sc, (1 + R() * 3) / sc]); g.stroke(path);
-  }
-  g.restore();
-}
-
 // ===== 05c_story.js =====
 // ---------- the storybook look: a pop-up book made of printed card ----------
 // Three things turn the scene into a pop-up book:
@@ -1055,6 +996,10 @@ const STORY = {
     if (typeof SBSKY !== 'undefined') SBSKY.key = '';
   },
 };
+function parseCol(s) { // '#rrggbb' or 'rgb(a)(...)' -> [r, g, b, a]
+  if (s[0] === '#') { const n = parseInt(s.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255, 1]; }
+  const m = s.match(/[\d.]+/g); return m ? [+m[0], +m[1], +m[2], m[3] === undefined ? 1 : +m[3]] : null;
+}
 // ---- 1. printing: gradients become flat tones ----
 class PrintGrad {
   constructor(kind, a, pastel) { this.kind = kind; this.a = a; this.stops = []; this.ok = true; this.pastel = pastel; }
@@ -1830,7 +1775,7 @@ function crownSprite(sp, res) {
   if (!e) {
     if (CROWN.renders > 2) { for (const r of RES_STEPS) { const f = CROWN.cache.get(sp.id + ',' + r); if (f && (!e || Math.abs(r - res) < Math.abs(e.r - res))) e = f; } if (e) { e.last = View.frame; return e; } }
     CROWN.renders++; const [x0, y0, x1, y1] = sp.box, c = makeCanvas((x1 - x0) * res, (y1 - y0) * res), g = c.getContext('2d');
-    const drawM = (gg, m) => { gg.setTransform(c.width / (x1 - x0), 0, 0, c.height / (y1 - y0), m * res, m * res); gg.translate(-x0, -y0); sp.draw(STORY.on ? storyCtx(gg) : PAINT.on ? paintCtx(gg) : gg); };
+    const drawM = (gg, m) => { gg.setTransform(c.width / (x1 - x0), 0, 0, c.height / (y1 - y0), m * res, m * res); gg.translate(-x0, -y0); sp.draw(STORY.on ? storyCtx(gg) : gg); };
     drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x0, y0, CUT_LEAF);
     e = { c, r: res, last: View.frame, key }; CROWN.cache.set(key, e); CROWN.px += c.width * c.height;
     if (CROWN.px > 24e6 * TILE_MEM) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6 * TILE_MEM) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; v.c.width = v.c.height = 0; } }
@@ -2284,6 +2229,111 @@ BG.near.storyFn = function (g, r) {
   sbTurf(g, r.x0, r.x1, NEAR_TURF, yAt);
 };
 
+// ===== 06c_east.js =====
+// ---------- the east: the oak's knoll and the long meadow beyond the wall ----------
+// Past the old wall the land climbs a grassy knoll crowned by a broad oak, then runs down into a long meadow with things
+// for the animals to use: an anthill, a stone birdbath, a seed feeder on a post, a row of tall sunflowers, a bare dusty
+// patch and a split-rail fence, before rising into the far wood. Stepping stones cross the pond, so the squirrel can come.
+// Static pieces are drawn into the cached layers (the oak, anthill and dust into the main layer; the stones, birdbath,
+// feeder and fence among the props); the parts that change (water in the bath, seed on the tray, the sunflowers, the
+// ants) are drawn each frame.
+
+// ---- the distant layers run further east ----
+HILLS.f.push([3000, 16], [3200, 24], [3400, 14], [3600, 8], [3800, 18], [4000, 22], [4200, 12]);
+HILLS.m.push([3850, 28], [4100, 36], [4350, 22], [4600, 12], [4850, 20], [5100, 30]);
+HILLS.n.push([4800, 18], [5100, 24], [5400, 14], [5700, 8], [6000, 16], [6300, 20]);
+RIDGE_BACK.push([2600, 52], [2800, 40], [3000, 58], [3200, 46], [3400, 40]);
+RIDGE_FRONT.push([2600, 20], [2800, 28], [3000, 18], [3200, 24], [3400, 18]);
+RIDGE_RUINS.push(['keep', 2900, 0.85, 0]);
+FOREST_RUN.push([2, 2800, 1.02], [0, 3350, 0.96], [1, 3900, 1.04]);
+FOREST_RUINS.push(['chapel', 3150, 1.4, 0]);
+MIDT.push(['oakB', 3560, 1, 0, 1], ['pop', 3700, 1.05, 0, 1], ['oakA', 3790, 1.1, 1, 0], ['shrub', 3870, 0.85, 0, 0], ['oakC', 4030, 0.95, 0, 1], ['pine', 4150, 1, 0, 1],
+  ['oakA', 4270, 1, 0, 0], ['shrub', 4340, 0.8, 1, 0], ['oakB', 4490, 1.05, 1, 1], ['oakC', 4640, 1, 0, 0]);
+MIDT.sort((a, b) => b[4] - a[4]);
+NEART.push([4420, 's', 24, 1], [4560, 'g', 1], [4700, 's', 28, 0], [4860, 'g', 0.9], [5000, 's', 20, 2], [5140, 'g', 1.1], [5300, 's', 26, 1], [5460, 'g', 1], [5600, 's', 22, 0], [5760, 'g', 1.2]);
+BG.ridge.b[2] = 3400; BG.forest.b[2] = 4300; BG.mid.b[2] = 5000; BG.near.b[2] = 6300;
+// ground detail, ferns and wildflowers out east
+FERNS.push([3700, 56], [3760, 44], [3950, 60], [4012, 48], [5936, 62], [5992, 50], [6060, 58]);
+DETAILS.push([3880, 12, 'clov'], [3990, 8, 'peb'], [4120, 18, 'clov'], [4240, 10, 'seed'], [4470, 14, 'clov'], [4540, 6, 'peb'], [4760, 20, 'clov'], [4830, 9, 'seed'],
+  [5020, 16, 'clov'], [5090, 7, 'peb'], [5380, 12, 'clov'], [5580, 18, 'seed'], [5680, 8, 'clov'], [5850, 14, 'peb'], [5960, 10, 'clov']);
+BURIED.push([3900, 90, 3], [4200, 140, 4], [4560, 70, 3], [4880, 160, 5], [5150, 100, 3.5], [5480, 60, 3], [5760, 150, 4.5], [6000, 90, 3]);
+PATCHES.push([4000, 60, 90, 14, 1], [4500, 120, 130, 24, 0], [5000, 40, 90, 12, 1], [5600, 140, 140, 26, 0]);
+// the old right-hand wood moves to the new far end; the knoll it stood on is open grass now, under the oak
+EDGES[1] = EDGES[1].map(([x, y, r, t]) => [x + 2420, y + 6, r, t]);
+drawEdges = function (g, r) { if (r.x0 < 480) leafMass(g, EDGES[0], EDGE_C, { n: 11, leaf: 11 }); if (r.x1 > 5800) leafMass(g, EDGES[1], EDGE_C, { n: 11, leaf: 11 }); };
+MAIN.b[2] = W.w; MAIN.boxes[1][2] = W.w; MAIN.boxes[2] = [3560, 560, 4110, 1500]; MAIN.boxes.push([5790, 560, W.w, 1500]);
+
+// ---- the oak ----
+const OAK_C = { dk: '#2b3c1d', mid: '#405a28', lit: '#5e7b32', sun: '#88993f', hi: '#aaad55' };
+const SB_OAK_C = { dk: '#e39a72', mid: '#eeae7c', lit: '#f6c78e', sun: '#fbdcaa', hi: '#fde9c6' }; // the storybook's oak is in autumn peach
+const OAK_C0 = Object.assign({}, OAK_C);
+{ const S0 = storyArt; storyArt = on => { S0(on); Object.assign(OAK_C, on ? SB_OAK_C : OAK_C0); }; }
+function drawOak(g) {
+  leafMass(g, OAK.crown, OAK_C, { n: 10, leaf: 9 });
+  OAK.limbs.forEach((l, i) => barkFill(g, l.pts, l.w, i + 5, i ? 1 : 0.3));
+  for (const [pts, ws] of [[[[3818, OAK.gy + 4], [3790, OAK.gy + 12], [3764, OAK.gy + 16]], [24, 12, 4]], [[[3840, OAK.gy + 4], [3872, OAK.gy + 12], [3900, OAK.gy + 18]], [24, 12, 4]]]) barkFill(g, pts, ws, 2, 0.5);
+}
+// ---- the anthill and the dusty patch ----
+function drawAnthill(g) {
+  const { x, r } = SCN.ants, gy = groundAt(x) + 2, P = new Path2D();
+  P.moveTo(x - r, gy + 2); P.bezierCurveTo(x - r * 0.6, gy - 6, x - r * 0.35, gy - 15, x, gy - 16); P.bezierCurveTo(x + r * 0.35, gy - 15, x + r * 0.6, gy - 6, x + r, gy + 2); P.closePath();
+  if (STORY.on) { pfill(g, P, '#d8a37e', 0.6); g.save(); g.clip(P); g.fillStyle = '#e9bd94'; g.beginPath(); g.ellipse(x - 4, gy - 13, r * 0.55, 6, 0, 0, TAU); g.fill(); g.restore(); }
+  else { const gr = g.createLinearGradient(0, gy - 16, 0, gy + 2); gr.addColorStop(0, '#8d6b45'); gr.addColorStop(1, '#5a4129'); g.fillStyle = gr; g.fill(P);
+    g.save(); g.clip(P); g.strokeStyle = 'rgba(40,26,14,0.45)'; g.lineWidth = 0.7; for (let i = 0; i < 26; i++) { const a = x - r + (i * 7.3) % (r * 2), b = gy - 2 - ((i * 5.1) % 13); g.beginPath(); g.moveTo(a, b); g.lineTo(a + 3 * Math.cos(i), b + 2 * Math.sin(i)); g.stroke(); } g.restore(); }
+  g.fillStyle = STORY.on ? '#8a5a62' : '#23170d'; g.beginPath(); g.ellipse(x + 2, gy - 15, 3, 1.4, 0, 0, TAU); g.fill();
+}
+function drawDust(g) {
+  const { x0, x1 } = SCN.dust, P = new Path2D(); P.moveTo(x0, groundAt(x0) + 1);
+  for (let x = x0; x <= x1; x += 4) P.lineTo(x, groundAt(x) - 0.5 - Math.sin((x - x0) / (x1 - x0) * PI) * 1.2);
+  for (let x = x1; x >= x0; x -= 4) P.lineTo(x, groundAt(x) + 5 + Math.sin((x - x0) / (x1 - x0) * PI) * 2);
+  P.closePath(); if (STORY.on) pfill(g, P, '#f1d6aa', 0.4); else { g.fillStyle = '#b39a70'; g.fill(P); }
+  g.fillStyle = STORY.on ? '#dcb98c' : 'rgba(110,90,60,0.6)'; for (let i = 0; i < 9; i++) { const x = x0 + 8 + i * 9.7, y = groundAt(x) + 1.5 + (i % 3); g.beginPath(); g.arc(x, y, 0.9 + (i % 2) * 0.5, 0, TAU); g.fill(); }
+}
+{ const D0 = MAIN.drawFn; MAIN.drawFn = function (g, r) { D0.call(this, g, r);
+  if (r.x1 > 3560 && r.x0 < 4110) drawOak(g);
+  if (r.x1 > SCN.ants.x - 40 && r.x0 < SCN.ants.x + 40) drawAnthill(g);
+  if (r.x1 > SCN.dust.x0 - 10 && r.x0 < SCN.dust.x1 + 10) drawDust(g);
+}; }
+
+// ---- stepping stones, the birdbath, the feeder, the fence (props) ----
+function drawStones(g) {
+  for (const [x, t, w] of STONES) stone(g, [[x - w - 2, 1162], [x - w, t + 6], [x - w * 0.6, t + 1], [x, t - 0.5], [x + w * 0.6, t + 1], [x + w, t + 6], [x + w + 2, 1162]],
+    { litFace: [[x - w * 0.6, t + 1], [x, t - 0.5], [x + w * 0.6, t + 1], [x + w * 0.2, t + 4], [x - w * 0.4, t + 4]], moss: [[x - w * 0.3, t + 1, 5, 1.6]] });
+}
+function drawBath(g) {
+  const { x, rim } = SCN.bath, gy = groundAt(x) + 2;
+  // pedestal: a stone column, flared at the foot and under the bowl
+  stone(g, [[x - 20, gy], [x - 14, gy - 8], [x - 9, gy - 20], [x - 8, rim + 30], [x - 13, rim + 14], [x + 13, rim + 14], [x + 8, rim + 30], [x + 9, gy - 20], [x + 14, gy - 8], [x + 20, gy]], { t: 0.5, litFace: [[x + 2, rim + 16], [x + 10, rim + 16], [x + 7, rim + 30], [x + 7, gy - 20], [x + 2, gy - 20]] });
+  // the bowl: a shallow dish, its rim the surface the birds stand on
+  stone(g, [[x - 36, rim + 1], [x - 30, rim - 1], [x + 30, rim - 1], [x + 36, rim + 1], [x + 26, rim + 12], [x + 14, rim + 16], [x - 14, rim + 16], [x - 26, rim + 12]], { t: 0.6, litFace: [[x - 30, rim - 1], [x + 30, rim - 1], [x + 24, rim + 4], [x - 24, rim + 4]] });
+}
+function drawFeederPost(g) {
+  const { x, tray, roof } = SCN.feeder, gy = groundAt(x) + 2;
+  const wood = (x0, y0, x1, y1, col, lit) => { const P = new Path2D(); P.rect(x0, y0, x1 - x0, y1 - y0); if (STORY.on) pfill(g, P, col, 0.5); else { g.fillStyle = col; g.fill(P); } if (lit) { g.fillStyle = lit; g.fillRect(x0 + (x1 - x0) * 0.6, y0, (x1 - x0) * 0.4, y1 - y0); } };
+  const C = STORY.on ? ['#c99a84', '#e6b9a0', '#b98572', '#f0c9b0'] : ['#6b5640', '#8f7658', '#5a4634', '#9c8466'];
+  wood(x - 4, tray + 8, x + 4, gy, C[0], C[1]);                                            // the post
+  wood(x - 24, roof + 8, x - 22, tray, C[2]); wood(x + 22, roof + 8, x + 24, tray, C[2]); // roof supports
+  wood(x - 28, tray, x + 28, tray + 8, C[0], C[1]); wood(x - 30, tray - 3, x - 26, tray + 8, C[2]); wood(x + 26, tray - 3, x + 30, tray + 8, C[2]); // the tray and its lips
+  const R = new Path2D(); R.moveTo(x - 34, roof + 12); R.lineTo(x, roof - 5); R.lineTo(x + 34, roof + 12); R.lineTo(x + 34, roof + 16); R.lineTo(x, roof - 1); R.lineTo(x - 34, roof + 16); R.closePath();
+  if (STORY.on) pfill(g, R, '#e98a88', 0.6); else { g.fillStyle = '#7a4a34'; g.fill(R); }
+  g.strokeStyle = STORY.on ? '#f6b6ad' : '#9a6a4e'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x - 32, roof + 12.5); g.lineTo(x, roof - 3.5); g.lineTo(x + 32, roof + 12.5); g.stroke();
+}
+function drawFence(g) {
+  const F = SCN.fence, C = STORY.on ? ['#d2a58c', '#ecc4a8', '#b98572'] : ['#7d6a55', '#a08a6e', '#5b4b3b'];
+  const plank = (P, col) => { if (STORY.on) pfill(g, P, col, 0.6); else { g.fillStyle = col; g.fill(P); } };
+  for (const px of F.posts) { const gy = groundAt(px) + 3, P = new Path2D(); P.moveTo(px - 5, gy); P.lineTo(px - 5, F.top - 3); P.lineTo(px, F.top - 8); P.lineTo(px + 5, F.top - 3); P.lineTo(px + 5, gy); P.closePath(); plank(P, C[2]);
+    g.fillStyle = C[1]; g.fillRect(px + 1, F.top - 3, 3, gy - F.top); }
+  for (const [y, h] of [[F.top, 7], [F.top + 30, 6]]) { const P = new Path2D(); P.rect(F.x0 - 6, y, F.x1 - F.x0 + 12, h); plank(P, C[0]); g.fillStyle = C[1]; g.fillRect(F.x0 - 6, y, F.x1 - F.x0 + 12, 2); }
+}
+{ const D0 = PROPS.drawFn; PROPS.drawFn = function (g, r) { D0.call(this, g, r);
+  if (r.x1 > 1740 && r.x0 < 2320) drawStones(g);
+  if (r.x1 > SCN.bath.x - 50 && r.x0 < SCN.bath.x + 50) drawBath(g);
+  if (r.x1 > SCN.feeder.x - 45 && r.x0 < SCN.feeder.x + 45) drawFeederPost(g);
+  if (r.x1 > SCN.fence.x0 - 20 && r.x0 < SCN.fence.x1 + 20) drawFence(g);
+}; }
+PROPS.b[2] = W.w; PROPS.boxes.push([4580, 1020, 4670, 1110], [4860, 940, 4945, 1110], [5610, 1010, 5920, 1110]);
+PROP_FEET.push([4600, 4644], [4895, 4909], ...SCN.fence.posts.map(x => [x - 6, x + 6]));
+
 // ===== 07_dynamic.js =====
 // ---------- dynamic scenery: sky, water, grass, foliage, particles, grading ----------
 // clouds: four authored cumulus shapes, each a list of puffs [x, y, r] over a flat base at y 150
@@ -2505,7 +2555,7 @@ function initFoliageSprites() {
   list.forEach(([x, y, rx, ry, t], i) => {
     rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
     const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : PAINT.on ? paintCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
+    const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
     drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x, y, CUT_LEAF);
     FSPR.push({ c, x, y, w, h, ph: i * 1.9 % TAU, b: 0 });
   });
@@ -2754,7 +2804,7 @@ function drawGrade(ctx) {
     const gr = vg.createRadialGradient(128, 120, 40, 128, 128, 182); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.7, 'rgba(5,8,10,0.05)'); gr.addColorStop(1, 'rgba(5,8,10,0.26)'); vg.fillStyle = gr; vg.fillRect(0, 0, 256, 256);
   }
   ctx.drawImage(vignetteC, 0, 0, v.sw, v.sh);
-  if (!WC.paper()) drawGrain(ctx); // a painted look's paper replaces the film grain
+  drawGrain(ctx);
 }
 function drawMist(ctx) {
   if (STORY.on) return;
@@ -5609,7 +5659,10 @@ BEH({ name: 'solicit', lock: 4, score: m => {
 // leaps, and slips in and out of its den. Its range is the tree side of the pond.
 const SQC = { back: '#8a3f1e', side: '#b8602d', lit: '#e39a5c', belly: '#f3e8d4', dark: '#55260f', tail: '#a64f1e', tailLit: '#eaa865', tuft: '#3a1a0b',
   ear: '#c98a6a', nose: '#2b1913', eye: '#100806', ring: '#f2e4c8', claw: '#2a1e16' };
-const SQ_RANGE = [40, 1688];
+const SQ_RANGE = [40, W.w - 140];
+// its ground is the tree side of the pond and, by the stepping stones, the east; the pond itself it crosses by leaping
+const SQ_SIDES = [[40, 1688], [2500, W.w - 140]];
+function sqClampX(x, pad = 4) { const S = x < 2094 ? SQ_SIDES[0] : SQ_SIDES[1]; return clamp(x, S[0] + pad, S[1] - pad); }
 const SQ_REACH = 38; // nose ahead of the feet, standing
 let SQ = null, sqMind = null; // the squirrel's body and mind, made at boot
 
@@ -5628,21 +5681,21 @@ const SQNAV = (() => {
   });
   return { T, trunkX, limbs, top: T[T.length - 1][1] + 8, base: groundAt(T[0][0]) - 2, den: { x: 653, y: 906 } };
 })();
-const SQ_PERCHES = () => ['stump', 'anvil', 'bush', 'tin'].map(k => SURFMAP[k]).filter(Boolean);
+const SQ_PERCHES = () => ['stump', 'anvil', 'bush', 'tin', 'feeder', 'bath', 'fence'].map(k => SURFMAP[k]).filter(Boolean);
 function sqStandable(x, s) {
   if (!s || x < s.x0 + 2 || x > s.x1 - 2) return false; if (s.top(x) === null) return false;
-  if (s === GROUND) return x > SQ_RANGE[0] && x < SQ_RANGE[1] && waterDepth(x) <= 0 && waterDepth(x + 8) <= 0 && Math.abs(x - Jar.x) > 30;
+  if (s === GROUND) return ((x > SQ_SIDES[0][0] && x < SQ_SIDES[0][1]) || (x > SQ_SIDES[1][0] && x < SQ_SIDES[1][1])) && waterDepth(x) <= 0 && waterDepth(x + 8) <= 0 && Math.abs(x - Jar.x) > 30;
   return true;
 }
 // a route from where the squirrel is to a destination: a list of legs for the movement actions
 // locations: { k: 's', s, x } on a surface, { k: 't', y } on the trunk, { k: 'd' } in the den
-function sqRoute(from, to) {
+function sqRoute1(from, to) { // a route on one side of the pond
   const N = SQNAV, L = [];
   const isLimb = s => s && s.id && s.id.startsWith('sq');
   const toTrunk = (f) => { // legs to get from f onto the trunk; returns the trunk height arrived at
     if (f.k === 't') return f.y; if (f.k === 'd') { L.push({ a: 'unden' }); return N.den.y; }
     if (isLimb(f.s)) { L.push({ a: 'run', s: f.s, x: f.s.jx }); L.push({ a: 'on', y: f.s.jy - 4 }); return f.s.jy - 4; }
-    if (f.s !== GROUND) { const gx = clamp(f.x + (f.x < N.T[0][0] ? 30 : -30), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'leap', s: GROUND, x: gx }); f = { k: 's', s: GROUND, x: gx }; }
+    if (f.s !== GROUND) { const gx = sqClampX(f.x + (f.x < N.T[0][0] ? 30 : -30)); L.push({ a: 'leap', s: GROUND, x: gx }); f = { k: 's', s: GROUND, x: gx }; }
     const side = f.x < N.T[0][0] ? -1 : 1; L.push({ a: 'run', s: GROUND, x: N.T[0][0] + side * 16 }); L.push({ a: 'on', y: N.base - 10 }); return N.base - 10;
   };
   const fromTrunk = (t) => { // legs from the trunk to t
@@ -5651,17 +5704,17 @@ function sqRoute(from, to) {
     if (isLimb(t.s)) { L.push({ a: 'climb', y: t.s.jy - 4 }); L.push({ a: 'off', s: t.s, x: t.s.jx }); L.push({ a: 'run', s: t.s, x: t.x }); return; }
     const side = t.x < N.T[0][0] ? -1 : 1; L.push({ a: 'climb', y: N.base - 10 }); L.push({ a: 'off', s: GROUND, x: N.T[0][0] + side * 16 });
     if (t.s === GROUND) L.push({ a: 'run', s: GROUND, x: t.x });
-    else { const lx = clamp(t.x + (t.x < N.T[0][0] + side * 16 ? -34 : 34), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: t.s, x: t.x }); }
+    else { const lx = sqClampX(t.x + (t.x < N.T[0][0] + side * 16 ? -34 : 34)); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: t.s, x: t.x }); }
   };
   // same surface
   if (from.k === 's' && to.k === 's' && from.s === to.s) { L.push({ a: 'run', s: to.s, x: to.x }); return L; }
   if (from.k === 'd' && to.k === 'd') return L;
   // ground <-> low perches: leap
   if (from.k === 's' && to.k === 's' && !isLimb(from.s) && !isLimb(to.s)) {
-    if (from.s === GROUND) { const lx = clamp(to.x + (from.x < to.x ? -34 : 34), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L; }
-    const gx = clamp(from.x + (to.x < from.x ? -30 : 30), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'leap', s: GROUND, x: gx });
+    if (from.s === GROUND) { const lx = sqClampX(to.x + (from.x < to.x ? -34 : 34)); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L; }
+    const gx = sqClampX(from.x + (to.x < from.x ? -30 : 30)); L.push({ a: 'leap', s: GROUND, x: gx });
     if (to.s === GROUND) { L.push({ a: 'run', s: GROUND, x: to.x }); return L; }
-    const lx = clamp(to.x + (gx < to.x ? -34 : 34), SQ_RANGE[0] + 4, SQ_RANGE[1] - 4); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L;
+    const lx = sqClampX(to.x + (gx < to.x ? -34 : 34)); L.push({ a: 'run', s: GROUND, x: lx }); L.push({ a: 'leap', s: to.s, x: to.x }); return L;
   }
   // branch to branch: a leap through the crown if one is in reach, else by way of the trunk
   if (from.k === 's' && to.k === 's' && isLimb(from.s) && isLimb(to.s)) {
@@ -5676,6 +5729,20 @@ function sqRoute(from, to) {
   toTrunk(from); fromTrunk(to); return L;
 }
 
+// crossing the pond: from the bank, leap from stone to stone (the old step stone among them) to the spring's boulder, and down
+const SQ_BANK = [1680, 2508];
+function sqCross() { return [[SURFMAP.st0, 1765], [SURFMAP.st1, 1872], [SURFMAP.step, 1986], [SURFMAP.st2, 2094], [SURFMAP.st3, 2196], [SURFMAP.st4, 2292], [SURFMAP.fall, 2424]]; }
+function sqSide(l) { if (l.k !== 's') return 0; if (sqCross().some(c => c[0] === l.s)) return 0.5; return l.x < 2094 ? 0 : 1; }
+function sqRoute(from, to) {
+  const a = sqSide(from), b = sqSide(to); if (a === b && a !== 0.5) return sqRoute1(from, to);
+  const C = sqCross(), east = b === 1 || (b === 0.5 && a === 0) || (a === 0.5 && b === 0.5 && to.x > from.x);
+  let L = [], i;
+  if (a === 0.5) i = C.findIndex(c => c[0] === from.s) + (east ? 1 : -1);
+  else { L = sqRoute1(from, { k: 's', s: GROUND, x: SQ_BANK[east ? 0 : 1] }); i = east ? 0 : C.length - 1; }
+  for (; i >= 0 && i < C.length; i += east ? 1 : -1) { L.push({ a: 'leap', s: C[i][0], x: C[i][1] }); if (b === 0.5 && C[i][0] === to.s) return L; }
+  const bank = { k: 's', s: GROUND, x: SQ_BANK[east ? 1 : 0] }; L.push({ a: 'leap', s: GROUND, x: bank.x });
+  return L.concat(sqRoute1(bank, to));
+}
 // ---- movement actions (each returns true when finished) ----
 class SqRun {
   constructor(s, x, o = {}) { this.s = s; this.x = clamp(x, s.x0 + 2, s.x1 - 2); this.speed = o.speed || 150; this.gait = o.gait || (this.speed > 70 ? 'bound' : 'hop'); }
@@ -6197,7 +6264,7 @@ class SqMind {
     // up the trunk, into the den if it is badly scared, unless the threat sits between it and the tree: then run the other way
     const tx = SQNAV.trunkX, blocked = q.loc.k === 's' && q.loc.s === GROUND && Math.abs(q.x - tx) > 60 && sign(x - q.x) === sign(tx - q.x) && Math.abs(x - q.x) < Math.abs(tx - q.x) && Math.abs(y - q.y) < 160;
     if (blocked) {
-      const away = clamp(q.x + sign(q.x - x) * rnd(220, 360), SQ_RANGE[0] + 20, SQ_RANGE[1] - 20); let tgt = { k: 's', s: GROUND, x: away };
+      const away = sqClampX(q.x + sign(q.x - x) * rnd(220, 360), 20); let tgt = { k: 's', s: GROUND, x: away };
       const p = this.pickSpot('perch', p => -Math.abs(p.x - away) + (sign(p.x - x) === sign(q.x - x) ? 200 : -400)); if (p && Math.abs(p.x - away) < 200) tgt = p;
       yield* this.goTo(tgt, { fast: true });
     } else if (s > 0.75 || this.e.fear > 0.7) yield* this.goTo({ k: 'd' }, { fast: true });
@@ -6301,7 +6368,7 @@ class SqMind {
     const N = SQNAV, L = [];
     const along = (s, a, b) => ({ k: 's', s, x: lerp(s.jx, s.tip, rnd(a, b)) });
     if (kind === 'perch' || kind === 'sun' || kind === 'lookout') { for (const s of N.limbs) L.push(along(s, 0.25, 0.85)); for (const s of SQ_PERCHES()) if (s.id !== 'tin') L.push({ k: 's', s, x: lerp(s.x0, s.x1, rnd(0.3, 0.7)) }); }
-    if (kind === 'ground') for (let i = 0; i < 5; i++) { const x = chance(0.6) ? rnd(260, 1060) : rnd(1060, 1660); if (sqStandable(x, GROUND)) L.push({ k: 's', s: GROUND, x }); }
+    if (kind === 'ground') for (let i = 0; i < 5; i++) { const x = chance(this.q.x > 2094 ? 0.75 : 0.18) ? rnd(2560, 5900) : chance(0.6) ? rnd(260, 1060) : rnd(1060, 1660); if (sqStandable(x, GROUND)) L.push({ k: 's', s: GROUND, x }); }
     if (kind === 'trunk') L.push({ k: 't', y: rnd(SQNAV.top + 40, SQNAV.base - 80) });
     return L;
   }
@@ -6364,7 +6431,7 @@ class SqMind {
     const q = this.q, o = q.held; if (!o) return false;
     for (let attempt = 0; attempt < 3; attempt++) {
       let best = null, bs = -1e9;
-      for (let i = 0; i < 6; i++) { const x = chance(0.55) ? rnd(200, 1080) : rnd(1080, 1660); if (!sqStandable(x, GROUND)) continue; const bd = this.bird.seen ? Math.abs(x - bird.cx) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 30);
+      for (let i = 0; i < 6; i++) { const x = q.x > 2094 ? (chance(0.5) ? rnd(2560, 3150) : rnd(4150, 5600)) : chance(0.55) ? rnd(200, 1080) : rnd(1080, 1660); if (!sqStandable(x, GROUND)) continue; const bd = this.bird.seen ? Math.abs(x - bird.cx) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 30);
         const s = Math.min(bd, 500) * (0.5 + this.rel.robbed * 0.2) - Math.abs(x - q.x) * 0.25 - (old ? 180 : 0) + rnd(0, 120); if (s > bs) { bs = s; best = x; } }
       if (best === null) return false;
       if (!(yield* this.goTo({ k: 's', s: GROUND, x: best }))) return false;
@@ -6391,7 +6458,7 @@ class SqMind {
   *search(x, tries = 3) {
     const q = this.q;
     for (let i = 0; i < tries; i++) {
-      const sx = clamp(x + (i ? rnd(-26, 26) : 0), SQ_RANGE[0] + 10, SQ_RANGE[1] - 10); if (!sqStandable(sx - q.F * 10, GROUND)) continue;
+      const sx = sqClampX(x + (i ? rnd(-26, 26) : 0), 10); if (!sqStandable(sx - q.F * 10, GROUND)) continue;
       if (!(yield* this.goTo({ k: 's', s: GROUND, x: sx - 12 }))) return null; yield* this.face(sx);
       yield* this.doG(SG.sniff(rnd(0.6, 1.1)));
       const found = OBJS.find(o => o.cached && !o.held && Math.abs(o.x - (q.x + q.F * 12)) < 18 + i * 4);
@@ -6558,7 +6625,7 @@ SQBEH({ name: 'scrounge', lock: 6, score: m => {
   if (!m.mem.anvil || !mind || !mind.task || mind.task.name !== 'crackNut' || m.e.fear > 0.35 || m.P.bold < 0.3) return null;
   return { s: (m.d.hunger * 0.5 + 0.3) * m.P.bold };
 }, run: function* (m) { // wait near the anvil stone while the bird drops its walnut, ready to dash in
-  const q = m.q, ax = m.mem.anvil.x, side = q.x < ax ? -1 : 1; yield* m.goTo({ k: 's', s: GROUND, x: clamp(ax + side * rnd(60, 90), SQ_RANGE[0], SQ_RANGE[1]) });
+  const q = m.q, ax = m.mem.anvil.x, side = q.x < ax ? -1 : 1; yield* m.goTo({ k: 's', s: GROUND, x: sqClampX(ax + side * rnd(60, 90), 0) });
   const end = m.t + 20; while (m.t < end && mind.task && mind.task.name === 'crackNut') { m.lockGaze('bird', 0.5, 2); yield* m.doG(SG.alert(rnd(0.6, 1.2))); }
 } });
 SQBEH({ name: 'chaseBird', pri: 1, lock: 4, score: m => {
@@ -6576,7 +6643,7 @@ SQBEH({ name: 'chaseBird', pri: 1, lock: 4, score: m => {
   for (let i = 0; i < 3; i++) {
     if (!m.bird.seen) break; const bx = bird.cx, by = bird.cy;
     let dest = null; const s = supportBelow(bx, by + 10).s;
-    if (s === GROUND) dest = { k: 's', s: GROUND, x: clamp(bx + (q.x < bx ? -14 : 14), SQ_RANGE[0], SQ_RANGE[1]) };
+    if (s === GROUND) dest = { k: 's', s: GROUND, x: sqClampX(bx + (q.x < bx ? -14 : 14), 0) };
     else if (s.kind === 'branch' && s.id && s.id.startsWith('branch')) { const sl = SQNAV.limbs.find(l => bx > l.x0 && bx < l.x1 && Math.abs(l.top(bx) - s.top(bx)) < 18); if (sl) dest = { k: 's', s: sl, x: bx + (q.x < bx ? -14 : 14) }; }
     else if (SQ_PERCHES().includes(s)) dest = { k: 's', s, x: bx };
     if (!dest || !sqStandable(dest.x, dest.s)) break;
@@ -7307,7 +7374,7 @@ function visitorSpots(kind) {
   return L;
 }
 function flowerHead(f) { // where a flower's head is now (it bends under a bird's weight)
-  const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0);
+  const k = f.stiff || 1, by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * k * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0) * k; // (a sunflower's thick stalk bends less)
   return [f.x + Math.sin(a) * f.h, by - Math.cos(a) * f.h];
 }
 
@@ -7663,198 +7730,299 @@ function drawVWing(ctx, v, side, flap) { // a spread wing, beating
 }
 function drawVisitors(ctx) { for (const v of VISITORS) drawVisitor(ctx, v, false); }
 
-// ===== 15g_looks.js =====
-// ---------- looks: the scene repainted in a few different ways ----------
-// - storybook (the default): a pop-up book of printed card (see 05c_story.js)
-// - painted: brushwork laid into the scenery as it is drawn (see 05b_paint.js): crisp, at no cost per frame
-// The rest are small shaders run over each finished frame on the GPU:
-//  - oil paint: strokes laid along the forms (directions from the image's own edges), bristle ridges catching the light,
-//    sharpened back against the original so shapes stay crisp
-//  - stained glass: small irregular panes of saturated glass, each coloured from the scene behind it, glowing toward the
-//    middle as if lit from behind, with streaks and ripples in the glass, fitted edge to edge
-//  - cinematic light: the art as it is, with soft glow around bright things (sun, water glints, fireflies, the moon),
-//    a filmic grade (cool shadows, warm highlights), and a little lens softness and colour fringing toward the edges
-// The brush button (top right), the 'w' key or ?style=… steps through or picks one; the choice is remembered. A device
-// that can't keep up with a shader, or has no WebGL, gets the plain look.
-const STYLES = ['storybook', 'off', 'painted', 'oil', 'glass', 'cinematic'];
-const STYLE_NAME = { storybook: 'storybook', off: 'plain', painted: 'painted', oil: 'oil paint', glass: 'stained glass', cinematic: 'cinematic light' };
-const STYLE_PAPER = { oil: true, glass: true }; // (no film grain over these)
-const SH_HEAD = `uniform sampler2D T; uniform sampler2D P; uniform vec2 R; uniform float S; uniform float K; uniform float N; varying vec2 uv;
-float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-`;
-const SH = {
-  oil: `
-// oil paint: strokes laid along the forms (the direction comes from the image's own edges), bristle ridges catching the
-// light, then sharpened back against the original so shapes stay crisp
-void main() {
-  vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S;
-  vec3 c = texture2D(T, uv).rgb, ring = vec3(0.0); vec2 g1 = vec2(0.0), g2 = vec2(0.0);
-  for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982; vec2 d = vec2(cos(a), sin(a));
-    vec3 s1 = texture2D(T, uv + d * px * S * 1.5).rgb; ring += s1; g1 += d * lum(s1); g2 += d * lum(texture2D(T, uv + d * px * S * 5.0).rgb); }
-  ring *= 0.125;
-  vec2 gg = g1 + g2 * 0.7; float gm = length(gg);
-  float na = texture2D(P, fc / 1400.0 + 0.2).a * 6.2832 * 2.0;               // in flat areas, strokes go their own (slowly varying) way
-  vec2 dir = mix(vec2(cos(na), sin(na)), vec2(-gg.y, gg.x) / max(gm, 1e-4), smoothstep(0.02, 0.12, gm));
-  // drag the brush: average along a short stroke through this pixel
-  vec3 acc = vec3(0.0); float ws = 0.0;
-  for (int i = -4; i <= 4; i++) { float t = float(i), w = 1.0 - abs(t) / 5.0; acc += texture2D(T, uv + dir * t * 2.1 * px * S).rgb * w; ws += w; }
-  vec3 col = acc / ws;
-  // bristle ridges along the stroke, lit from the upper left
-  vec2 sp = vec2(dot(fc, dir), dot(fc, vec2(-dir.y, dir.x)));
-  float br = texture2D(P, vec2(sp.x * 0.00018, sp.y * 0.0032)).r, br2 = texture2D(P, vec2(sp.x * 0.00018, sp.y * 0.0032 + 0.0035)).r; // streaks: long along the stroke, fine across it
-  col *= 0.86 + 0.24 * br; col += (br - br2) * 0.28 * (0.6 + 0.4 * dot(vec2(-dir.y, dir.x), vec2(-0.7, 0.7)));
-  vec3 tint = texture2D(P, vec2(sp.x * 0.0001, sp.y * 0.0009) + 0.5).rgb - 0.5; col += vec3(tint.r, tint.g * 0.5, -tint.r) * 0.08; // each stroke a slightly different mix
-  // keep the forms crisp: sharpen back against the original, a richer palette
-  col += (c - ring) * 0.45; col = mix(col, c, 0.08);
-  col = mix(vec3(lum(col)), col, 1.12); col = mix(col, floor(col * 10.0 + 0.5) / 10.0, 0.15);
-  col *= 0.97 + 0.05 * texture2D(P, fc / 300.0).r;                          // the canvas underneath
-  gl_FragColor = vec4(mix(c, clamp(col, 0.0, 1.0), K), 1.0);
-}`,
-  glass: `
-const float TS = 7.5;                                                        // pane size, css pixels
-vec2 hash2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
-void main() {
-  vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S, g = fc / TS, gi = floor(g), gf = fract(g);
-  // the nearest two pane centres: irregular pieces of glass
-  float d1 = 9.0, d2 = 9.0; vec2 c1 = vec2(0.0), id1 = vec2(0.0);
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 o = vec2(float(x), float(y)), id = gi + o, cp = o + 0.08 + hash2(id) * 0.84, dv = cp - gf; float d = dot(dv, dv);
-    if (d < d1) { d2 = d1; d1 = d; c1 = cp; id1 = id; } else if (d < d2) d2 = d;
-  }
-  float edge = (sqrt(d2) - sqrt(d1)) * TS;                                   // css pixels from the lead
-  // each pane: the colour of the scene around its centre, as saturated glass
-  vec2 cuv = (gi + c1) * TS * S * px; vec3 col = vec3(0.0);
-  for (int i = 0; i < 5; i++) { float a = float(i) * 1.2566; col += texture2D(T, cuv + vec2(cos(a), sin(a)) * px * S * TS * 0.22).rgb; }
-  col = (col + texture2D(T, cuv).rgb * 3.0) / 8.0;
-  col = mix(vec3(lum(col)), col, 1.55); col = mix(col, floor(col * 5.0 + 0.5) / 5.0, 0.35);
-  vec2 r = hash2(id1 + 7.0); col *= 0.88 + 0.24 * r.x;                       // no two panes quite the same
-  // light through the glass: brighter toward the middle of a pane, with streaks and ripples in it
-  float inner = smoothstep(0.0, 3.5, edge);
-  float streak = texture2D(P, vec2(dot(fc, vec2(cos(r.y * 6.28), sin(r.y * 6.28))) * 0.012, r.x)).g;
-  float ripple = texture2D(P, fc / 140.0 + r).r;
-  col *= 0.78 + 0.32 * inner + 0.16 * (streak - 0.5) + 0.12 * (ripple - 0.5);
-  col += vec3(1.0, 0.96, 0.85) * 0.07 * inner * (0.5 + N * 0.5);           // a little glow
-  col = clamp(col, 0.0, 1.0); // (no lead between the panes: they meet glass to glass)
-  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
-}`,
-  cinematic: `
-void main() {
-  vec2 px = 1.0 / R, q = uv - 0.5; float r2 = dot(q, q);
-  // a touch of colour fringing and softness toward the edges of the frame, as through a lens
-  vec2 ca = q * px * S * 2.5 * r2 * 4.0;
-  vec3 c = vec3(texture2D(T, uv + ca).r, texture2D(T, uv).g, texture2D(T, uv - ca).b);
-  vec3 soft = vec3(0.0), glow = vec3(0.0);
-  float th = mix(0.8, 0.45, N);                                             // what counts as bright (lower at night)
-  for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982 + 0.2; vec2 d = vec2(cos(a), sin(a)) * px * S;
-    soft += texture2D(T, uv + d * 1.5).rgb;
-    glow += max(texture2D(T, uv + d * 5.0).rgb - th, 0.0) * 0.55 + max(texture2D(T, uv + d * 13.0).rgb - th, 0.0) * 0.35 + max(texture2D(T, uv + d * 28.0).rgb - th, 0.0) * 0.22; }
-  soft *= 0.125; glow *= 0.125;
-  c = mix(c, soft, smoothstep(0.08, 0.3, r2) * 0.6);
-  vec3 col = c + glow * vec3(1.0, 0.9, 0.75) * (1.4 + N * 1.2);             // light blooming around bright things
-  // a filmic grade: a soft S-curve, cool shadows, warm highlights, a little more colour
-  float l = lum(col);
-  col = mix(col, col * col * (3.0 - 2.0 * col), 0.35);
-  col += mix(vec3(-0.008, 0.0, 0.012), vec3(0.028, 0.01, -0.02), smoothstep(0.2, 0.8, l)) * smoothstep(0.02, 0.15, l); // (true blacks stay black)
-  col = mix(vec3(lum(col)), col, 1.1);
-  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, clamp(col, 0.0, 1.0), K), 1.0);
-}`,
+// ===== 15h_east_life.js =====
+// ---------- life in the east: what the new places do, and what the animals do with them ----------
+// The birdbath holds water (rain fills it, sun and splashing empty it, and it is topped up each dawn); the feeder is
+// filled with seed each dawn and emptied by whoever gets there; each sunflower head carries seed that grows back slowly;
+// the oak drops acorns; ants run over the anthill by day.
+// The jays now also: rub ants through their feathers at the anthill (anting), dust-bathe in the dry patch, drink and
+// bathe at the birdbath, eat at the feeder (and see the squirrel off it), gather acorns (from the ground, or plucked from
+// the oak) to eat or to bury, hover at the sunflowers for seed, walk the fence rail and keep watch from high points,
+// and play with acorns and sticks, tossing and catching them.
+// The squirrel crosses the pond on the stepping stones to raid the feeder, bury acorns all over the east meadow, drink
+// at the birdbath, pull sunflower heads down to eat, and race along the fence.
+// The small visitors feed at the feeder, drink and bathe at the birdbath, cling to the sunflowers, dust-bathe, and perch
+// on the oak, the feeder roof and the fence.
+
+OBJDEF.acorn = { r: 4.6, food: 0.24, edible: true, bounce: 0.3, fric: 0.6, float: true, mat: 'nut', weight: 0.6, taste: 'nut', name: 'acorn' };
+FLOWER_LIST.push([4250, 22, 0, 0.05], [4290, 18, 1, -0.08], [4460, 26, 2, 0.06], [4512, 20, 0, -0.04], [4730, 24, 1, 0.1], [4772, 17, 0, -0.06], [5002, 28, 0, 0.04],
+  [5042, 19, 2, -0.1], [5384, 23, 1, 0.07], [5592, 21, 0, -0.05], [5962, 26, 2, 0.08]);
+MEADOWS.push([4230, 4340], [4430, 4570], [4680, 4850], [4960, 5090], [5350, 5440], [5560, 5615]);
+{ const I0 = initGrass; initGrass = function () { I0(); const bare = x => x > SCN.dust.x0 + 4 && x < SCN.dust.x1 - 4 || Math.abs(x - SCN.ants.x) < 22; for (const k of ['back', 'front', 'base']) GRASS[k] = GRASS[k].filter(b => !bare(b.x)); }; }
+
+// ---- state ----
+const EAST = {
+  bath: { level: 0.9, ripT: 0 },
+  feeder: { seeds: 26, max: 30 },
+  sun: SCN.sunflowers.map(([x, h, lean], i) => ({ x, h, lean, ph: i * 1.31, b: 0, load: 0, stiff: 0.3, seeds: 16, max: 16, sun: true })),
+  acornT: 25, regrowT: 0,
 };
-const WC = {
-  style: 'off', on: false, k: 0, gl: null, cv: null, ok: true, slowT: 0, why: '', progs: {},
-  init() {
-    if (this.gl || !this.ok) return !!this.gl;
-    try {
-      const cv = document.createElement('canvas'); cv.id = 'wc'; canvas.after(cv);
-      const gl = cv.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, premultipliedAlpha: false });
-      if (!gl) throw new Error('no webgl');
-      const hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT); this.prec = hp && hp.precision > 0 ? 'highp' : 'mediump';
-      this.gl = gl; this.cv = cv;
-      this.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-      // the frame
-      this.tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
-      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
-      // the paper
-      const ptex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ptex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, paperTexture(512));
-      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.activeTexture(gl.TEXTURE0);
-      cv.addEventListener('webglcontextlost', e => { e.preventDefault(); this.fail('context lost'); });
-      return true;
-    } catch (err) { console.warn('painted looks off:', err.message); this.fail(err.message); return false; }
-  },
-  program(style) { // compiled the first time a style is used
-    if (this.progs[style]) return this.progs[style];
-    const gl = this.gl;
-    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(style + ': ' + gl.getShaderInfoLog(s)); return s; };
-    const pr = gl.createProgram();
-    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }'));
-    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `precision ${this.prec} float;\n` + SH_HEAD + SH[style]));
-    gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(style + ': ' + gl.getProgramInfoLog(pr));
-    gl.useProgram(pr); gl.uniform1i(gl.getUniformLocation(pr, 'T'), 0); gl.uniform1i(gl.getUniformLocation(pr, 'P'), 1);
-    const P = { pr, loc: gl.getAttribLocation(pr, 'p'), uR: gl.getUniformLocation(pr, 'R'), uS: gl.getUniformLocation(pr, 'S'), uK: gl.getUniformLocation(pr, 'K'), uN: gl.getUniformLocation(pr, 'N') };
-    return (this.progs[style] = P);
-  },
-  paper() { return this.k > 0.5 && !!STYLE_PAPER[this.style]; },
-  fail(why) { this.ok = false; if (this.on) { this.on = false; this.style = 'off'; } this.k = 0; this.why = why; if (this.cv) this.cv.style.display = 'none'; WCButton.sync(); },
-  set(style, remember = true) {
-    if (!STYLES.includes(style)) style = 'off';
-    if (SH[style]) { if (!this.init()) style = 'off'; else try { this.program(style); } catch (err) { console.warn(err.message); style = 'off'; } }
-    if (style !== this.style) this.k = 0; // each new look fades in from the plain one
-    this.style = style; this.on = !!SH[style]; this.slowT = 0; PAINT.set(style === 'painted'); STORY.set(style === 'storybook');
-    if (remember) try { localStorage.setItem('azurine.look', style); } catch (e) { }
-    if (this.on && this.cv) this.cv.style.display = 'block'; WCButton.sync();
-  },
-  next() { let i = STYLES.indexOf(this.style); do i = (i + 1) % STYLES.length; while (!this.ok && SH[STYLES[i]]); this.set(STYLES[i]); WCButton.label(STYLE_NAME[this.style]); },
-  // after each frame: repaint it
-  present(src, dt) {
-    if (!this.gl) return;
-    this.k = damp(this.k, this.on ? 1 : 0, 5, dt); if (!this.on) { if (this.k < 0.01) { this.k = 0; this.cv.style.display = 'none'; } return; }
-    const gl = this.gl, cv = this.cv, P = this.program(this.style);
-    if (cv.width !== src.width || cv.height !== src.height) { cv.width = src.width; cv.height = src.height; gl.viewport(0, 0, cv.width, cv.height); }
-    gl.useProgram(P.pr); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.enableVertexAttribArray(P.loc); gl.vertexAttribPointer(P.loc, 2, gl.FLOAT, false, 0, 0);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
-    gl.uniform2f(P.uR, cv.width, cv.height); gl.uniform1f(P.uS, View.dpr); gl.uniform1f(P.uK, this.k); gl.uniform1f(P.uN, W.night || 0);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    // a device that can't keep up gets the plain look back (the screen's own rate isn't counted against it)
-    if (Q.ft > 48 && (Q.work || 0) < 30) { this.slowT += dt; if (this.slowT > 6 && !SEARCH.has('style')) { this.set('off', false); this.why = 'slow'; WCButton.label('plain (too slow here)'); } } else this.slowT = Math.max(0, this.slowT - dt);
-  },
-};
-// a seamless sheet of paper: R fine grain, G large soft blotches, B the grain lit from one side, A a smooth wobble field
-function paperTexture(N) {
-  const hash = (x, y, s) => { let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-  const vn = (x, y, P, s) => { // periodic value noise, period P lattice cells over the sheet
-    const fx = x / N * P, fy = y / N * P, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
-    const a = hash(ix % P, iy % P, s), b = hash((ix + 1) % P, iy % P, s), c = hash(ix % P, (iy + 1) % P, s), d = hash((ix + 1) % P, (iy + 1) % P, s);
-    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-  };
-  const grain = new Float32Array(N * N), out = new Uint8Array(N * N * 4);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) grain[y * N + x] = vn(x, y, 256, 1) * 0.45 + vn(x, y, 128, 2) * 0.3 + vn(x, y, 64, 3) * 0.25;
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const i = y * N + x, g = grain[i], gn = grain[((y + 1) % N) * N + (x + 1) % N];
-    const wash = vn(x, y, 4, 5) * 0.55 + vn(x, y, 8, 6) * 0.3 + vn(x, y, 16, 7) * 0.15, wob = vn(x, y, 12, 8) * 0.6 + vn(x, y, 24, 9) * 0.4;
-    out[i * 4] = clamp(g * 255, 0, 255); out[i * 4 + 1] = clamp(wash * 255, 0, 255); out[i * 4 + 2] = clamp(128 + (g - gn) * 900, 0, 255); out[i * 4 + 3] = clamp(wob * 255, 0, 255);
-  }
-  return out;
+const bathWaterY = () => SCN.bath.rim + 5.5 - EAST.bath.level * 3;
+const feederBusy = () => SQ && SQ.visible && SQ.loc && SQ.loc.k === 's' && SQ.loc.s === SURFMAP.feeder;
+function eastUpdate(dt) {
+  const B = EAST.bath, F = EAST.feeder;
+  B.level = clamp(B.level + W.rain * dt / 120 - (W.sunUp ? 0.00022 * (0.4 + W.sunEl) : 0.00005) * dt);
+  // someone comes out each morning to fill the feeder and top up the bath
+  if (EAST.prevT !== undefined && EAST.prevT < 0.27 && W.dayT >= 0.27) { F.seeds = F.max; B.level = Math.max(B.level, 0.95); } EAST.prevT = W.dayT;
+  EAST.regrowT -= dt; if (EAST.regrowT < 0) { EAST.regrowT = 70; for (const s of EAST.sun) if (s.seeds < s.max) s.seeds++; }
+  for (const s of EAST.sun) { s.b = damp(s.b, 0, 3, dt); if (s.load && !VISITORS.some(v => v.perch && v.perch.flower === s) && !s.held) { s.load = damp(s.load, 0, 3, dt); if (Math.abs(s.load) < 0.01) s.load = 0; } }
+  // acorns drop from the oak now and then
+  EAST.acornT -= dt; if (EAST.acornT < 0) { EAST.acornT = rnd(50, 140);
+    if (W.night < 0.6 && OBJS.filter(o => o.type === 'acorn' && !o.cached).length < 5) { const L = pick(OAK.crown); spawn('acorn', L[0] + rnd(-L[2], L[2]) * 0.6, L[1] + L[2] * 0.4); } }
 }
-// the little brush button (top right): each tap moves to the next look, named briefly beside it
-const WCButton = {
-  el: null, lab: null, t: 0,
-  init() {
-    this.el = document.getElementById('wcb'); this.lab = document.getElementById('wcl'); if (!this.el) return;
-    this.el.addEventListener('pointerdown', e => e.stopPropagation());
-    this.el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); WC.next(); });
-    window.addEventListener('keydown', e => { if (e.key === 'w' || e.key === 'W') WC.next(); });
-    this.sync();
-  },
-  sync() { if (!this.el) return; this.el.classList.toggle('on', WC.style !== 'off' && WC.style !== 'storybook'); this.el.setAttribute('aria-label', 'Look: ' + STYLE_NAME[WC.style] + ' (tap for the next)'); },
-  label(text) { if (!this.lab) return; this.lab.textContent = text; this.lab.classList.add('on'); clearTimeout(this.t); this.t = setTimeout(() => this.lab.classList.remove('on'), 1800); },
-};
-function wcBoot() { // the last look chosen (the storybook the first time), or ?style=… for this visit
-  let want = 'storybook';
-  try { const s = localStorage.getItem('azurine.look'); if (STYLES.includes(s)) want = s; } catch (e) { }
-  if (SEARCH.has('style')) want = SEARCH.get('style');
-  WCButton.init(); WC.set(want, false); WC.k = WC.on ? 1 : 0;
+function sunHead(s) { return flowerHead(s); }
+function drawEast(ctx) {
+  const v = View; if (v.cx + v.hw < 3600) return;
+  // ants over the anthill
+  if (W.night < 0.5 && onScreen(SCN.ants.x, groundAt(SCN.ants.x), 60)) { const { x, r } = SCN.ants, gy = groundAt(x) + 2; ctx.fillStyle = '#5b3a44';
+    for (let i = 0; i < 14; i++) { const u = (W.t * (0.05 + (i % 4) * 0.012) + i * 0.137) % 1, px = x - r + u * 2 * r * (i % 2 ? 1 : -1) + (i % 2 ? 0 : 2 * r), k = (px - x) / r, py = gy - 16 * Math.max(0, 1 - k * k) * 0.95 + 0.5;
+      ctx.beginPath(); ctx.ellipse(px, py, 1.3, 0.8, 0, 0, TAU); ctx.fill(); } }
+  // water in the birdbath
+  const B = EAST.bath; if (B.level > 0.03 && onScreen(SCN.bath.x, SCN.bath.rim, 60)) { const { x } = SCN.bath, y = bathWaterY(), w = 22 + B.level * 6;
+    ctx.fillStyle = '#7ccfcb'; ctx.beginPath(); ctx.ellipse(x, y + 1.5, w, 3.2 + B.level, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c4ece4'; ctx.beginPath(); ctx.ellipse(x - 4, y + 0.4, w * 0.6, 1.1, 0, 0, TAU); ctx.fill();
+    if (B.ripT > 0) { B.ripT -= W.fdt || 0.016; ctx.strokeStyle = `rgba(240,252,250,${Math.min(1, B.ripT)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(x + Math.sin(W.t * 3) * 6, y + 1, (1.2 - B.ripT) * 16 + 3, 1.6, 0, 0, TAU); ctx.stroke(); } }
+  // seed on the feeder's tray
+  const F = EAST.feeder; if (F.seeds > 0 && onScreen(SCN.feeder.x, SCN.feeder.tray, 60)) { const { x, tray } = SCN.feeder, n = Math.ceil(F.seeds * 1.4);
+    for (let i = 0; i < n; i++) { const u = (i * 0.618) % 1, sx = x - 22 + u * 44, h = Math.max(0, 1 - Math.abs(u - 0.5) * 2) * Math.min(5, F.seeds / 5), sy = tray - 0.8 - ((i * 0.381) % 1) * h;
+      ctx.fillStyle = i % 3 ? '#e9c98f' : '#a77b5c'; ctx.beginPath(); ctx.ellipse(sx, sy, 1.3, 0.8, (i % 5) * 0.6, 0, TAU); ctx.fill(); } }
+  // sunflowers
+  for (const s of EAST.sun) { if (!onScreen(s.x, groundAt(s.x) - s.h * 0.5, s.h + 40)) continue;
+    let push = 0; for (const p of pushers) { const dx = s.x - p.x; if (Math.abs(dx) < p.r && p.y > groundAt(s.x) - s.h - 20) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } s.b = damp(s.b, clamp(push * 0.3, -0.4, 0.4), 6, W.fdt || 0.016);
+    const by = groundAt(s.x) + 2, [hx, hy] = sunHead(s), mx = (s.x + hx) / 2 - (hy - by) * 0.04, my = (by + hy) / 2, a = Math.atan2(hx - s.x, by - hy);
+    ctx.strokeStyle = '#5fa48a'; ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(s.x, by); ctx.quadraticCurveTo(mx, my, hx, hy); ctx.stroke();
+    ctx.fillStyle = '#79bd98'; for (const [t, sd] of [[0.35, -1], [0.55, 1]]) { const lx = lerp(s.x, hx, t), ly = lerp(by, hy, t); ctx.beginPath(); leafShape(ctx, lx, ly, 20, 7, -PI / 2 + sd * 1.1 + a); ctx.fill(); }
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(a * 0.6 + 0.15);
+    ctx.fillStyle = '#f5c04a'; for (let i = 0; i < 14; i++) { const t = i / 14 * TAU; ctx.beginPath(); ctx.ellipse(Math.cos(t) * 12, Math.sin(t) * 10, 6, 2.6, t, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = '#fbd773'; for (let i = 0; i < 14; i += 2) { const t = (i + 0.5) / 14 * TAU; ctx.beginPath(); ctx.ellipse(Math.cos(t) * 11, Math.sin(t) * 9, 5, 2, t, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = '#9a6450'; ctx.beginPath(); ctx.ellipse(0, 0, 9, 8, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c99068'; const n = Math.round(s.seeds / s.max * 10); for (let i = 0; i < n; i++) { const t = i * 2.4; ctx.beginPath(); ctx.arc(Math.cos(t) * (1 + i * 0.6), Math.sin(t) * (1 + i * 0.55), 0.9, 0, TAU); ctx.fill(); }
+    ctx.restore(); }
 }
+
+// ---- where things are, for everyone ----
+{ const S0 = spotList; spotList = function (kind) { const L = S0(kind), S = SURFMAP, along = (s, a = 0.15, b = 0.85) => ({ x: lerp(s.x0, s.x1, rnd(a, b)), surf: s });
+  if (kind === 'rest' || kind === 'view') { for (const s of OAK.perches) L.push(along(s)); L.push(along(S.fence), along(S.roof, 0.3, 0.7)); }
+  if (kind === 'sun') { L.push(along(S.fence), along(S.roof, 0.35, 0.65)); for (let i = 0; i < 2; i++) L.push({ x: rnd(4230, 5600), surf: GROUND }); }
+  if (kind === 'roost' || kind === 'shelter') for (const s of OAK.perches) L.push(along(s, 0.2, 0.6));
+  return L.filter(p => standable(p.x, p.surf)); }; }
+{ const V0 = visitorSpots; visitorSpots = function (kind) { const L = V0(kind), S = SURFMAP; const on = (s, x) => { if (s && x >= s.x0 + 2 && x <= s.x1 - 2 && standable(x, s)) L.push({ surf: s, x }); };
+  if (kind === 'high') { for (const s of OAK.perches) { on(s, s.x0 + 12); on(s, s.x1 - 12); } on(S.roof, SCN.feeder.x - 14); on(S.roof, SCN.feeder.x + 14); for (const x of SCN.fence.posts.slice(0, 4)) on(S.fence, x); }
+  if (kind === 'low') { for (const s of EAST.sun) L.push({ flower: s }); on(S.fence, 5680); on(S.fence, 5840); for (let i = 0; i < 2; i++) on(GROUND, rnd(4230, 5600)); }
+  if (kind === 'brush') { on(S.fence, 5660); on(S.fence, 5760); for (const x of [4300, 4480, 5400, 5580]) on(GROUND, x); }
+  return L; }; }
+const nearFactor = (m, x) => 1 / (1 + Math.abs(x - m.b.x) / 4000);
+const dryDay = () => W.rain < 0.05 && W.night < 0.3;
+
+// ---- the jays ----
+// hover beside a point (a sunflower head, a spot in the oak) and work at it with the bill: fn(t) runs each frame, returns true to stop
+Mind.prototype.hoverAt = function* (x, y, dur, fn) {
+  const b = this.b, dir = x < b.x ? -1 : 1, fly = new Fly(b, x - dir * 24, null, { ty: y + 22, hoverT: dur, air: !b.grounded });
+  yield* this.freeAction(); b.action = fly; while (!fly.done && fly.ph !== 'hover') yield;
+  const t0 = this.t; while (!fly.done && this.t - t0 < dur) { b.F = sign(x - b.cx) || b.F; b.reach = [x, y]; if (fn && fn(this.t - t0)) break; yield; }
+  b.reach = null; if (fly.ph === 'hover') fly.o.hoverT = 0; while (!fly.done) yield;
+};
+const eastG = {
+  // splashing in the birdbath: like bathing at the pond's edge, in a bowl of water
+  bowl(y) { let next = 0; return { name: 'bathe', dur: rnd(2, 3), fn(b, u, T, dt) {
+    const k = Math.sin(b.t * 15); T.crouch = 1; T.ba = -0.05 + Math.sin(b.t * 6) * 0.12; T.foldN = T.foldF = 0.35; T.flapN = T.flapF = -0.4 + k * 0.6; T.out = 0.6; T.tailSp = 0.6; T.tailA = 0.25 + k * 0.1; T.fluff = 0.7; T.neck = 0.2; T.lid = 0.5;
+    T.headWorld = [b.x + b.F * 12, y - 2 + Math.sin(b.t * 5) * 4];
+    next -= dt; if (next < 0) { next = rnd(0.05, 0.14); Parts.add({ kind: 'drop', x: b.cx + rnd(-16, 16), y: y - 3, vx: rnd(-120, 120), vy: rnd(-220, -70), life: 1.1, r: rnd(1, 1.8) }); EAST.bath.ripT = 1.2; EAST.bath.level = Math.max(0, EAST.bath.level - 0.004); if (chance(0.3)) Snd.burst(b.x, b.y, rnd(1400, 2800), 1.2, 0.07, 0.1); }
+    b.wet = Math.min(1, b.wet + dt * 0.5); } }; },
+  // a dust bath: the same shuffling, fluffed and low, throwing up dust instead of water
+  dust() { let next = 0; return { name: 'dust', dur: rnd(2.2, 3.4), fn(b, u, T, dt) {
+    const k = Math.sin(b.t * 13); T.crouch = 1; T.ba = -0.08 + Math.sin(b.t * 5) * 0.14; T.foldN = T.foldF = 0.4; T.flapN = T.flapF = -0.35 + k * 0.55; T.out = 0.55; T.tailSp = 0.7; T.fluff = 1; T.neck = 0.1; T.lid = 0.6;
+    T.headWorld = [b.x + b.F * 12, groundAt(b.x + b.F * 12) - 4 + Math.sin(b.t * 4) * 3];
+    next -= dt; if (next < 0) { next = rnd(0.06, 0.16); Parts.add({ kind: 'puff', x: b.x + rnd(-16, 16), y: groundAt(b.x) - rnd(2, 8), vx: rnd(-40, 40), vy: rnd(-40, -10), life: rnd(0.8, 1.4), r: rnd(4, 8), c: '232,204,160' }); if (chance(0.25)) Snd.burst(b.x, b.y, rnd(2000, 4000), 0.8, 0.06, 0.05); }
+    b.dusty = 1; } }; },
+  // anting: an ant held in the bill, wiped along the underside of a half-opened wing, the tail swung round under the body
+  ant() { return { name: 'ant', dur: rnd(1.6, 2.4), fn(b, u, T) { const k = Math.sin(u * PI * 5); T.crouch = 0.6; T.out = 0.5 + 0.3 * k; T.foldN = 0.55; T.droop = 0.5; T.tailA = -0.35; T.tailSp = 0.5; T.fluff = 0.6;
+    T.headWorld = b.bodyToW(-4 + k * 6, 8); T.haOver = 1.2; T.lid = 0.4; } }; },
+};
+BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || m.e.fear > 0.3 || m.history.includes('anting')) ? null : { s: (0.08 + m.d.dirt * 0.4) * nearFactor(m, SCN.ants.x) }, run: function* (m) {
+  const b = m.b, x = SCN.ants.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 34, GROUND); yield* m.face(x);
+  m.lockGaze({ x, y: groundAt(x) - 10 }, 1.2, 2); yield* m.wait(rnd(0.6, 1.2));
+  for (let i = 0; i < rndi(3, 6); i++) {
+    yield* m.goTo(x + side * rnd(22, 30), GROUND, { walkMax: 40 }); yield* m.face(x);
+    yield* m.peck(x + side * 14, groundAt(x + side * 14) - 6, 'soil', 0.3);
+    yield* m.doG(eastG.ant()); if (chance(0.5)) yield* m.doG(G.preen(pick(['under', 'wing', 'flank'])));
+    if (chance(0.3)) yield* m.doG(G.headshake ? G.headshake() : G.shake());
+  }
+  yield* m.doG(G.shake()); m.d.dirt = clamp(m.d.dirt - 0.35); m.e.content = clamp(m.e.content + 0.1);
+  if (chance(0.4)) { const p = m.pickSpot('rest', p => -Math.abs(p.x - b.x) + rnd(0, 120)); yield* m.goTo(p.x, p.surf); yield* m.preenBout(rndi(2, 4)); }
+} });
+BEH({ name: 'dustbathe', lock: 6, score: m => (!dryDay() || m.b.wet > 0.2 || m.e.fear > 0.3) ? null : { s: (m.d.dirt * 0.5 + (W.sunUp ? 0.07 : 0)) * nearFactor(m, SCN.dust.x0) * (m.history.includes('dustbathe') ? 0.4 : 1) }, run: function* (m) {
+  const b = m.b, x = rnd(SCN.dust.x0 + 18, SCN.dust.x1 - 18); yield* m.goTo(x, GROUND);
+  m.lockGaze({ x: b.x + rnd(-200, 200), y: b.y - 80 }, 0.8, 2); yield* m.wait(rnd(0.4, 1));
+  for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(eastG.dust()); yield* m.wait(rnd(0.3, 0.9)); if (m.e.fear > 0.4) break; }
+  yield* m.doG(G.shake(true)); for (let i = 0; i < 6; i++) Parts.add({ kind: 'puff', x: b.cx + rnd(-14, 14), y: b.cy + rnd(-8, 8), vx: rnd(-30, 30), vy: rnd(-30, 0), life: 1.2, r: 6, c: '232,204,160' });
+  m.d.dirt = clamp(m.d.dirt - 0.5); yield* m.preenBout(rndi(2, 4));
+} });
+BEH({ name: 'bathdrink', score: m => m.d.thirst > 0.25 && W.night < 0.7 && EAST.bath.level > 0.1 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1.1 : 0.55) } : null, run: function* (m) {
+  const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 26, SURFMAP.bath); yield* m.face(x);
+  m.lockGaze({ x, y: bathWaterY() }, 0.8, 2); yield* m.wait(rnd(0.3, 0.7));
+  for (let i = 0; i < rndi(1, 3); i++) { yield* m.doG(G.drink([b.x + b.F * 18, bathWaterY() + 1])); EAST.bath.ripT = 0.8; m.d.thirst = clamp(m.d.thirst - 0.3); }
+  if (chance(0.4)) yield* m.doG(G.shake());
+} });
+BEH({ name: 'bathbathe', lock: 6, score: m => (W.night > 0.4 || W.rain > 0.4 || m.b.wet > 0.4 || EAST.bath.level < 0.3) ? null : { s: (m.d.dirt * 0.7 + (W.sunUp ? 0.08 : 0)) * (1 - m.e.fear) * (Math.abs(m.b.x - SCN.bath.x) < Math.abs(m.b.x - 2030) ? 1 : 0.5) * (m.history.includes('bathbathe') ? 0.5 : 1) }, run: function* (m) {
+  const b = m.b, x = SCN.bath.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 26, SURFMAP.bath); yield* m.face(x);
+  m.lockGaze({ x, y: bathWaterY() }, 1, 2); yield* m.wait(rnd(0.5, 1.2));
+  yield* m.goTo(x + side * 4, SURFMAP.bath, { walkMax: 40 }); b.inWater = true; Snd.splash(b.x, b.y, 0.25);
+  for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(eastG.bowl(bathWaterY())); yield* m.wait(rnd(0.3, 0.8)); m.lockGaze({ x: b.x + rnd(-200, 200), y: b.y - 80 }, 0.5, 2); if (m.e.fear > 0.45) break; }
+  b.inWater = false; m.d.dirt = 0; b.wet = 1;
+  yield* m.goTo(x + side * 28, SURFMAP.bath); yield* m.doG(G.shake(true)); yield* m.wait(0.3); yield* m.doG(G.shake(true));
+  const p = m.pickSpot('sun', p => rnd(0, 200) - Math.abs(p.x - b.x) * 0.3); yield* m.goTo(p.x, p.surf); yield* m.preenBout(rndi(3, 5));
+  if (W.sunUp && chance(0.5)) yield* m.doG(G.sunbathe(rnd(5, 9)));
+} });
+BEH({ name: 'feeder', lock: 4, score: m => (W.night > 0.6 || EAST.feeder.seeds < 2 || m.d.hunger < 0.12 || feederBusy()) ? null : { s: (m.d.hunger * 0.85 + 0.08) * (1 - m.e.fear) * nearFactor(m, SCN.feeder.x) }, run: function* (m) {
+  const b = m.b, x = SCN.feeder.x, side = chance(0.5) ? -1 : 1; yield* m.goTo(x + side * 18, SURFMAP.feeder); yield* m.face(x);
+  for (let i = 0; i < rndi(3, 7) && EAST.feeder.seeds > 0 && !feederBusy(); i++) {
+    yield* m.peck(x + rnd(-10, 10), SCN.feeder.tray - 2, 'wood', 0.35); EAST.feeder.seeds--;
+    if (chance(0.25)) Parts.add({ kind: 'crumb', x: x + rnd(-20, 20), y: SCN.feeder.tray, vx: rnd(-40, 40), vy: rnd(-40, 0), life: 1.5, c: '#e9c98f' }); // spilled, for the ground birds
+    yield* m.doG(G.mandibulate(0.3)); yield* m.doG(G.swallow()); m.d.hunger = clamp(m.d.hunger - 0.05);
+    if (chance(0.3)) { m.lockGaze({ x: b.x + rnd(-300, 300), y: b.y - rnd(0, 120) }, 0.6, 2); yield* m.wait(0.6); }
+    if (m.d.hunger < 0.08) break;
+  }
+  m.e.content = clamp(m.e.content + 0.05);
+} });
+BEH({ name: 'shoofeeder', pri: 1, lock: 5, score: m => feederBusy() && W.night < 0.5 && Math.abs(m.b.x - SCN.feeder.x) < 1500 ? { s: 0.35 + m.e.anger * 0.4 + (m.P && m.P.bold || 0.5) * 0.2 } : null, run: function* (m) {
+  // the squirrel is on the feeder: a jay scolds it from the roof and swoops at it until it goes
+  const b = m.b, x = SCN.feeder.x; yield* m.goTo(x + (b.x < x ? -14 : 14), SURFMAP.roof);
+  for (let i = 0; i < rndi(3, 6) && feederBusy(); i++) {
+    m.lockGaze({ x: SQ.x, y: SQ.y - 10 }, 1.2, 3); m.say(chance(0.6) ? 'rattle' : 'squawk', { val: -0.5, aro: 0.9 }); yield* m.doG(G.threat ? G.threat() : G.wingflick()); yield* m.wait(rnd(0.4, 0.9));
+    if (chance(0.5)) { yield* m.hoverAt(SQ.x, SQ.y - 20, 0.6); if (sqMind && sqMind.e) sqMind.e.fear = clamp(sqMind.e.fear + 0.25); yield* m.goTo(x + rnd(-14, 14), SURFMAP.roof); }
+  }
+  m.e.anger = clamp(m.e.anger - 0.2);
+} });
+BEH({ name: 'acorns', lock: 5, score: m => {
+  if (W.night > 0.6 || m.e.fear > 0.4) return null; const ground = OBJS.filter(o => o.type === 'acorn' && hasFood(o) && !o.inWater);
+  const s = (0.1 + m.d.hunger * 0.4 + (m.d.hunger < 0.3 ? 0.1 : 0)) * nearFactor(m, OAK.x) * (m.history.slice(-3).includes('acorns') ? 0.4 : 1);
+  return { s, arg: ground.length ? ground.sort((p, q) => Math.abs(p.x - m.b.x) - Math.abs(q.x - m.b.x))[0] : null };
+}, run: function* (m, o) {
+  // jays are the oak's planters: they take acorns away and bury them, and forget a good many
+  const b = m.b;
+  if (o && !o.removed) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; }
+  else { const L = pick(OAK.crown), ax = L[0] + rnd(-0.4, 0.4) * L[2], ay = L[1] + L[2] * rnd(0.1, 0.5); let got = null;
+    yield* m.hoverAt(ax, ay, 1.4, t => { if (t > 0.5 && !got) { got = spawn('acorn', ax, ay); b.grab(got); Snd.pluck(ax, ay); return true; } });
+    if (!b.held) return; const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 120)); yield* m.goTo(p.x, p.surf); }
+  if (!b.held || b.held.type !== 'acorn') return;
+  if (m.d.hunger > 0.45) { for (let i = 0; i < rndi(3, 5); i++) { yield* m.doG(G.mandibulate(0.35)); Snd.crunch(b.hx, b.hy, 0.4); } yield* m.eatHeld(); }
+  else yield* m.cacheHeld();
+} });
+BEH({ name: 'sunflower', lock: 4, score: m => {
+  if (W.night > 0.6 || m.d.hunger < 0.1) return null; const ripe = EAST.sun.filter(s => s.seeds > 3); if (!ripe.length) return null;
+  return { s: (m.d.hunger * 0.6 + 0.07) * (1 - m.e.fear) * nearFactor(m, 5220), arg: pick(ripe) };
+}, run: function* (m, s) {
+  const b = m.b; let n = rndi(2, 4);
+  while (n-- > 0 && s.seeds > 0) { const [hx, hy] = sunHead(s); let took = 0;
+    yield* m.hoverAt(hx, hy, 1.6, t => { s.load = (s.load || 0) + (W.fdt || 0.016) * 0.8 * sign(hx - b.cx); s.held = true; if (t > took * 0.45 + 0.35 && took < 3 && s.seeds > 0) { took++; s.seeds--; Snd.peck(hx, hy, 'soft', 0.3); Parts.add({ kind: 'crumb', x: hx, y: hy + 6, vx: rnd(-30, 30), vy: rnd(-20, 20), life: 1, c: '#c99068' }); } return false; });
+    s.held = false; m.d.hunger = clamp(m.d.hunger - 0.04 * took);
+    const p = m.pickSpot('rest', p => -dist(p.x, p.surf.top(p.x), b.x, b.y) + rnd(0, 80)); yield* m.goTo(p.x, p.surf); yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow());
+  }
+} });
+BEH({ name: 'patrol', lock: 5, score: m => (W.night > 0.5 || m.e.fear > 0.4) ? null : { s: (0.09 + m.d.explore * 0.25 + m.e.curious * 0.06) * (m.history.slice(-4).includes('patrol') ? 0.3 : 1) }, run: function* (m) {
+  // walk the fence rail from end to end, or keep watch from a high point (the oak's crown, the feeder roof), calling now and then
+  const b = m.b;
+  if (chance(0.55)) { const F = SURFMAP.fence, dir = chance(0.5) ? 1 : -1; yield* m.goTo(dir > 0 ? F.x0 + 8 : F.x1 - 8, F);
+    for (let i = 0; i < rndi(3, 6); i++) { const nx = clamp(b.x + dir * rnd(30, 70), F.x0 + 6, F.x1 - 6); yield* m.goTo(nx, F, { hop: chance(0.6) }); yield* m.wait(rnd(0.4, 1.4));
+      m.lockGaze({ x: b.x + rnd(-400, 400), y: b.y - rnd(0, 150) }, 1, 2); yield* m.wait(rnd(0.5, 1)); if (chance(0.25)) m.say('contact', { val: 0.3, aro: 0.4 }); if (chance(0.2)) yield* m.doG(G.tailflick()); } }
+  else { const tops = [...OAK.perches.slice(2).map(s => ({ x: lerp(s.x0, s.x1, rnd(0.3, 0.7)), surf: s })), { x: SCN.feeder.x + rnd(-8, 8), surf: SURFMAP.roof }, ...TREE.perches.slice(-2).map(s => ({ x: lerp(s.x0, s.x1, 0.5), surf: s }))];
+    const p = pick(tops.filter(p => standable(p.x, p.surf))); if (!p) return; yield* m.goTo(p.x, p.surf);
+    const e = m.t + rnd(8, 16); while (m.t < e) { m.lockGaze({ x: b.x + rnd(-700, 700), y: b.y + rnd(-100, 300) }, 1.2, 2); yield* m.wait(rnd(1, 2.2)); if (chance(0.2)) m.say(chance(0.5) ? 'contact' : 'query', { val: 0.2, aro: 0.5 }); if (chance(0.15)) b.turn(-b.F); if (m.e.fear > 0.4) break; } }
+  m.d.explore = clamp(m.d.explore - 0.25);
+} });
+BEH({ name: 'playtoss', lock: 5, score: m => {
+  if (W.night > 0.5 || m.e.fear > 0.2 || m.d.hunger > 0.6) return null;
+  const toy = OBJS.find(o => !o.held && !o.cached && !o.inJar && !o.bush && !o.removed && !o.def.alive && !o.inWater && (o.type === 'acorn' || o.type === 'stick' || o.type === 'leaf' || o.type === 'feather') && dist(o.x, o.y, m.b.x, m.b.y) < 500);
+  if (!toy) return null; const young = m.role === 'juv' ? 0.2 : 0; return { s: (0.05 + m.e.content * 0.1 + young) * (m.history.slice(-3).includes('playtoss') ? 0.3 : 1), arg: toy };
+}, run: function* (m, o) {
+  // pick it up, toss it, pounce on it, toss it again
+  const b = m.b; m.e.joy = clamp(m.e.joy + 0.1);
+  for (let i = 0; i < rndi(2, 4); i++) { if (o.removed || o.cached) return; if (!(yield* m.fetch(o))) return; if (chance(0.3)) yield* m.doG(G.headshake ? G.headshake() : G.bob());
+    yield* m.toss(); yield* m.wait(rnd(0.3, 0.8)); if (chance(0.3)) m.say('chuk', { val: 0.5, aro: 0.6 }); }
+  if (b.held) yield* m.dropHere();
+} });
+
+// ---- the squirrel ----
+SQBEH({ name: 'feeder', lock: 6, score: m => (W.night > 0.5 || EAST.feeder.seeds < 3 || m.e.fear > 0.35 || m.d.hunger < 0.15) ? null : { s: (m.d.hunger * 0.7 + 0.05) * (m.q.x > 2094 ? 1 : 0.55) }, run: function* (m) {
+  // up onto the feeder's tray in one leap; sit and stuff its cheeks until the seed is gone or it is driven off
+  const q = m.q, F = SURFMAP.feeder; if (!(yield* m.goTo({ k: 's', s: F, x: SCN.feeder.x + rnd(-6, 6) }))) return;
+  m.say('squeak'); const e = m.t + rnd(10, 22);
+  while (m.t < e && EAST.feeder.seeds > 0 && m.e.fear < 0.55 && q.loc.s === F) {
+    yield* m.doG(SG.chew(rnd(0.9, 1.5))); EAST.feeder.seeds = Math.max(0, EAST.feeder.seeds - 2); m.d.hunger = clamp(m.d.hunger - 0.06);
+    if (chance(0.5)) Parts.add({ kind: 'crumb', x: q.x + rnd(-14, 14), y: SCN.feeder.tray, vx: rnd(-50, 50), vy: rnd(-30, 10), life: 1.5, c: '#e9c98f' });
+    if (chance(0.3)) { yield* m.doG(SG.alert(rnd(0.5, 1))); if (m.bird.seen && m.bird.d < 200) { m.say('chatter'); q.flick(0.9); } }
+  }
+  if (m.e.fear > 0.5) m.say('chatter');
+} });
+SQBEH({ name: 'acorn', lock: 5, score: m => {
+  if (m.e.fear > 0.45 || W.night > 0.6) return null; let best = null, bs = 0;
+  for (const o of OBJS) { if (o.type !== 'acorn' || o.held || o.cached || o.inJar || o.removed || o.inWater || !m.objSurf(o)) continue;
+    const d = dist(o.x, o.y, m.q.x, m.q.y), s = (m.d.hunger * 0.5 + m.d.hoard * 0.6 + 0.08) / (1 + d / 900); if (s > bs) { bs = s; best = o; } }
+  return best ? { s: bs, arg: best } : null;
+}, run: function* (m, o) {
+  // squirrels scatter-hoard: each acorn buried on its own, somewhere new
+  m.lockGaze(o, 0.8, 2); yield* m.wait(rnd(0.2, 0.5)); if (!(yield* m.fetch(o))) return;
+  if (m.d.hunger > 0.5) { yield* m.settleToEat(); yield* m.eatHeld(); } else yield* m.cacheHeld();
+} });
+SQBEH({ name: 'bathdrink', score: m => m.d.thirst > 0.3 && W.night < 0.6 && EAST.bath.level > 0.15 && m.q.x > 2094 ? { s: m.d.thirst * 0.95 * (1 - m.e.fear) } : null, run: function* (m) {
+  const q = m.q, B = SURFMAP.bath, x = SCN.bath.x + (q.x < SCN.bath.x ? -24 : 24); if (!(yield* m.goTo({ k: 's', s: B, x }))) return; yield* m.face(SCN.bath.x);
+  const g = q.gesture('drink', rnd(2, 3.5), (q, u, T) => { T.crouch = 0.8; T.headDown = 1; T.jaw = 0.4 + 0.4 * Math.sin(u * 60); }); while (!g.done) yield; EAST.bath.ripT = 0.8;
+  m.d.thirst = 0; if (chance(0.5)) yield* m.doG(SG.groom(1));
+} });
+SQBEH({ name: 'sunflower', lock: 5, score: m => {
+  if (W.night > 0.5 || m.d.hunger < 0.2 || m.e.fear > 0.35) return null; const ripe = EAST.sun.filter(s => s.seeds > 4); if (!ripe.length) return null;
+  return { s: (m.d.hunger * 0.55 + 0.04) * (m.q.x > 2094 ? 1 : 0.4), arg: pick(ripe) };
+}, run: function* (m, s) {
+  // stand at the foot of the stalk and rear up against it: the head nods over and seed rains down, and it eats what falls
+  const q = m.q; if (!(yield* m.goTo({ k: 's', s: GROUND, x: sqClampX(s.x - 26) }))) return; yield* m.face(s.x);
+  const g = q.gesture('reach', 0.8, (q, u, T) => { T.tall = 1; T.paws = 0.8; }); while (!g.done) yield;
+  s.held = true; for (let k = 0; k < 30; k++) { s.load = damp(s.load || 0, -1.4, 4, W.fdt || 0.016); yield; }
+  for (let i = 0; i < rndi(2, 4) && s.seeds > 0 && m.e.fear < 0.5; i++) { const [hx, hy] = sunHead(s); for (let k = 0; k < 4; k++) Parts.add({ kind: 'crumb', x: hx + rnd(-8, 8), y: hy + 6, vx: rnd(-20, 20), vy: rnd(0, 30), life: 1.6, c: '#c99068' });
+    yield* m.doG(SG.chew(rnd(1, 1.6))); s.seeds = Math.max(0, s.seeds - 2); m.d.hunger = clamp(m.d.hunger - 0.06); }
+  s.held = false; Sqs.rustle(s.x, groundAt(s.x) - 40, 0.6);
+} });
+SQBEH({ name: 'fencerun', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 || m.e.fear > 0.3 || m.d.hunger > 0.7) ? null : { s: m.d.play * m.P.play * 0.5 * (m.q.x > 2094 ? 1 : 0.35) }, run: function* (m) {
+  // zoomies along the fence rail, end to end, with leaps on and off
+  const q = m.q, F = SURFMAP.fence; m.e.joy = clamp(m.e.joy + 0.2);
+  if (!(yield* m.goTo({ k: 's', s: F, x: F.x0 + 12 }, { fast: true }))) return;
+  for (let i = 0; i < rndi(2, 4); i++) { if (!(yield* m.goTo({ k: 's', s: F, x: i % 2 ? F.x0 + 12 : F.x1 - 12 }, { fast: true }))) return; q.flick(0.8); if (chance(0.4)) m.say('squeak'); yield* m.doG(SG.hop()); }
+  m.d.play = clamp(m.d.play - 0.5);
+} });
+
+// ---- the visitors ----
+Visitor.prototype.runFeeder = function* () {
+  const F = SURFMAP.feeder; if (feederBusy()) return; const x = SCN.feeder.x + rnd(-20, 20); if (!(yield* this.flyTo({ surf: F, x }))) return;
+  for (let i = 0; i < rndi(3, 8) && EAST.feeder.seeds > 0 && !feederBusy(); i++) { yield* this.pecks(rndi(1, 3), SCN.feeder.x); if (chance(0.5)) EAST.feeder.seeds--; if (chance(0.3)) yield* this.look(rnd(0.4, 1)); }
+};
+Visitor.prototype.runBath = function* () {
+  const B = SURFMAP.bath, side = chance(0.5) ? -1 : 1; if (!(yield* this.flyTo({ surf: B, x: SCN.bath.x + side * 24 }))) return; this.F = -side;
+  for (let i = 0; i < rndi(2, 4); i++) { this.peck = 1; yield* this.wait(0.25); EAST.bath.ripT = 0.6; this.peck = -0.4; yield* this.wait(0.4); }
+  if (chance(0.6) && EAST.bath.level > 0.3) { yield* this.hopTo(SCN.bath.x + side * 6); // in for a splash
+    for (let i = 0; i < rndi(6, 12); i++) { this.wing = 0.6; this.puff = 1; Parts.add({ kind: 'drop', x: this.x + rnd(-6, 6), y: bathWaterY() - 2, vx: rnd(-90, 90), vy: rnd(-160, -60), life: 0.9, r: rnd(0.8, 1.4) }); EAST.bath.ripT = 1; yield* this.wait(rnd(0.08, 0.18)); }
+    this.wing = 0; yield* this.hopTo(SCN.bath.x + side * 24); this.puff = 1; yield* this.look(rnd(0.6, 1.2)); }
+};
+Visitor.prototype.runSunflower = function* () {
+  const L = EAST.sun.filter(s => s.seeds > 0 && !VISITORS.some(v => v.perch && v.perch.flower === s)); if (!L.length) return; const s = pick(L);
+  if (!(yield* this.flyTo({ flower: s }))) return;
+  for (let k = 0; k < rndi(4, 9) && s.seeds > 0; k++) { this.peck = 1; if (chance(0.35)) { s.seeds--; Parts.add({ kind: 'crumb', x: this.x + this.F * 4, y: this.y - 2, vx: rnd(-20, 20), vy: rnd(-30, 0), life: 0.8, c: '#c99068' }); } yield* this.wait(rnd(0.25, 0.5)); }
+  if (chance(0.3)) yield* this.sing();
+};
+Visitor.prototype.runDust = function* () {
+  const x = rnd(SCN.dust.x0 + 12, SCN.dust.x1 - 12); if (!(yield* this.flyTo({ surf: GROUND, x }))) return;
+  for (let i = 0; i < rndi(8, 16); i++) { this.wing = 0.5; this.puff = 1; if (chance(0.6)) Parts.add({ kind: 'puff', x: this.x + rnd(-6, 6), y: groundAt(this.x) - 3, vx: rnd(-30, 30), vy: rnd(-30, -10), life: 0.9, r: rnd(3, 5), c: '232,204,160' }); yield* this.wait(rnd(0.08, 0.2)); }
+  this.wing = 0; yield* this.look(rnd(0.5, 1));
+};
+{ const D0 = Visitor.prototype.decide; Visitor.prototype.decide = function () {
+  if (this.mode !== 'fly' && !(this.stay < 0 || W.dayT > 0.73 || W.rain > 0.55 || this.fear > 0.9) && chance(0.4)) {
+    const sp = this.kind, r = Math.random();
+    if (sp !== 'sootwing' && EAST.feeder.seeds > 2 && !feederBusy() && r < 0.35) return this.start('feeder', this.runFeeder());
+    if (r < 0.55 && EAST.bath.level > 0.15) return this.start('bath', this.runBath());
+    if (sp === 'goldcap' && r < 0.85) return this.start('sunflower', this.runSunflower());
+    if (sp === 'emberwren' && r < 0.8 && dryDay()) return this.start('dust', this.runDust());
+  }
+  return D0.call(this);
+}; }
 
 // ===== 16_main.js =====
 // ---------- main: setup, input, camera, persistence, loop ----------
@@ -8175,7 +8343,7 @@ function render() {
   ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
   Water.drawSurface(S); Water.drawFall(S);
   M('water');
-  drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); M('flowers');
+  drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); drawEast(ctx); M('flowers');
   drawJarBack(S); for (const o of OBJS) if (o.inJar && !o.held) drawObj(S, o); drawJarFront(S);
   drawTin(S);
   M('objs');
@@ -8183,16 +8351,16 @@ function render() {
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
   for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(S, o); }
   // squirrel
-  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) drawPuppet(ctx, SQ.x - 85, SQ.y - 115, SQ.x + 85, SQ.y + 25, g => drawSquirrel(g, SQ)); else drawSquirrel(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, SQ); }
+  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) drawPuppet(ctx, SQ.x - 85, SQ.y - 115, SQ.x + 85, SQ.y + 25, g => drawSquirrel(g, SQ)); else drawSquirrel(ctx, SQ); }
   M('squirrel');
   // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
   drawNestBack(S);
-  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 42, v.y - 44, v.x + 42, v.y + 12, g => drawVisitor(g, v, false)); } else drawVisitors(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx);
+  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 42, v.y - 44, v.x + 42, v.y + 12, g => drawVisitor(g, v, false)); } else drawVisitors(ctx);
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
     const down = sitsIn(b) ? 7 : 0; // settled down into the cup
     if (STORY.on) drawPuppet(ctx, b.cx - 100 * sz, b.cy - 90 * sz + down, b.cx + 100 * sz, b.cy + 72 * sz + down, g => { g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); });
-    else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, b.pose)); if (down) ctx.restore(); }
+    else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(ctx, b.pose)); if (down) ctx.restore(); }
     if (b.held) drawObj(S, b.held);
     if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
   }
@@ -8230,7 +8398,7 @@ function step(dt) {
     if (f.role === 'leaver') { const gone = leaverUpdate(f, dt); withBird(f.b, () => f.b.update(dt)); if (gone) { if (f.b.held) f.b.drop(); FLOCK.splice(i, 1); } continue; }
     withBird(f.b, () => { f.m.update(dt); f.b.update(dt); });
   }
-  famUpdate(dt); Visits.update(dt);
+  famUpdate(dt); Visits.update(dt); eastUpdate(dt);
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
   { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
     if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
@@ -8291,7 +8459,6 @@ function frame(ts) {
   } catch (err) { if (stepErrs++ % 120 === 0) console.error(err); if (stepErrs > 180) recoverFromBadState(); }
   try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
   try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
-  try { WC.present(canvas, dt); } catch (err) { console.error(err); WC.fail(err.message); }
   Q.work = lerp(Q.work || 0, performance.now() - w0, 0.05);
   if (DEBUG) try { debugPanel(); } catch (err) { }
 }
@@ -8349,7 +8516,7 @@ function boot() {
   const subEl = document.getElementById('sub'); if (subEl) subEl.textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
   if (SEARCH.has('trust')) MEM.trust = parseFloat(SEARCH.get('trust')) || 0.7;
   if (SEARCH.has('fast')) timeScale = clamp(parseFloat(SEARCH.get('fast')) || 4, 1, 20);
-  wcBoot();
+  STORY.set(true); // the storybook is the look
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
   const go = (e) => {
@@ -8393,7 +8560,7 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { CLOUDS, layerZoom, WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
 
