@@ -106,7 +106,7 @@ function drawSky(ctx) {
       if (c.cut && !c.cut.n && (W.night > 0.02 || W.rain > 0.02) && cloudCuts-- > 0) c.cut.n = makePaperCloud(CLOUD_SHAPES[c.k], true, CLOUD_TINT[c.layer], c.cut.q); // (the night version only when it is needed)
       const E = c.cut, D = v.dpr; ctx.globalAlpha = 1;
       if (E && Math.abs(E.q / q - 1) <= 0.04 && !zooming) { const X0 = Math.round((sx - w / 2) * D) / D, Y0 = Math.round((sy - h / 2) * D) / D, ew = E.d.width / D, eh = E.d.height / D;
-        ctx.drawImage(E.d, X0, Y0, ew, eh); const dk = Math.max(W.night, W.rain * 0.8); if (dk > 0.02 && E.n) { ctx.globalAlpha = dk; ctx.drawImage(E.n, X0, Y0, ew, eh); } } /* (rain clouds take the night's grey-lilac card) */
+        ctx.drawImage(E.d, X0, Y0, ew, eh); const dk = Math.max(W.night, W.rain * 0.8 * (1 - 0.45 * (W.snow || 0))); if (dk > 0.02 && E.n) { ctx.globalAlpha = dk; ctx.drawImage(E.n, X0, Y0, ew, eh); } } /* (rain clouds take the night's grey-lilac card; snow clouds only half of it, paler) */
       else { const a = E ? E.d : c.spr, b = E ? (E.n || c.sprN) : c.sprN, sc = E ? q / E.q : 1; ctx.drawImage(a, sx - w / 2, sy - h / 2, E ? a.width / D * sc : w, E ? a.height / D * sc : h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(b, sx - w / 2, sy - h / 2, E ? b.width / D * sc : w, E ? b.height / D * sc : h); } }
       continue; }
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
@@ -272,17 +272,22 @@ function drawFoliageSprites(ctx, pass = 'front') {
 }
 // ---------- water ----------
 const Water = {
-  dx: 5, n: 0, h: null, v: null, ripples: [], pads: [],
+  dx: 5, n: 0, h: null, v: null, ripples: [], pads: [], ice: 0,
+  // the frozen pond (winter): ice (0..1) follows the winter's weight. It forms from both banks and meets in the middle; only
+  // where the spring runs in does a little open water stay. Others read Water.ice (fish, drinking, bathing); iceAt(x) says
+  // whether the surface at x is ice. Nothing ripples, splashes or floats where it is.
+  iceAt(x) { const k = this.ice; if (k < 0.02 || x > W.wx1 - 30) return false; if (k > 0.97) return true; const L = (W.wx1 - 30 - W.wx0) * 0.5 + 24; return x < W.wx0 + L * k || x > W.wx1 - 30 - L * k; },
   init() {
     this.n = Math.ceil((W.wx1 - W.wx0) / this.dx) + 1; this.h = new Float32Array(this.n); this.v = new Float32Array(this.n);
     for (const [x, r, a, flower] of [[1800, 12, 0.4, 0], [1862, 10, 2.1, 1], [1990, 14, 4, 0], [2060, 9, 1.2, 0], [2150, 13, 5.2, 1], [2230, 11, 3.1, 0], [2268, 10, 0.9, 0]]) this.pads.push({ x, r, a, flower: !!flower, vx: 0 });
   },
-  hAt(x) { const u = (x - W.wx0) / this.dx; if (u < 0 || u >= this.n - 1) return 0; const i = u | 0, f = u - i; return lerp(this.h[i], this.h[i + 1], f) + this.ambient(x); },
+  hAt(x) { const u = (x - W.wx0) / this.dx; if (u < 0 || u >= this.n - 1 || (this.ice > 0.02 && this.iceAt(x))) return 0; /* (ice lies flat) */ const i = u | 0, f = u - i; return lerp(this.h[i], this.h[i + 1], f) + this.ambient(x); },
   ambient(x) { return Math.sin(x * 0.05 + W.t * 2.2) * 0.4 * W.wind + Math.sin(x * 0.11 - W.t * 3.1) * 0.25; },
   surfY(x) { return W.waterY + this.hAt(x); },
-  disturb(x, amt, w = 3) { const u = Math.round((x - W.wx0) / this.dx); for (let k = -w; k <= w; k++) { const i = u + k; if (i > 0 && i < this.n - 1) this.v[i] += amt * (1 - Math.abs(k) / (w + 1)); } },
-  ripple(x, s = 1) { if (this.ripples.length < 40) this.ripples.push({ x, t: 0, s }); },
+  disturb(x, amt, w = 3) { if (this.ice > 0.02 && this.iceAt(x)) return; const u = Math.round((x - W.wx0) / this.dx); for (let k = -w; k <= w; k++) { const i = u + k; if (i > 0 && i < this.n - 1) this.v[i] += amt * (1 - Math.abs(k) / (w + 1)); } },
+  ripple(x, s = 1) { if (this.ice > 0.02 && this.iceAt(x)) return; if (this.ripples.length < 40) this.ripples.push({ x, t: 0, s }); },
   update(dt) {
+    this.ice = smoothstep(0.3, 0.85, SEASON.at('winter')); /* (freezes and thaws with the season's weight) */
     const h = this.h, v = this.v, n = this.n; const steps = 2, d = dt / steps;
     for (let s = 0; s < steps; s++) {
       for (let i = 1; i < n - 1; i++) v[i] += (-h[i] * 40 + (h[i - 1] + h[i + 1] - 2 * h[i]) * 900 - v[i] * 2.2) * d;
@@ -291,7 +296,7 @@ const Water = {
     // waterfall agitation
     this.disturb(2361, rnd(-30, 30) * dt * 10, 1);
     if (chance(dt * 5)) this.ripple(2361 + rnd(-5, 5), 0.35);
-    if (W.rain > 0.05 && chance(dt * 30 * W.rain)) { const x = rnd(W.wx0, W.wx1); this.ripple(x, 0.3); this.disturb(x, -12, 1); }
+    if (W.rain > 0.05 && chance(dt * 30 * W.rain * (1 - (W.snow || 0)))) { const x = rnd(W.wx0, W.wx1); this.ripple(x, 0.3); this.disturb(x, -12, 1); }
     for (let i = this.ripples.length - 1; i >= 0; i--) { const r = this.ripples[i]; r.t += dt; if (r.t > 1.6) this.ripples.splice(i, 1); }
     for (const p of this.pads) { p.x += p.vx * dt; p.vx = damp(p.vx, Math.sin(W.t * 0.05 + p.a) * 2 * W.wind, 0.5, dt); p.x = clamp(p.x, W.wx0 + 50, W.wx1 - 60); }
   },
@@ -303,11 +308,13 @@ const Water = {
   // ---- the storybook's pond: three flat sheets of water card, a strip of the far bank along the top ----
   // The top sheet takes the sky's colour near the horizon (so the pond never goes cyan under a peach sky); the deepest
   // keeps a quiet teal. Each sheet's lower edge is gently wavy and casts a crisp shadow on the one below.
-  sbCols() { const T = W.dayT; if (this._cT !== T || !this._cols) { this._cT = T; const top = mixRgb(sbSkyCols(T)[2], hexToRgb('#a3e2d8'), 0.5), bot = hexToRgb('#3a92a8');
-    this._cols = [rgbStr(top), rgbStr(mixRgb(top, bot, 0.5)), rgbStr(bot), rgbStr(mixRgb(top, [255, 255, 255], 0.45))]; } return this._cols; },
+  sbCols() { const T = W.dayT, ik = Math.round(this.ice * 20); if (this._cT !== T || this._cI !== ik || !this._cols) { this._cT = T; this._cI = ik; const k = ik / 20, sk = sbSkyCols(T)[2];
+    let top = mixRgb(sk, hexToRgb('#a3e2d8'), 0.5), bot = hexToRgb('#3a92a8'); if (k > 0) { top = mixRgb(top, [150, 186, 214], k * 0.55); bot = mixRgb(bot, [72, 112, 160], k * 0.5); } /* (under ice: a cooler, stiller blue) */
+    this._cols = [rgbStr(top), rgbStr(mixRgb(top, bot, 0.5)), rgbStr(bot), rgbStr(mixRgb(top, [255, 255, 255], 0.45))];
+    this._ice = [rgbStr(mixRgb([212, 228, 244], sk, 0.18)), rgbStr(mixRgb([242, 247, 253], sk, 0.1)), '#c4c2e2', rgbStr(mixRgb(mixRgb(top, bot, 0.5), [120, 130, 190], 0.25))]; } return this._cols; }, /* (_ice: the sheet, its top face, the lilac sheet under it, the cracks) */
   sbBody(ctx) {
     const [top, mid, bot] = this.sbCols(), t = W.t, x0 = W.wx0 - 4, x1 = W.wx1 + 4, Y = W.waterY;
-    const sheet = (d, ph) => { const P = new Path2D(); P.moveTo(x0, Y - 14); P.lineTo(x1, Y - 14); for (let x = x1; x >= x0; x -= 8) P.lineTo(x, Y + d + Math.sin(x * 0.021 + t * 0.45 + ph) * 2 + Math.sin(x * 0.063 - t * 0.7 + ph) * 1.1); P.closePath(); return P; };
+    const q = 1 - 0.8 * this.ice, sheet = (d, ph) => { const P = new Path2D(); P.moveTo(x0, Y - 14); P.lineTo(x1, Y - 14); for (let x = x1; x >= x0; x -= 8) P.lineTo(x, Y + d + (Math.sin(x * 0.021 + t * 0.45 + ph) * 2 + Math.sin(x * 0.063 - t * 0.7 + ph) * 1.1) * q); P.closePath(); return P; }; /* (under the ice the water barely stirs) */
     ctx.save(); this.path(ctx); ctx.clip();
     ctx.fillStyle = bot; ctx.fillRect(x0, Y - 14, x1 - x0, 130);
     pfill(ctx, sheet(44, 2), mid, 0.5); pfill(ctx, sheet(17, 0), top, 0.5);
@@ -318,22 +325,63 @@ const Water = {
     ctx.save(); this.path(ctx); ctx.clip();
     // the far bank: a wavy strip of turf just under the waterline, so the water's top edge never cuts straight across the meadow
     const L = new Path2D(); L.moveTo(W.wx0, this.surfY(W.wx0) - 1); for (let x = W.wx0; x <= W.wx1; x += this.dx) L.lineTo(x, this.surfY(x) - 1);
-    for (let x = W.wx1; x >= W.wx0; x -= 6) L.lineTo(x, W.waterY + 5.5 + Math.sin(x * 0.09) * 1.1 + Math.sin(x * 0.031 + 1) * 0.8); L.closePath(); pfill(ctx, L, '#8fcf9a', 0.55);
+    for (let x = W.wx1; x >= W.wx0; x -= 6) L.lineTo(x, W.waterY + 5.5 + Math.sin(x * 0.09) * 1.1 + Math.sin(x * 0.031 + 1) * 0.8); L.closePath();
+    const wi = SEASON.at('winter'), au = SEASON.at('autumn'); pfill(ctx, L, wi + au > 0.01 ? rgbStr(mixRgb(mixRgb([143, 207, 154], [214, 196, 138], au * 0.6), [233, 238, 248], wi * 0.75)) : '#8fcf9a', 0.55); /* (the far bank: tawny in autumn, snowy in winter) */
     // glints: little flat slivers of pale card drifting on the top sheet
     const G = new Path2D();
     for (let i = 0; i < 10; i++) { const x = W.wx0 + ((hash1(i + 9) * (W.wx1 - W.wx0) + t * (3 + hash1(i + 3) * 4)) % (W.wx1 - W.wx0)), y = W.waterY + 10 + hash1(i + 5) * 6, w = 5 + hash1(i + 7) * 9 + Math.sin(t * 0.8 + i) * 2;
-      G.moveTo(x + w, y); G.ellipse(x, y, w, 0.9, 0, 0, TAU); }
+      if (this.ice > 0.02 && this.iceAt(x)) continue; G.moveTo(x + w, y); G.ellipse(x, y, w, 0.9, 0, 0, TAU); }
     ctx.fillStyle = pale; ctx.fill(G);
     ctx.restore();
     // ripples: thin rings of pale card that spread and fade
     for (const r of this.ripples) { const k = r.t / 1.6, rad = 4 + r.t * 34 * r.s, R = new Path2D(); R.ellipse(r.x, W.waterY + 1, rad + 0.8, rad * 0.16 + 0.8, 0, 0, TAU); R.ellipse(r.x, W.waterY + 1, Math.max(0.1, rad - 0.8), Math.max(0.1, rad * 0.16 - 0.5), 0, 0, TAU);
       ctx.globalAlpha = 0.8 * (1 - k) * Math.min(1, r.s * 1.5); ctx.fillStyle = pale; ctx.fill(R, 'evenodd'); ctx.globalAlpha = 1; }
     // lily pads: a flat green disc with its notch, a paler disc laid on it
-    for (const p of this.pads) {
-      const y = this.surfY(p.x), P = new Path2D(); P.ellipse(p.x, y, p.r, p.r * 0.24, 0, 0.25, TAU); P.lineTo(p.x, y); P.closePath(); pfill(ctx, P, '#5fae8a', 0.4);
-      ctx.fillStyle = '#8fcf9a'; ctx.beginPath(); ctx.ellipse(p.x - p.r * 0.2, y - 0.6, p.r * 0.55, p.r * 0.11, 0, 0, TAU); ctx.fill();
-      if (p.flower) { const F = new Path2D(); for (let k = 0; k < 6; k++) { const px = p.x + 2 + (k - 2.5) * 1.6, ra = (k - 2.5) * 0.35; F.moveTo(px + Math.cos(ra) * 1.6, y - 3 + Math.sin(ra) * 1.6); F.ellipse(px, y - 3, 1.6, 4, ra, 0, TAU); } pfill(ctx, F, '#f8c6d2', 0.3); ctx.fillStyle = '#e9c84a'; ctx.beginPath(); ctx.arc(p.x + 2, y - 3, 1.5, 0, TAU); ctx.fill(); }
+    const padC = au > 0.01 ? rgbStr(mixRgb([95, 174, 138], [196, 160, 84], au * 0.55)) : '#5fae8a', padL = au > 0.01 ? rgbStr(mixRgb([143, 207, 154], [226, 196, 120], au * 0.55)) : '#8fcf9a'; /* (yellowing in autumn) */
+    if (this.ice < 0.4) for (const p of this.pads) { /* (in winter the pads have died back) */
+      if (this.ice > 0.02 && this.iceAt(p.x)) continue;
+      const y = this.surfY(p.x), P = new Path2D(); P.ellipse(p.x, y, p.r, p.r * 0.24, 0, 0.25, TAU); P.lineTo(p.x, y); P.closePath(); pfill(ctx, P, padC, 0.4);
+      ctx.fillStyle = padL; ctx.beginPath(); ctx.ellipse(p.x - p.r * 0.2, y - 0.6, p.r * 0.55, p.r * 0.11, 0, 0, TAU); ctx.fill();
+      if (p.flower && au < 0.5) { const F = new Path2D(); for (let k = 0; k < 6; k++) { const px = p.x + 2 + (k - 2.5) * 1.6, ra = (k - 2.5) * 0.35; F.moveTo(px + Math.cos(ra) * 1.6, y - 3 + Math.sin(ra) * 1.6); F.ellipse(px, y - 3, 1.6, 4, ra, 0, TAU); } pfill(ctx, F, '#f8c6d2', 0.3); ctx.fillStyle = '#e9c84a'; ctx.beginPath(); ctx.arc(p.x + 2, y - 3, 1.5, 0, TAU); ctx.fill(); }
     }
+    this.sbIce(ctx);
+  },
+  // ---- the ice: a slab of pale ice-blue card along the top of the pond (seen side-on, as the pond is), a lilac sheet
+  // peeping under it, a paler top face catching the light, a few cracks cut right through it, and a little snow on it.
+  // It grows in from both banks as the cold comes (and melts back the same way), leaving open water where the spring runs in.
+  sbIce(ctx) {
+    const k = this.ice; if (k < 0.02 || !onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 40)) return;
+    const [ice, face, under, crack] = this._ice, Y = W.waterY, hole = W.wx1 - 30, L = (hole - W.wx0) * 0.5 + 24, wi = SEASON.at('winter');
+    const segs = k > 0.97 ? [[W.wx0 - 6, hole]] : [[W.wx0 - 6, W.wx0 + L * k], [hole - L * k, hole]]; /* [from, to]: an end out on the water is a break */
+    ctx.save(); const C = new Path2D(); C.moveTo(W.wx0 - 8, Y - 10); C.lineTo(W.wx1 + 8, Y - 10); for (let x = W.wx1 + 8; x >= W.wx0 - 8; x -= 6) C.lineTo(x, groundAt(x) + 0.5); C.closePath(); ctx.clip(C); /* (the banks shape its ends) */
+    const slab = (a, b, top, bot, jagL, jagR) => { const P = new Path2D(); P.moveTo(a + (jagL ? 3 : 0), top);
+      for (let x = a + 12; x < b - 6; x += 22) P.lineTo(x, top + Math.sin(x * 0.7) * 0.25); P.lineTo(b - (jagR ? 3 : 0), top);
+      if (jagR) { P.lineTo(b + 2, (top + bot) / 2 - 1); P.lineTo(b - 4, bot); } else P.lineTo(b, bot); /* (an open end is a crisp, slanted break) */
+      for (let x = b - 10; x > a + 6; x -= 14) P.lineTo(x, bot + Math.sin(x * 0.13) * 1.2 + Math.sin(x * 0.041) * 1.4);
+      if (jagL) { P.lineTo(a + 4, bot); P.lineTo(a - 2, (top + bot) / 2 + 1); } else P.lineTo(a, bot); P.closePath(); return P; };
+    for (const [a, b] of segs) {
+      const jl = a > W.wx0 + 2, jr = true; if (b - a < 4) continue;
+      pfill(ctx, slab(a + 2, b - 2, Y - 0.5, Y + 16.5, jl, jr), under, 0.5);
+      pfill(ctx, slab(a, b, Y - 2.5, Y + 13, jl, jr), ice, 0.5);
+      pfill(ctx, slab(a, b, Y - 2.5, Y + 1.6, jl, jr), face, 0.3);
+      // cracks: narrow wedges cut down through the slab, with a step or two in them; and a couple of paler shards
+      const K = new Path2D(), S = new Path2D();
+      for (const [cx, dir] of [[1772, 1], [1898, -1], [2018, 1], [2132, -1], [2236, 1], [2302, -1]]) { if (cx < a + 14 || cx > b - 14) continue;
+        const w = 2.6; K.moveTo(cx - w, Y - 2.6); K.lineTo(cx + w, Y - 2.6); K.lineTo(cx + dir * 4 + w * 0.6, Y + 4); K.lineTo(cx + dir * 1.5 + w * 0.5, Y + 7.5); K.lineTo(cx + dir * 5, Y + 12.5); K.lineTo(cx + dir * 0.5 - w * 0.5, Y + 7.5); K.lineTo(cx + dir * 3 - w * 0.6, Y + 4); K.closePath(); } /* (cut right through, top face and all) */
+      for (const [sx, sw] of [[1836, 30], [2076, 38], [2196, 26]]) { if (sx - sw < a + 6 || sx + sw > b - 6) continue; S.moveTo(sx - sw, Y + 4); S.lineTo(sx + sw * 0.7, Y + 3.4); S.lineTo(sx + sw, Y + 7.2); S.lineTo(sx - sw * 0.8, Y + 8.2); S.closePath(); }
+      pfill(ctx, S, face, 0.3); ctx.fillStyle = crack; ctx.fill(K);
+      // a little snow lying on the ice: low drifts against the banks and one out on the middle
+      if (wi > 0.3) { const D = new Path2D(), h = 3.6 * smoothstep(0.3, 0.9, wi);
+        for (const [dx, dw] of [[W.wx0 + 26, 46], [1990, 30], [hole - 52, 34]]) { if (dx - dw < a - 24 || dx + dw > b) continue; D.moveTo(dx - dw, Y - 2.2); D.quadraticCurveTo(dx - dw * 0.45, Y - 2.6 - h, dx, Y - 2.4 - h); D.quadraticCurveTo(dx + dw * 0.5, Y - 2.4 - h * 0.9, dx + dw, Y - 2.2); D.closePath(); }
+        pfill(ctx, D, '#f7f8fd', 0.35); }
+    }
+    // the stepping stones stand frozen in: a collar of ice round each foot, over the water painted lapping at it
+    if (typeof STONE_LOOK !== 'undefined') { const F = new Path2D(), T = new Path2D();
+      STONES.forEach(([x, t], i) => { if (!this.iceAt(x)) return; const vw = STONE_LOOK[i] ? STONE_LOOK[i][0] : 22, yb = t + (Y - t) * 0.62 - 1;
+        F.moveTo(x - vw - 10, Y + 2); F.quadraticCurveTo(x - vw - 4, yb, x - vw + 5, yb); F.lineTo(x + vw - 5, yb); F.quadraticCurveTo(x + vw + 4, yb, x + vw + 11, Y + 2); F.closePath();
+        T.moveTo(x - vw - 7, Y - 1); T.quadraticCurveTo(x - vw - 2.5, yb - 0.2, x - vw + 5, yb - 0.2); T.lineTo(x + vw - 5, yb - 0.2); T.quadraticCurveTo(x + vw + 2.5, yb - 0.2, x + vw + 8, Y - 1); T.lineTo(x + vw + 6, Y - 1); T.quadraticCurveTo(x + vw + 1.5, yb + 1.6, x + vw - 5, yb + 1.6); T.lineTo(x - vw + 5, yb + 1.6); T.quadraticCurveTo(x - vw - 1.5, yb + 1.6, x - vw - 5, Y - 1); T.closePath(); });
+      pfill(ctx, F, ice, 0.35); ctx.fillStyle = face; ctx.fill(T); }
+    ctx.restore();
   },
   // the spring, as paper: a pale ribbon of water down the boulder with little white dashes running along it
   sbFall(ctx) {
@@ -439,7 +487,10 @@ const Water = {
 // ---------- particles ----------
 const Parts = {
   list: [],
-  add(p) { if (this.list.length > 360) this.list.shift(); p.t = 0; p.life = p.life || 1; this.list.push(p); return p; },
+  add(p) {
+    if (p.kind === 'drop' && Water.ice > 0.02 && Math.abs(p.y - W.waterY) < 16 && isWater(p.x) && Water.iceAt(p.x)) return p; /* (no splash on ice) */
+    if (p.kind === 'leaf') { const wi = SEASON.at('winter'), au = SEASON.at('autumn'); if (wi > 0.01 && chance(wi * 0.85)) return p; /* (the trees are bare in winter) */ if (chance(au)) p.c = pick(['#e9a54e', '#d8774a', '#f0c560', '#c9663f']); }
+    if (this.list.length > 360) this.list.shift(); p.t = 0; p.life = p.life || 1; this.list.push(p); return p; },
   update(dt) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i]; p.t += dt; if (p.t > p.life) { this.list.splice(i, 1); continue; }
@@ -448,7 +499,8 @@ const Parts = {
         if (!p.landed) {
           p.vy = damp(p.vy, p.kind === 'down' ? 9 : 26, 2, dt); p.vx = damp(p.vx, w * 50 + Math.sin(p.t * 2.5 + p.ph) * 22, 1.5, dt);
           p.x += p.vx * dt; p.y += p.vy * dt + Math.sin(p.t * 3 + p.ph) * 0.4; p.a += p.av * dt;
-          const s = supportBelow(p.x, p.y - 2); if (p.y >= s.y - 1) { if (isWater(p.x)) { p.water = true; } p.landed = true; p.y = s.y - 1; p.life = Math.min(p.life, p.t + rnd(6, 14)); }
+          const s = supportBelow(p.x, p.y - 2), wet = s.s === GROUND && isWater(p.x), sy = wet ? Math.min(s.y, W.waterY + (Water.iceAt(p.x) ? -2 : 1)) : s.y; /* (it lands on the water, or the ice: not on the pond's bed) */
+          if (p.y >= sy - 1) { if (wet && !Water.iceAt(p.x)) { p.water = true; } p.landed = true; p.y = sy - 1; p.life = Math.min(p.life, p.t + rnd(6, 14)); }
         } else if (p.water) { p.y = Water.surfY(p.x) - 0.5; p.x += w * 6 * dt; }
       } else if (p.kind === 'drop') { p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.y > W.waterY && isWater(p.x) || p.y > groundAt(p.x)) p.t = p.life; }
       else if (p.kind === 'mote') { p.x += (Math.sin(p.t * 0.7 + p.ph) * 4 + W.wind * 6) * dt; p.y += Math.cos(p.t * 0.5 + p.ph) * 3 * dt; }
@@ -480,16 +532,16 @@ const Parts = {
     ctx.globalAlpha = 1;
   },
   ambient(dt) {
-    // falling leaves from the tree & motes & fireflies
-    if (chance(dt * (0.25 + W.gust * 2.5))) { const x = rnd(280, 1100), y = rnd(320, 640); this.add({ kind: 'leaf', x, y, vx: 0, vy: 10, a: rnd(TAU), av: rnd(-3, 3), ph: rnd(TAU), life: 40, c: pick(['#c2a14a', '#a6b04a', '#9a6a32', '#d3b25a']) }); }
+    // falling leaves from the tree (in spring and summer: autumn's paper leaves are 07d's, and winter's tree is bare)
+    if (chance(dt * (0.25 + W.gust * 2.5) * (1 - SEASON.at('autumn') - SEASON.at('winter')))) { const x = rnd(280, 1100), y = rnd(320, 640); this.add({ kind: 'leaf', x, y, vx: 0, vy: 10, a: rnd(TAU), av: rnd(-3, 3), ph: rnd(TAU), life: 40, c: pick(['#c2a14a', '#a6b04a', '#9a6a32', '#d3b25a']) }); }
     const v = View;
   },
 };
 
 // ---------- rain (screen space) ----------
 const Rain = { drops: [], draw(ctx) {
-  if (W.rain < 0.03) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-  const n = Math.floor((STORY.on ? 110 : 160) * W.rain); while (this.drops.length < n) this.drops.push([rnd(v.sw), rnd(v.sh), rnd(0.7, 1.3)]);
+  const wet = W.rain * (1 - (W.snow || 0)); if (wet < 0.03) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); /* (the share that falls as snow is 07d's) */
+  const n = Math.floor((STORY.on ? 110 : 160) * wet); while (this.drops.length < n) this.drops.push([rnd(v.sw), rnd(v.sh), rnd(0.7, 1.3)]);
   const wx = W.wind * 120, dt = W.fdt || 0.016;
   for (let i = 0; i < n; i++) { const d = this.drops[i]; d[1] += (STORY.on ? 620 : 900) * d[2] * dt; d[0] += wx * dt; if (d[1] > v.sh + 20) { d[1] -= v.sh + 40; d[0] = rnd(v.sw); } if (d[0] > v.sw + 20) d[0] -= v.sw + 40; else if (d[0] < -20) d[0] += v.sw + 40; }
   if (!STORY.on) { ctx.strokeStyle = `rgba(210,225,240,${0.28 * W.rain})`; ctx.lineWidth = 1; ctx.beginPath(); for (let i = 0; i < n; i++) { const d = this.drops[i]; ctx.moveTo(d[0], d[1]); ctx.lineTo(d[0] - wx * 0.025, d[1] - 16 * d[2]); } ctx.stroke(); return; }

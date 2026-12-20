@@ -1,7 +1,7 @@
 // ---------- ambient life: motes, dragonflies, butterflies, gnats, seeds, skaters, fireflies, bats, distant flocks ----------
 const Ambient = {
   motes: [], drag: [], butt: [], gnats: [], seeds: [], skaters: [], ffs: [], bats: [], flocks: [],
-  t: 0, flockT: 20,
+  t: 0, flockT: 20, nb: 7, nd: 3, sk: null,
   init() {
     const D = (hue) => ({ x: rnd(W.wx0, W.wx1), y: W.waterY - rnd(20, 90), tx: 0, ty: 0, vx: 0, vy: 0, st: 'hover', t: rnd(1, 3), hue, ph: rnd(TAU), a: 0, perch: null });
     this.drag.push(D('#2f7fd0'), D('#35a7a0'), D('#c0442f'));
@@ -10,14 +10,19 @@ const Ambient = {
     for (let i = 0; i < 7; i++) { const f = pick(FLOWERS), x = f ? f.x : meadowX(); this.butt.push({ x, y: groundAt(x) - rnd(30, 90), vx: 0, vy: 0, tx: x, ty: 0, c: bc[i % bc.length], ph: rnd(TAU), st: 'fly', t: rnd(2, 5), flower: null, s: rnd(0.85, 1.15) }); }
     for (const x of [1180, 1480, 2700, 3260]) this.gnats.push({ x, y: groundAt(x) - rnd(40, 70), ph: rnd(TAU), pts: Array.from({ length: 14 }, () => [rnd(TAU), rnd(3, 12), rnd(2, 5), rnd(TAU)]) });
     for (let i = 0; i < 3; i++) this.skaters.push({ x: rnd(W.wx0 + 40, W.wx1 - 40), vx: 0, t: rnd(1, 3), a: rnd(TAU) });
-    for (let i = 0; i < 72; i++) { const x = rnd(200, 3600); this.ffs.push({ x, y: groundAt(x) - rnd(8, 120), vx: 0, vy: 0, ph: rnd(TAU), per: rnd(2, 4.5), on: 0 }); }
+    for (let i = 0; i < 72; i++) { const x = i % 3 ? rnd(200, 3600) : rnd(1500, 2560); this.ffs.push( /* (a third of them about the pond) */{ x, y: groundAt(x) - rnd(8, 120), vx: 0, vy: 0, ph: rnd(TAU), per: rnd(2, 4.5), on: 0 }); }
     for (let i = 0; i < 4; i++) this.bats.push({ x: rnd(400, 3000), y: rnd(380, 700), vx: rnd(-80, 80), vy: 0, ph: rnd(TAU) });
   },
+  // the year: how much of each kind of life is about (no butterflies, dragonflies, skaters, bats or fireflies in winter;
+  // fireflies are summer's; skeins of geese pass most in autumn and spring)
+  season() { const w = SEASON.w, sp = w.spring, su = w.summer, au = w.autumn, wi = w.winter;
+    return { bug: su + sp * 0.7 + au * 0.45, drag: su + sp * 0.6 + au * 0.35, seed: sp + su * 0.8 + au * 0.15, ff: su + (sp + au) * 0.1, bat: 1 - wi, mig: sp + au, wi }; },
   // light level helpers
   day() { return (1 - W.night) * (1 - W.rain * 0.8); },
   dusk() { const d = W.dayT; return clamp(smoothstep(0.72, 0.79, d) * smoothstep(0.9, 0.82, d) + smoothstep(0.17, 0.2, d) * smoothstep(0.26, 0.22, d)); },
   update(dt) {
-    this.t += dt; const v = View, day = this.day();
+    this.t += dt; const v = View, day = this.day(), S = this.sk = this.season();
+    this.nb = Math.round(this.butt.length * clamp(S.bug)); this.nd = Math.round(this.drag.length * clamp(S.drag));
     // dust motes: slow, twinkling; concentrated in the sunbeams under the tree
     const want = Math.round(70 * day);
     while (this.motes.length < want) {
@@ -27,7 +32,7 @@ const Ambient = {
     }
     for (let i = this.motes.length - 1; i >= 0; i--) { const m = this.motes[i]; m.t += dt; m.x += (m.vx + Math.sin(this.t * 0.4 + m.ph) * 3 + W.wind * 5) * dt; m.y += (m.vy + Math.cos(this.t * 0.33 + m.ph * 2) * 2.4) * dt; if (m.t > m.life || this.motes.length > want + 5 || Math.abs(m.x - v.cx) > v.hw + 60) this.motes.splice(i, 1); }
     // dragonflies: hover, dart, stop dead, sometimes rest on a reed tip
-    for (const d of this.drag) {
+    for (let i = 0; i < this.nd; i++) { const d = this.drag[i];
       d.t -= dt; d.ph += dt;
       if (day < 0.3) { // dusk or heavy rain: off to the nearest reed to roost (not up into the sky), and stay there
         if (d.st === 'perch') d.t = Math.max(d.t, 1);
@@ -41,7 +46,7 @@ const Ambient = {
       if (bird && dist(d.x, d.y, bird.cx, bird.cy) < 60 && d.st !== 'dart') { d.perch = null; d.tx = d.x + sign(d.x - bird.cx) * 150; d.ty = W.waterY - rnd(30, 110); d.st = 'dart'; }
     }
     // butterflies: bobbing, wandering flight; settle on flowers with slowly opening wings
-    for (const b of this.butt) {
+    for (let i = 0; i < this.nb; i++) { const b = this.butt[i];
       b.t -= dt; b.ph += dt * (b.st === 'rest' ? 1.5 : 14);
       const roost = day < 0.35; // at dusk (or in rain) each settles on the nearest flower for the night, wings shut, instead of sinking into the ground
       if (roost && b.st === 'rest') { b.t = Math.max(b.t, 1); if (b.flower) { b.x = b.flower.x; b.y = groundAt(b.flower.x) - b.flower.h - 1.5; } continue; }
@@ -55,20 +60,21 @@ const Ambient = {
       } else { const f = b.flower; if (!f) { b.st = 'fly'; b.t = 0; continue; } b.x = f.x; b.y = groundAt(f.x) - f.h - 1.5; if (b.t < 0 || (bird && dist(b.x, b.y, bird.cx, bird.cy) < 50)) { b.st = 'fly'; b.flower = null; b.t = 0; b.vy = -30; } }
     }
     // dandelion seeds riding the wind
-    if (day > 0.4 && this.seeds.length < 7 && chance(dt * 0.4)) this.seeds.push({ x: v.cx - v.hw - 20, y: v.cy + rnd(-v.hh, v.hh * 0.6), ph: rnd(TAU), r: rnd(0.8, 1.2) });
+    if (day > 0.4 && this.seeds.length < 7 && chance(dt * 0.4 * S.seed)) this.seeds.push({ x: v.cx - v.hw - 20, y: v.cy + rnd(-v.hh, v.hh * 0.6), ph: rnd(TAU), r: rnd(0.8, 1.2) });
     for (let i = this.seeds.length - 1; i >= 0; i--) { const s = this.seeds[i]; s.x += (12 + windAt(s.x) * 60) * dt; s.y += (Math.sin(this.t * 0.8 + s.ph) * 6 + 1.5) * dt; if (s.x > v.cx + v.hw + 30) this.seeds.splice(i, 1); }
     // pond skaters: short jerky glides, each leaving a faint ring
-    for (const k of this.skaters) { k.t -= dt; k.vx *= Math.exp(-4 * dt); k.x += k.vx * dt; if (k.t < 0) { k.t = rnd(0.6, 2.5); k.vx = rnd(-60, 60); if (onScreen(k.x, W.waterY, 40)) Water.ripple(k.x, 0.12); } if (k.x < W.wx0 + 30 || k.x > W.wx1 - 30) k.vx = -k.vx; }
+    if (S.wi < 0.5) for (const k of this.skaters) { k.t -= dt; k.vx *= Math.exp(-4 * dt); k.x += k.vx * dt; if (k.t < 0) { k.t = rnd(0.6, 2.5); k.vx = rnd(-60, 60); if (onScreen(k.x, W.waterY, 40)) Water.ripple(k.x, 0.12); } if (k.x < W.wx0 + 30 || k.x > W.wx1 - 30) k.vx = -k.vx; }
     // fireflies: slow drift low over the grass, each blinking in its own rhythm
-    for (const f of this.ffs) { f.ph += dt; f.vx = damp(f.vx, Math.sin(f.ph * 0.4 + f.per) * 10, 1, dt); f.vy = damp(f.vy, Math.cos(f.ph * 0.33 + f.per * 2) * 6, 1, dt); f.x += f.vx * dt; f.y += f.vy * dt; const gy = Math.min(groundAt(f.x), W.waterY); f.y = clamp(f.y, gy - 140, gy - 6); /* over the pond, the floor is the water surface */ const u = (f.ph % f.per) / f.per; f.on = u < 0.3 ? Math.sin(u / 0.3 * PI) : 0; }
+    for (let i = 0, nf = this.ffCount(); i < nf; i++) { const f = this.ffs[i]; f.ph += dt; f.vx = damp(f.vx, Math.sin(f.ph * 0.4 + f.per) * 10, 1, dt); f.vy = damp(f.vy, Math.cos(f.ph * 0.33 + f.per * 2) * 6, 1, dt); f.x += f.vx * dt; f.y += f.vy * dt; const gy = Math.min(groundAt(f.x), W.waterY); f.y = clamp(f.y, gy - 95, gy - 6); /* over the pond, the floor is the water surface */ const u = (f.ph % f.per) / f.per; f.on = u < 0.3 ? Math.sin(u / 0.3 * PI) : 0; }
     // bats at dusk and night, high over the meadow
     for (const b of this.bats) { b.ph += dt; b.vx = damp(b.vx, Math.sin(b.ph * 0.9) * 140 + Math.sin(b.ph * 3.1) * 60 + clamp((View.cx - b.x) * 0.25, -90, 90), 3, dt); b.vy = damp(b.vy, Math.cos(b.ph * 1.7) * 70, 3, dt); b.x += b.vx * dt; b.y += b.vy * dt; b.y = clamp(b.y, Math.max(320, View.cy - View.hh + 30), 780); if (b.x < 200) b.vx = Math.abs(b.vx); if (b.x > 3600) b.vx = -Math.abs(b.vx); }
     // a distant flock now and then
     this.flockT -= dt;
-    if (this.flockT < 0) { this.flockT = rnd(40, 110); if (day > 0.5) { const dir = chance(0.5) ? 1 : -1, n = rndi(4, 9); this.flocks.push({ x: dir > 0 ? -0.15 : 1.15, y: rnd(0.12, 0.3), dir, n, ph: rnd(TAU), off: Array.from({ length: n }, (_, i) => { const k = Math.ceil(i / 2), arm = i % 2 ? 1 : -1; return [-dir * k * (arm > 0 ? 0.013 : 0.011) + rnd(-0.0015, 0.0015), arm * k * 0.02 + rnd(-0.002, 0.002), rnd(TAU)]; }) }); } } /* a skein seen passing: the leader in front, two arms trailing behind it, one a little above the other */
+    if (this.flockT < 0) { const mig = S.mig > 0.5; this.flockT = rnd(40, 110) / (1 + 1.3 * S.mig) * (1 + 0.8 * S.wi); /* (more often in the migrations, seldom in winter) */
+      if (day > 0.5) { const dir = mig ? (SEASON.at('autumn') > SEASON.at('spring') ? -1 : 1) : chance(0.5) ? 1 : -1, n = mig && chance(0.6) ? rndi(9, 15) : rndi(4, 9); /* (a migrating skein is longer, and all go the same way: south-west in autumn, back in spring) */ this.flocks.push({ x: dir > 0 ? -0.15 : 1.15, y: rnd(0.12, 0.3), dir, n, ph: rnd(TAU), off: Array.from({ length: n }, (_, i) => { const k = Math.ceil(i / 2), arm = i % 2 ? 1 : -1; return [-dir * k * (arm > 0 ? 0.013 : 0.011) + rnd(-0.0015, 0.0015), arm * k * 0.02 + rnd(-0.002, 0.002), rnd(TAU)]; }) }); } } /* a skein seen passing: the leader in front, two arms trailing behind it, one a little above the other */
     for (let i = this.flocks.length - 1; i >= 0; i--) { const f = this.flocks[i]; f.x += f.dir * dt * 0.025; if (f.x < -0.3 || f.x > 1.3) this.flocks.splice(i, 1); }
   },
-  critters() { return this.drag.concat(this.butt); },
+  critters() { return this.drag.slice(0, this.nd).concat(this.butt.slice(0, this.nb)); }, /* (only those about at this time of year) */
   drawSky(ctx) { // distant flocks, in screen space with light parallax
     if (!this.flocks.length) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); const hy = horizonY();
     ctx.strokeStyle = STORY.on ? `rgba(95,72,118,${0.6 * this.day()})` : `rgba(40,48,60,${0.55 * this.day()})`; ctx.lineWidth = 1.2; ctx.lineCap = 'round';
@@ -87,9 +93,9 @@ const Ambient = {
     // dandelion seeds
     for (const s of this.seeds) { if (!onScreen(s.x, s.y, 10)) continue; ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(Math.sin(t + s.ph) * 0.4); ctx.strokeStyle = 'rgba(250,250,245,0.7)'; ctx.lineWidth = 0.35; for (let k = 0; k < 8; k++) { const a = -PI / 2 + (k - 3.5) * 0.28; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 3.2 * s.r, Math.sin(a) * 3.2 * s.r); ctx.stroke(); } ctx.strokeStyle = 'rgba(160,140,100,0.8)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 3); ctx.stroke(); ctx.restore(); }
     // pond skaters
-    if (day > 0.2) for (const k of this.skaters) { if (!onScreen(k.x, W.waterY, 20)) continue; const y = Water.surfY(k.x) - 0.6; ctx.strokeStyle = 'rgba(30,30,25,0.7)'; ctx.lineWidth = 0.35; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(k.x - 3, y + 0.3 * s); ctx.lineTo(k.x + 3.5, y - 0.2 * s); ctx.stroke(); } ctx.fillStyle = 'rgba(30,30,25,0.85)'; ctx.fillRect(k.x - 1.2, y - 0.6, 2.4, 0.9); }
+    if (day > 0.2 && (!this.sk || this.sk.wi < 0.5)) for (const k of this.skaters) { if (!onScreen(k.x, W.waterY, 20) || Water.iceAt(k.x)) continue; const y = Water.surfY(k.x) - 0.6; ctx.strokeStyle = 'rgba(30,30,25,0.7)'; ctx.lineWidth = 0.35; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(k.x - 3, y + 0.3 * s); ctx.lineTo(k.x + 3.5, y - 0.2 * s); ctx.stroke(); } ctx.fillStyle = 'rgba(30,30,25,0.85)'; ctx.fillRect(k.x - 1.2, y - 0.6, 2.4, 0.9); }
     // butterflies
-    if (day > 0.3) for (const b of this.butt) { // butterflies roost out of sight at night
+    if (day > 0.3) for (let i = 0; i < this.nb; i++) { const b = this.butt[i]; // butterflies roost out of sight at night
       if (!onScreen(b.x, b.y, 20)) continue; const flap = b.st === 'rest' ? 0.55 + 0.45 * Math.sin(b.ph) : Math.abs(Math.sin(b.ph)); const s = 5.5 * b.s;
       ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.st === 'rest' ? 0 : clamp(b.vy / 120, -0.4, 0.4));
       for (const side of [-1, 1]) { ctx.save(); ctx.scale(side * (0.15 + 0.85 * flap), 1); ctx.fillStyle = b.c[0]; ctx.beginPath(); ctx.ellipse(s * 0.55, -s * 0.35, s * 0.62, s * 0.5, -0.5, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(s * 0.4, s * 0.35, s * 0.42, s * 0.36, 0.5, 0, TAU); ctx.fill(); ctx.fillStyle = b.c[1]; ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(s * 0.95, -s * 0.6, s * 0.16, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; ctx.restore(); }
@@ -97,7 +103,7 @@ const Ambient = {
       ctx.restore();
     }
     // dragonflies
-    for (const d of this.drag) {
+    for (let i = 0; i < this.nd; i++) { const d = this.drag[i];
       if (!onScreen(d.x, d.y, 30)) continue; const F = d.face || 1, moving = d.st !== 'perch';
       ctx.save(); ctx.translate(d.x, d.y); ctx.scale(F, 1); ctx.rotate(clamp(d.vy / 400, -0.35, 0.35) + (d.st === 'perch' ? 0.12 : 0));
       // wings rise up and back from the thorax; in flight they blur through their stroke
@@ -118,17 +124,23 @@ const Ambient = {
       ctx.restore();
     }
     // bats (silhouettes against the evening sky)
-    const ba = clamp(this.dusk() * 1.2 + W.night * 0.8) * (1 - W.rain);
+    const ba = clamp(this.dusk() * 1.2 + W.night * 0.8) * (1 - W.rain) * (this.sk ? this.sk.bat : 1); /* (asleep for the winter) */
     if (ba > 0.05) for (const b of this.bats) { if (!onScreen(b.x, b.y, 20)) continue; const f = Math.sin(b.ph * 16); ctx.fillStyle = `rgba(20,18,26,${0.85 * ba})`; ctx.save(); ctx.translate(b.x, b.y); ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-4, -3 * f - 1, -8, -2 * f + 1); ctx.quadraticCurveTo(-5, 0.5, -2.5, 1.2); ctx.lineTo(0, 2); ctx.lineTo(2.5, 1.2); ctx.quadraticCurveTo(5, 0.5, 8, -2 * f + 1); ctx.quadraticCurveTo(4, -3 * f - 1, 0, 0); ctx.fill(); ctx.restore(); }
     // fireflies' dim bodies at dusk
-    const fa = clamp(W.night * 1.3 + this.dusk() * 0.6);
-    if (fa > 0.05) { ctx.fillStyle = `rgba(40,40,20,${0.4 * fa})`; for (const f of this.ffs) if (onScreen(f.x, f.y, 5)) ctx.fillRect(f.x - 0.6, f.y - 0.4, 1.2, 0.8); }
+    const fa = clamp(W.night * 1.3 + this.dusk() * 0.6), nf = this.ffCount();
+    if (fa > 0.05 && nf) { ctx.fillStyle = `rgba(40,40,20,${0.4 * fa})`; for (let i = 0; i < nf; i++) { const f = this.ffs[i]; if (onScreen(f.x, f.y, 5)) ctx.fillRect(f.x - 0.6, f.y - 0.4, 1.2, 0.8); } }
   },
+  // fireflies are summer's: how many are out (the first n of them), most on summer evenings
+  ffCount() { const k = this.sk ? this.sk.ff : 1; return k < 0.02 ? 0 : Math.round(this.ffs.length * clamp(k)); },
   drawGlow(ctx) { // additive, after grading
-    const fa = clamp(W.night * 1.3 + this.dusk() * 0.6) * (1 - W.rain * 0.8); if (fa < 0.05) return;
-    for (const f of this.ffs) {
+    const fa = clamp(W.night * 1.3 + this.dusk() * 0.9) * (1 - W.rain * 0.8), nf = this.ffCount(); if (fa < 0.05 || !nf) return;
+    if (STORY.on) { const op = ctx.globalCompositeOperation; ctx.globalCompositeOperation = 'source-over'; /* a paper speck of warm light on a paler ring of card, each flat: no glow */
+      for (let i = 0; i < nf; i++) { const f = this.ffs[i], a = Math.min(1, f.on * fa * 1.25); if (a < 0.03 || !onScreen(f.x, f.y, 20)) continue;
+        ctx.globalAlpha = a * 0.5; ctx.fillStyle = '#ffeea0'; ctx.beginPath(); ctx.arc(f.x, f.y, 4.6, 0, TAU); ctx.fill();
+        ctx.globalAlpha = a; ctx.fillStyle = '#ffd75c'; ctx.beginPath(); ctx.arc(f.x, f.y, 2.2, 0, TAU); ctx.fill(); }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = op; return; }
+    for (let i = 0; i < nf; i++) { const f = this.ffs[i];
       const a = f.on * fa; if (a < 0.03 || !onScreen(f.x, f.y, 20)) continue;
-      if (STORY.on) { const op = ctx.globalCompositeOperation; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(255,246,176,${Math.min(1, a * 1.2)})`; ctx.beginPath(); ctx.arc(f.x, f.y, 2.4, 0, TAU); ctx.fill(); ctx.fillStyle = `rgba(214,232,120,${a * 0.9})`; ctx.beginPath(); ctx.arc(f.x + 0.6, f.y + 0.8, 1.2, 0, TAU); ctx.fill(); ctx.globalCompositeOperation = op; continue; } // a paper speck of light, not a glow
       const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, 20); g.addColorStop(0, `rgba(240,255,160,${a})`); g.addColorStop(0.15, `rgba(205,248,110,${a * 0.6})`); g.addColorStop(1, 'rgba(160,230,80,0)');
       ctx.fillStyle = g; ctx.fillRect(f.x - 20, f.y - 20, 40, 40);
     }
