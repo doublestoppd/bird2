@@ -257,7 +257,18 @@ function drawFeatherShape(ctx, L, col) {
   ctx.strokeStyle = 'rgba(15,20,40,0.55)'; ctx.lineWidth = 0.6; for (let i = 0; i < 4; i++) { const xx = -L * 0.25 + i * L * 0.18; ctx.beginPath(); ctx.moveTo(xx, -2); ctx.lineTo(xx + 1.2, 1.4); ctx.stroke(); }
   ctx.strokeStyle = 'rgba(230,235,245,0.8)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(-L / 2 - 2, 0.3); ctx.lineTo(L / 2, -0.5); ctx.stroke();
 }
+// the storybook's jar: a flat pale-aqua card cylinder with a clear window cut in it, water as a flat band, no strokes
+function drawJarPaper(ctx, front) {
+  const j = Jar; if (!onScreen(j.x, j.base - 60, 120)) return;
+  const tilt = Math.sin(clamp(j.tipping) * PI) * 0.5; ctx.save(); ctx.translate(j.x + 24, j.base); ctx.rotate(tilt); ctx.translate(-j.x - 24, -j.base);
+  const L = j.x - j.iw / 2 - 4, R = j.x + j.iw / 2 + 4, lvl = j.level;
+  if (!front) { ctx.fillStyle = 'rgba(214,240,236,0.55)'; ctx.fillRect(L, j.rim, R - L, j.base - j.rim); ctx.fillStyle = '#8fd6cf'; ctx.fillRect(j.x - j.iw / 2, lvl, j.iw, j.bottom - lvl); ctx.fillStyle = '#bfe9e2'; ctx.fillRect(j.x - j.iw / 2, lvl, j.iw, 2.5); }
+  else { ctx.fillStyle = '#cdeee8'; ctx.fillRect(L, j.rim - 3, 4, j.base - j.rim + 3); ctx.fillRect(R - 4, j.rim - 3, 4, j.base - j.rim + 3); ctx.fillRect(L, j.bottom, R - L, j.base - j.bottom);
+    ctx.fillStyle = '#e8f7f3'; ctx.fillRect(L - 1, j.rim - 4, R - L + 2, 4); ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(L + 6, j.rim + 10, 3, j.bottom - j.rim - 18); }
+  ctx.restore();
+}
 function drawJarBack(ctx) {
+  if (STORY.on) return drawJarPaper(ctx, false);
   const j = Jar; if (!onScreen(j.x, j.base - 60, 120)) return;
   const tilt = Math.sin(clamp(j.tipping) * PI) * 0.5; ctx.save(); ctx.translate(j.x + 24, j.base); ctx.rotate(tilt); ctx.translate(-j.x - 24, -j.base);
   const L = j.x - j.iw / 2 - 4, R = j.x + j.iw / 2 + 4;
@@ -268,6 +279,7 @@ function drawJarBack(ctx) {
   ctx.restore();
 }
 function drawJarFront(ctx) {
+  if (STORY.on) return drawJarPaper(ctx, true);
   const j = Jar; if (!onScreen(j.x, j.base - 60, 120)) return;
   const tilt = Math.sin(clamp(j.tipping) * PI) * 0.5; ctx.save(); ctx.translate(j.x + 24, j.base); ctx.rotate(tilt); ctx.translate(-j.x - 24, -j.base);
   const L = j.x - j.iw / 2 - 4, R = j.x + j.iw / 2 + 4, lvl = j.level;
@@ -286,10 +298,10 @@ function drawTin(ctx) {
   ctx.fillStyle = g; ctx.fillRect(x - w / 2, y - h, w, h);
   ctx.fillStyle = 'rgba(160,60,40,0.75)'; ctx.fillRect(x - w / 2, y - h * 0.62, w, h * 0.32);
   ctx.fillStyle = 'rgba(240,220,180,0.8)'; ctx.font = '5px Georgia'; ctx.textAlign = 'center'; ctx.fillText('TREATS', x, y - h * 0.4);
-  ctx.strokeStyle = 'rgba(30,35,35,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(x - w / 2, y - h, w, h);
+  if (!STORY.on) { ctx.strokeStyle = 'rgba(30,35,35,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(x - w / 2, y - h, w, h); }
   // lid hinged on the left
   ctx.save(); ctx.translate(x - w / 2 - 1, y - h); ctx.rotate(-t.lid * 1.9 - t.pry * 0.3);
-  const lg = ctx.createLinearGradient(0, -4, 0, 2); lg.addColorStop(0, '#d6e0dc'); lg.addColorStop(1, '#6a7a78'); ctx.fillStyle = lg; ctx.fillRect(0, -4, w + 2, 5); ctx.strokeStyle = 'rgba(30,35,35,0.6)'; ctx.strokeRect(0, -4, w + 2, 5);
+  const lg = ctx.createLinearGradient(0, -4, 0, 2); lg.addColorStop(0, '#d6e0dc'); lg.addColorStop(1, '#6a7a78'); ctx.fillStyle = lg; ctx.fillRect(0, -4, w + 2, 5); if (!STORY.on) { ctx.strokeStyle = 'rgba(30,35,35,0.6)'; ctx.strokeRect(0, -4, w + 2, 5); }
   ctx.restore();
   if (t.lid > 0.3) { ctx.fillStyle = '#2a2420'; ctx.fillRect(x - w / 2 + 2, y - h, w - 4, 3); ctx.fillStyle = '#e2c98f'; for (let i = 0; i < 4; i++) ctx.fillRect(x - 12 + i * 6, y - h + 0.5, 4, 1.6); }
 }

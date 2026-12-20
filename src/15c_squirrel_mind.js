@@ -133,9 +133,10 @@ class SqMind {
     // already safe in the hollow: duck down and stay put
     if (q.loc.k === 'd' || q.inDen) { q.peekT = 0; yield* this.wait(rnd(3, 6)); q.peekT = 1; yield* this.wait(rnd(2, 4)); return; }
     // up the trunk, into the den if it is badly scared, unless the threat sits between it and the tree: then run the other way
-    const tx = SQNAV.trunkX, blocked = q.loc.k === 's' && q.loc.s === GROUND && Math.abs(q.x - tx) > 60 && sign(x - q.x) === sign(tx - q.x) && Math.abs(x - q.x) < Math.abs(tx - q.x) && Math.abs(y - q.y) < 160;
-    if (blocked) {
-      const away = sqClampX(q.x + sign(q.x - x) * rnd(220, 360), 20); let tgt = { k: 's', s: GROUND, x: away };
+    const east = q.loc.k === 's' && q.x > 2094 && !sqCross().some(c => c[0] === q.loc.s); // over the pond, home is a long way: it takes cover nearby instead
+    const tx = SQNAV.T[0][0], blocked = east || q.loc.k === 's' && q.loc.s === GROUND && Math.abs(q.x - tx) > 60 && sign(x - q.x) === sign(tx - q.x) && Math.abs(x - q.x) < Math.abs(tx - q.x) && Math.abs(y - q.y) < 160;
+    if (blocked && !(east && (s > 0.85 || this.e.fear > 0.85))) {
+      const away = sqClampX(q.x + (sign(q.x - x) || 1) * rnd(220, 360), 20); let tgt = { k: 's', s: GROUND, x: away };
       const p = this.pickSpot('perch', p => -Math.abs(p.x - away) + (sign(p.x - x) === sign(q.x - x) ? 200 : -400)); if (p && Math.abs(p.x - away) < 200) tgt = p;
       yield* this.goTo(tgt, { fast: true });
     } else if (s > 0.75 || this.e.fear > 0.7) yield* this.goTo({ k: 'd' }, { fast: true });
@@ -241,6 +242,8 @@ class SqMind {
     if (kind === 'perch' || kind === 'sun' || kind === 'lookout') { for (const s of N.limbs) L.push(along(s, 0.25, 0.85)); for (const s of SQ_PERCHES()) if (s.id !== 'tin') L.push({ k: 's', s, x: lerp(s.x0, s.x1, rnd(0.3, 0.7)) }); }
     if (kind === 'ground') for (let i = 0; i < 5; i++) { const x = chance(this.q.x > 2094 ? 0.75 : 0.18) ? rnd(2560, 5900) : chance(0.6) ? rnd(260, 1060) : rnd(1060, 1660); if (sqStandable(x, GROUND)) L.push({ k: 's', s: GROUND, x }); }
     if (kind === 'trunk') L.push({ k: 't', y: rnd(SQNAV.top + 40, SQNAV.base - 80) });
+    // a perch is chosen on its own side of the pond (crossing is for errands, not for a place to sit)
+    if (kind !== 'ground') { const mine = this.q.loc.k === 's' && this.q.x > 2094 ? 1 : 0, side = p => p.k === 's' && p.s !== GROUND && !(p.s.id || '').startsWith('sq') && p.x > 2094 ? 1 : 0; const F = L.filter(p => side(p) === mine); if (F.length) return F; }
     return L;
   }
   pickSpot(kind, fn) { let best = null, bs = -1e9; for (const p of this.spot(kind)) { const s = fn ? fn(p) : rnd(); if (s > bs) { bs = s; best = p; } } return best; }
@@ -267,7 +270,7 @@ class SqMind {
   }
   *fetch(o) { for (let i = 0; i < 3; i++) { if (o.removed) return false; if (this.q.held === o) return true; if (!(yield* this.approach(o))) { if (o.removed) return false; continue; } if (yield* this.pickUp(o)) return true; } return this.q.held === o; }
   // carry to somewhere a little safer to eat: a perch if the bird is near, else stay
-  *settleToEat() { const q = this.q; if (this.bird.seen && this.bird.d < 220 && this.rel.val < 0.3) { const p = this.pickSpot('perch', p => -dist(p.x, this.locY(p), q.x, q.y) * 0.3 + dist(p.x, this.locY(p), bird.cx, bird.cy) * 0.5 + rnd(0, 80)); if (p) yield* this.goTo(p); } }
+  *settleToEat() { const q = this.q; if (this.bird.seen && this.bird.d < 220 && this.rel.val < 0.3) { const p = this.pickSpot('perch', p => -dist(p.x, this.locY(p), q.x, q.y) * 0.3 + Math.min(300, dist(p.x, this.locY(p), bird.cx, bird.cy)) * 0.5 + rnd(0, 80)); if (p) yield* this.goTo(p); } }
   *eatHeld() {
     const q = this.q, o = q.held; if (!o || !o.def.edible) return false;
     const dur = o.type === 'kernel' ? rnd(3, 5) : o.type === 'berry' ? rnd(1.2, 2) : rnd(2, 3.5);
@@ -347,7 +350,7 @@ class SqMind {
     if (!(yield* this.fetch(k))) return;
     this.rel.stole++; this.e.joy = clamp(this.e.joy + 0.3); this.mem.skills.gnaw = this.mem.skills.gnaw; if (DEBUG) this.note('stole a kernel from the bird');
     if (mind && mind.onSquirrelTook) mind.onSquirrelTook(k);
-    const p = this.pickSpot('perch', p => dist(p.x, this.locY(p), bird.cx, bird.cy) * 0.6 - dist(p.x, this.locY(p), q.x, q.y) * 0.3); if (p) yield* this.goTo(p, { fast: true });
+    const p = this.pickSpot('perch', p => Math.min(300, dist(p.x, this.locY(p), bird.cx, bird.cy)) * 0.6 - dist(p.x, this.locY(p), q.x, q.y) * 0.3); if (p) yield* this.goTo(p, { fast: true });
     if (q.held === k) yield* this.eatHeld();
   }
   // ---- events from the bird ----
@@ -394,7 +397,7 @@ SQBEH({ name: 'rest', lock: 3, score: m => ({ s: 0.13 + m.e.content * 0.05 }), r
     else if (r < 0.55 + m.d.groom * 0.2) { yield* m.doG(SG.groom(rnd(1.5, 3.5))); m.d.groom = clamp(m.d.groom - 0.15); }
     else if (r < 0.62) { q.flick(0.7); yield* m.wait(0.6); } else if (r < 0.68) yield* m.doG(SG.stretch());
     else if (r < 0.75 && q.loc.k === 's') { q.turn(-q.F); yield* m.wait(0.5); }
-    else if (r < 0.82 && q.loc.k === 's' && q.loc.s !== GROUND) { const nx = q.x + rnd(-25, 25); if (sqStandable(nx, q.loc.s)) yield* m.goTo({ k: 's', s: q.loc.s, x: nx }); }
+    else if (r < 0.82 && q.loc.k === 's' && q.loc.s !== GROUND && !sqCross().some(c => c[0] === q.loc.s)) { const nx = q.x + rnd(-25, 25); if (sqStandable(nx, q.loc.s)) yield* m.goTo({ k: 's', s: q.loc.s, x: nx }); }
     else yield* m.wait(rnd(0.6, 1.8));
   }
 } });
@@ -551,7 +554,7 @@ SQBEH({ name: 'groom', score: m => ({ s: (m.d.groom * 0.4 + m.q.wet * 0.6) * (1 
   for (let i = 0; i < rndi(2, 4); i++) yield* m.doG(SG.groom(rnd(1.5, 3)));
   m.d.groom = clamp(m.d.groom - 0.5);
 } });
-SQBEH({ name: 'drink', score: m => m.d.thirst > 0.3 && W.night < 0.6 ? { s: m.d.thirst * 0.85 * (1 - m.e.fear) } : null, run: function* (m) {
+SQBEH({ name: 'drink', score: m => m.d.thirst > 0.3 && W.night < 0.6 ? { s: m.d.thirst * 0.85 * (1 - m.e.fear) * (m.q.x > 2094 && EAST.bath.level > 0.15 ? 0.3 : 1) } : null, run: function* (m) {
   const q = m.q; let x = W.wx0 - 4; for (let k = 0; k < 30 && !sqStandable(x, GROUND); k++) x -= 3;
   if (!(yield* m.goTo({ k: 's', s: GROUND, x }))) return; yield* m.face(x + 40);
   const g = q.gesture('drink', rnd(2, 3.5), (q, u, T) => { T.crouch = 0.8; T.headDown = 1; T.jaw = 0.4 + 0.4 * Math.sin(u * 60); }); while (!g.done) yield;

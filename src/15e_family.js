@@ -397,16 +397,18 @@ function famRoostBias(m, p) {
 }
 
 // ---- drawing the nest ----
-const NEST_STICKS = (() => { const r = mulberry32(42), L = []; for (let i = 0; i < 16; i++) L.push({ y: r(), a: (r() - 0.5) * 0.5, l: 0.55 + r() * 0.5, o: r() - 0.5, c: ['#5c4127', '#6e5032', '#4a331e', '#7d5d3a', '#3f2b18'][i % 5], w: 1.4 + r() * 1.2 }); return L; })();
-const chickX = (i, n) => NEST.x + (i - (n - 1) / 2) * 11;
+const NEST_STICKS = (() => { const r = mulberry32(42), L = []; for (let i = 0; i < 16; i++) L.push({ y: r(), a: (r() - 0.5) * 0.5, l: 0.55 + r() * 0.5, o: r() - 0.5, c: ['#b98572', '#c99a84', '#946471', '#dcaa90', '#a9787a'][i % 5], w: 1.4 + r() * 1.2 }); return L; })();
+const chickX = (i, n) => NEST.x + (i - (n - 1) / 2) * 13;
 const sitsIn = b => FAM.nest && FAM.nest.sticks >= FAM.nest.need * 0.6 && b.grounded && b.surf === NEST.surf && Math.abs(b.x - NEST.x) < 7;
+// a full nest is a deep, broad cup, big enough for a sitting jay to settle down into, hidden to the shoulders
+const NEST_H = f => 8 + 20 * f, NEST_W = f => 18 + 22 * f, NEST_SINK = 15;
 function nestFrac() { const N = FAM.nest; return N ? clamp(N.sticks / N.need) : 0; }
 function drawNestBack(ctx) {
   const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
-  const x = NEST.x, y = NEST.y, f = nestFrac(), h = 6 + 14 * f, w = 15 + 13 * f;
+  const x = NEST.x, y = NEST.y, f = nestFrac(), h = NEST_H(f), w = NEST_W(f);
   ctx.save();
   // the hollow inside the cup
-  if (f > 0.6) { ctx.fillStyle = '#24180d'; ctx.beginPath(); ctx.ellipse(x, y - h + 1, w - 4, 4.5, 0, 0, TAU); ctx.fill(); }
+  if (f > 0.6) { ctx.fillStyle = '#7a5160'; ctx.beginPath(); ctx.ellipse(x, y - h + 1, w - 5, 6, 0, 0, TAU); ctx.fill(); }
   // eggs and chicks sit inside, behind the front of the cup
   const sit = nestSitter();
   if (N.eggs > 0 && !sit) for (let i = 0; i < N.eggs; i++) { const ex = chickX(i, N.eggs); ctx.fillStyle = '#b9d8d0'; ctx.beginPath(); ctx.ellipse(ex, y - h + 1, 4.2, 5.4, 0.2 * (i - 1), 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(60,70,60,0.5)'; ctx.fillRect(ex - 1.6, y - h - 1, 1.1, 1.1); ctx.fillRect(ex + 1, y - h + 1.8, 1, 1); ctx.fillRect(ex - 0.4, y - h + 3, 0.9, 0.9); }
@@ -432,16 +434,16 @@ function drawChick(ctx, c, x, y, covered) {
 }
 function drawNestFront(ctx) {
   const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
-  const x = NEST.x, y = NEST.y, f = nestFrac(), h = 6 + 14 * f, w = 15 + 13 * f, n = Math.min(NEST_STICKS.length, Math.ceil(N.sticks * NEST_STICKS.length / N.need));
+  const x = NEST.x, y = NEST.y, f = nestFrac(), h = NEST_H(f), w = NEST_W(f), n = Math.min(NEST_STICKS.length, Math.ceil(N.sticks * NEST_STICKS.length / N.need));
   ctx.save();
   // the bowl: woven twigs, denser and taller as it grows
-  if (f > 0.25) { const g = ctx.createLinearGradient(0, y - h, 0, y + 2); g.addColorStop(0, '#6a4b2c'); g.addColorStop(1, '#3b2814'); ctx.fillStyle = g;
-    ctx.beginPath(); ctx.moveTo(x - w, y - h + 1); ctx.quadraticCurveTo(x - w + 1, y + 1, x, y + 2); ctx.quadraticCurveTo(x + w - 1, y + 1, x + w, y - h + 1); ctx.quadraticCurveTo(x, y - h + 4, x - w, y - h + 1); ctx.fill(); }
+  if (f > 0.25) { ctx.fillStyle = '#b98572'; ctx.shadowColor = 'rgba(104,64,88,0.22)'; ctx.shadowOffsetX = 1.5; ctx.shadowOffsetY = 3; // a paper cup with a crisp shadow
+    ctx.beginPath(); ctx.moveTo(x - w, y - h + 1); ctx.quadraticCurveTo(x - w + 1, y + 1, x, y + 2); ctx.quadraticCurveTo(x + w - 1, y + 1, x + w, y - h + 1); ctx.quadraticCurveTo(x, y - h + 5, x - w, y - h + 1); ctx.fill(); ctx.shadowColor = 'rgba(0,0,0,0)'; }
   ctx.lineCap = 'round';
   for (let i = 0; i < n; i++) { const s = NEST_STICKS[i], yy = lerp(y, y - h + 1, s.y * (f > 0.4 ? 1 : 0.45)), half = w * s.l;
     ctx.strokeStyle = s.c; ctx.lineWidth = s.w; ctx.beginPath(); ctx.moveTo(x - half + s.o * 4, yy - s.a * half); ctx.quadraticCurveTo(x + s.o * 3, yy + 1.5, x + half + s.o * 4, yy + s.a * half); ctx.stroke(); }
   // a few loose ends
-  ctx.strokeStyle = '#4e3620'; ctx.lineWidth = 0.9; for (let i = 0; i < Math.min(5, n); i++) { const s = NEST_STICKS[i + 5] || s; const ax = x + (i - 2) * w * 0.4; ctx.beginPath(); ctx.moveTo(ax, y - h * 0.6); ctx.lineTo(ax + s.o * 10, y - h * 0.6 - 3 - s.l * 3); ctx.stroke(); }
+  ctx.strokeStyle = '#946471'; ctx.lineWidth = 1.2; for (let i = 0; i < Math.min(5, n); i++) { const s = NEST_STICKS[i + 5] || s; const ax = x + (i - 2) * w * 0.4; ctx.beginPath(); ctx.moveTo(ax, y - h * 0.6); ctx.lineTo(ax + s.o * 10, y - h * 0.6 - 3 - s.l * 3); ctx.stroke(); }
   ctx.restore();
 }
 

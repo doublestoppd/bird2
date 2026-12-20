@@ -76,16 +76,17 @@ function sqRoute1(from, to) { // a route on one side of the pond
 }
 
 // crossing the pond: from the bank, leap from stone to stone (the old step stone among them) to the spring's boulder, and down
-const SQ_BANK = [1680, 2508];
+const SQ_BANK = [1680, 2590]; // (east: clear of the glass jar)
 function sqCross() { return [[SURFMAP.st0, 1765], [SURFMAP.st1, 1872], [SURFMAP.step, 1986], [SURFMAP.st2, 2094], [SURFMAP.st3, 2196], [SURFMAP.st4, 2292], [SURFMAP.fall, 2424]]; }
 function sqSide(l) { if (l.k !== 's') return 0; if (sqCross().some(c => c[0] === l.s)) return 0.5; return l.x < 2094 ? 0 : 1; }
 function sqRoute(from, to) {
+  if (from.k === 's' && to.k === 's' && from.s === to.s) return [{ a: 'run', s: to.s, x: to.x }]; // along the surface it is on (a stone included)
   const a = sqSide(from), b = sqSide(to); if (a === b && a !== 0.5) return sqRoute1(from, to);
   const C = sqCross(), east = b === 1 || (b === 0.5 && a === 0) || (a === 0.5 && b === 0.5 && to.x > from.x);
   let L = [], i;
   if (a === 0.5) i = C.findIndex(c => c[0] === from.s) + (east ? 1 : -1);
   else { L = sqRoute1(from, { k: 's', s: GROUND, x: SQ_BANK[east ? 0 : 1] }); i = east ? 0 : C.length - 1; }
-  for (; i >= 0 && i < C.length; i += east ? 1 : -1) { L.push({ a: 'leap', s: C[i][0], x: C[i][1] }); if (b === 0.5 && C[i][0] === to.s) return L; }
+  for (; i >= 0 && i < C.length; i += east ? 1 : -1) { L.push({ a: 'leap', s: C[i][0], x: C[i][1] }); if (b === 0.5 && C[i][0] === to.s) { if (Math.abs(to.x - C[i][1]) > 2) L.push({ a: 'run', s: to.s, x: to.x }); return L; } }
   const bank = { k: 's', s: GROUND, x: SQ_BANK[east ? 1 : 0] }; L.push({ a: 'leap', s: GROUND, x: bank.x });
   return L.concat(sqRoute1(bank, to));
 }
