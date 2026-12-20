@@ -11,7 +11,7 @@ const HIVE_RINGS = [[10, 8, 5], [18, 13, 6.4], [27, 16.5, 7], [36, 16, 7], [44.5
 const HIVE_COL = ['#f8d488', '#f0bd62', '#f8d488', '#f0bd62', '#f6cb75', '#e4a650'];
 const HIVE_DOOR = [1.5, 35.5]; // the door, in the hive's own frame (the ring below it is its doorstep)
 const HIVE_S = 1.25; // the hive's size (its rings, door and doorstep are given at 1)
-const BEE_N = 18;
+const BEE_N = 9; // (halved: a few bees are enough)
 const HIVE = { site: -1, li: 2, x: 998, ax: 998, ay: 724, a: 0, j: 0, jv: 0, swarmT: 0, chaseT: 0, pokeCD: 0, hum: 0, passT: 4, snapT: 0, ouch: null, surf: null };
 const BEES = [];
 // the limb's centre line and width at x
