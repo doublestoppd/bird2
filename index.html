@@ -959,7 +959,7 @@ class TileLayer {
       const L = this.get(tx, ty); let e = L && L.find(f => f.r === res);
       if (!e) {
         let fb = null; if (L) for (const f of L) if (!fb || Math.abs(f.r - res) < Math.abs(fb.r - res)) fb = f;
-        if (fb && (tileBudget <= 0 || settling)) { e = fb; tilePending = true; } else { tileBudget--; e = this.add(tx, ty, res); }
+        if (fb && (settling || (tileBudget <= 0 && performance.now() - View.t0 > 5))) { e = fb; tilePending = true; } else { tileBudget--; e = this.add(tx, ty, res); } /* a stand-in (resampled) only while a zoom settles or the frame has no time left: a sharp cut as soon as there is */
       }
       e.last = v.frame;
       const X0 = Math.round((ox + tx * T * z) * d), Y0 = Math.round((oy + ty * T * z) * d);
@@ -1063,8 +1063,8 @@ function pastelStr(s) {
   let v = PASTEL.get(s); if (v !== undefined) return v;
   let c = s[0] === '#' && s.length === 4 ? parseCol('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : parseCol(s);
   if (!c || c.some(x => !isFinite(x))) v = s;
-  else { c = [lerp(c[0], 255, 0.24), lerp(c[1], 246, 0.24), lerp(c[2], 238, 0.24), c[3]]; const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
-    if (l < 96) { const k = (96 - l) / 96 * 0.55; c = [lerp(c[0], 80, k), lerp(c[1], 64, k), lerp(c[2], 106, k), c[3]]; } v = pcol(c); }
+  else { c = [lerp(c[0], 255, 0.16), lerp(c[1], 246, 0.16), lerp(c[2], 238, 0.16), c[3]]; const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    if (l < 96) { const k = (96 - l) / 96 * 0.75; c = [lerp(c[0], 74, k), lerp(c[1], 63, k), lerp(c[2], 102, k), c[3]]; } v = pcol(c); }
   if (PASTEL.size > 6000) PASTEL.clear(); PASTEL.set(s, v); return v;
 }
 // wrap a 2D context so whatever is drawn through it comes out printed (o.pastel: in the animals' paper colours too)
@@ -1109,7 +1109,7 @@ function storyCtx(g, o) { // (one wrapper per context and kind, made once: wrapp
 // Every sheet of card casts a crisp, warm shadow (offset, never blurred) onto whatever stands behind it: that is what makes
 // stacked layers read as paper at different depths. pfill fills a shape as such a sheet; the shadow scales with the
 // current transform, so it looks the same at any zoom and in any cached tile.
-const SB_SHADOW = 'rgba(104,64,88,0.22)';
+const SB_SHADOW = 'rgba(90,58,100,0.22)';
 const PF = { off: false }; // off while a piece's bare silhouette is drawn (its shadow comes later, from storyCut)
 function shadowOn(g, d = 1, col = SB_SHADOW) {
   if (PF.off) return; const m = g.getTransform(), k = Math.hypot(m.a, m.b) || 1;
@@ -1121,15 +1121,15 @@ let FIBRE = null;
 function fibrePattern(g) { // a sheet of card: fine, faint mottling and a few fibres, light and dark
   if (!FIBRE) {
     const N = 256, c = makeCanvas(N, N), x = c.getContext('2d'), im = x.createImageData(N, N), R = mulberry32(77);
-    for (let i = 0; i < N * N; i++) { const v = R() - 0.5; const lt = v > 0; im.data[i * 4] = lt ? 255 : 90; im.data[i * 4 + 1] = lt ? 250 : 60; im.data[i * 4 + 2] = lt ? 240 : 70; im.data[i * 4 + 3] = Math.abs(v) * 22; }
+    for (let i = 0; i < N * N; i++) { const v = R() - 0.5; const lt = v > 0; im.data[i * 4] = 255; im.data[i * 4 + 1] = 250; im.data[i * 4 + 2] = 240; im.data[i * 4 + 3] = lt ? v * 12 : 0; } /* the faintest pale mottling: card, not sandpaper */
     x.putImageData(im, 0, 0);
-    for (let i = 0; i < 110; i++) { const a = R() * TAU, l = 3 + R() * 9, px = R() * N, py = R() * N; x.strokeStyle = R() < 0.5 ? 'rgba(255,250,240,0.14)' : 'rgba(110,70,80,0.08)'; x.lineWidth = 0.6; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(a + 0.6) * l * 0.5, py + Math.sin(a + 0.6) * l * 0.5, px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke(); }
+    for (let i = 0; i < 110; i++) { const a = R() * TAU, l = 3 + R() * 9, px = R() * N, py = R() * N; x.strokeStyle = 'rgba(255,250,240,0.08)'; x.lineWidth = 0.6; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(a + 0.6) * l * 0.5, py + Math.sin(a + 0.6) * l * 0.5, px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke(); }
     FIBRE = c;
   }
   return g.createPattern(FIBRE, 'repeat');
 }
-const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(96,58,84,0.22)', sx: 1.6, sy: 3.4, margin: 12 };
-const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', sx: 1.4, sy: 2.8, sh: 'rgba(60,70,80,0.2)', margin: 10 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.2)', sx: 2.5, sy: 5, margin: 14 };
+const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(90,58,100,0.22)', sx: 1.6, sy: 3.4, margin: 12 };
+const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', sx: 1.4, sy: 2.8, sh: 'rgba(90,58,100,0.2)', margin: 10 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0)', rimW: 1, sh: 'rgba(90,58,100,0.18)', sx: 2.5, sy: 5, margin: 14, plain: true };
 // The cut edge and shadow of a printed piece c (k: canvas px per world unit; (wx, wy): its world origin, so the fibres
 // stay put across tiles). The piece's silhouette is c's own alpha, so c must be drawn with a margin of at least
 // cut.margin world units round whatever part of it is kept (the tile layers draw a margin and keep the middle). For a
@@ -1138,8 +1138,8 @@ function storyCut(c, k, drawM, wx, wy, cut = CUT) {
   const g = c.getContext('2d'), W = c.width, H = c.height, mp = drawM ? Math.round(cut.margin * k) : 0;
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
   // fibres on the printed surface
-  g.globalCompositeOperation = 'source-atop'; const pat = fibrePattern(g), fs = Math.max(0.6, k * 0.8);
-  g.translate(-wx * k % (256 * fs), -wy * k % (256 * fs)); g.scale(fs, fs); g.fillStyle = pat; g.fillRect(0, 0, W / fs + 512, H / fs + 512);
+  if (!cut.plain) { g.globalCompositeOperation = 'source-atop'; const pat = fibrePattern(g), fs = Math.max(0.6, k * 0.8);
+  g.translate(-wx * k % (256 * fs), -wy * k % (256 * fs)); g.scale(fs, fs); g.fillStyle = pat; g.fillRect(0, 0, W / fs + 512, H / fs + 512); }
   g.setTransform(1, 0, 0, 1, 0, 0);
   if (!drawM) { // the piece's silhouette is its own alpha: draw it onto itself, far off, so only its shadow (the silhouette, in one colour) lands
     const OFF = W + H + 100; g.globalCompositeOperation = 'destination-over'; g.shadowBlur = 0;
@@ -2060,7 +2060,7 @@ const SB_GRASS = ['#6fb48c', '#93cd92', '#e3c67e', '#58a189'];
 const SB_PAL = {
   PAL: { grassLit: '#d0eda2', grass: '#a6d985', grassDk: '#72b58a', soil: '#e6ac88', soilDk: '#b97c80', bark: '#b98572', barkLit: '#dcaa90', barkDk: '#946471',
     moss: '#8ccf9c', mossLit: '#b8e2b0', stone: '#ddd0c8', stoneLit: '#f4eae1', stoneDk: '#bfaaa9', leafDk: '#4c9a87', leaf: '#69b598', leafMid: '#7fc29f', leafLit: '#98d0a9', leafSun: '#b9e0b4' },
-  CANOPY_C: { dk: '#479c84', mid: '#5fb795', lit: '#89d1a5', sun: '#b3e2b4', hi: '#d3ecc2' },
+  CANOPY_C: { dk: '#5aa68f', mid: '#74bf9d', lit: '#9bd3ad', sun: '#c0e6bd', hi: '#d9efcc' },
   CANOPY_BACK_C: { dk: '#3e8579', mid: '#4f9787', lit: '#64a892', sun: '#7cb89b', hi: '#90c4a2' },
   BUSH_C: { dk: '#35897c', mid: '#4ea78f', lit: '#76c79d', sun: '#a3d6a8', hi: '#c4e7b8' },
   EDGE_C: { dk: '#367a77', mid: '#4b9387', lit: '#68ac97', sun: '#8bc4a3', hi: '#a8d5ae' },
@@ -2390,22 +2390,18 @@ function sbWall(g) {
 // ===== 07_dynamic.js =====
 // ---------- dynamic scenery: sky, water, grass, foliage, particles, grading ----------
 // clouds: four authored cumulus shapes, each a list of puffs [x, y, r] over a flat base at y 150
-const CLOUD_SHAPES = [
-  [[130, 132, 22], [160, 118, 30], [200, 104, 38], [245, 92, 44], [290, 84, 50], [340, 90, 46], [385, 100, 40], [425, 112, 34], [465, 124, 26], [500, 134, 20], [220, 128, 30],
-    [300, 120, 36], [380, 126, 30], [260, 70, 30], [320, 62, 28], [350, 76, 26], [190, 94, 24], [440, 104, 22]],
-  [[210, 134, 20], [240, 120, 28], [280, 104, 38], [320, 92, 46], [360, 100, 40], [400, 114, 32], [440, 128, 22], [300, 64, 34], [336, 52, 30], [280, 80, 30], [350, 72, 32],
-    [260, 128, 30], [330, 124, 34], [400, 132, 24], [316, 34, 22]],
-  [[90, 140, 14], [130, 134, 20], [180, 128, 24], [230, 124, 28], [280, 120, 30], [330, 122, 28], [380, 126, 26], [430, 130, 22], [480, 134, 18], [530, 140, 14], [250, 108, 22],
-    [310, 104, 24], [370, 110, 20]],
-  [[150, 136, 18], [185, 122, 28], [220, 104, 36], [255, 96, 34], [290, 110, 30], [325, 116, 28], [360, 104, 36], [400, 96, 40], [440, 110, 32], [480, 128, 22], [230, 72, 24],
-    [395, 64, 28], [420, 80, 24], [205, 128, 26], [300, 130, 26], [410, 130, 28]]];
+const CLOUD_SHAPES = [ /* each a dome: one big puff, shoulders either side, small ends, and a row of soft bumps underneath */
+  [[330, 96, 60], [250, 114, 44], [408, 112, 46], [186, 134, 28], [468, 134, 27], [296, 132, 40], [372, 130, 40], [300, 66, 32]],
+  [[300, 88, 50], [334, 54, 34], [250, 118, 36], [362, 112, 40], [204, 138, 22], [412, 138, 23], [300, 130, 36]],
+  [[296, 106, 44], [226, 122, 32], [366, 118, 37], [170, 138, 21], [428, 138, 22], [266, 134, 28], [336, 134, 28]],
+  [[248, 98, 46], [348, 110, 40], [298, 126, 36], [188, 130, 28], [412, 132, 26], [226, 70, 26]]];
 // [shape, x, height in the sky, size, drift speed]
 const CLOUD_PLACES = [[0, -380, 0.14, 1.1, 4], [1, 120, 0.3, 0.9, 6], [2, 560, 0.09, 1.4, 3], [3, 1010, 0.24, 1.2, 5], [0, 1520, 0.33, 0.85, 6.5], [1, 1880, 0.12, 1.3, 3.5]];
 // the storybook adds two more layers of paper clouds: a far one of small pale clouds low over the mountains, drifting
 // slowly and barely moving with the camera, and a near one of big clouds high up that drift faster and slide past more
 // [shape, x, height in the sky, size, drift speed, parallax, layer 0 far / 2 near]
 const CLOUD_FAR = [[2, -200, 0.4, 0.72, 1.6, 0.02, 0], [1, 380, 0.44, 0.6, 2, 0.02, 0], [3, 900, 0.37, 0.68, 1.4, 0.02, 0], [0, 1400, 0.43, 0.58, 1.8, 0.02, 0], [2, 1900, 0.39, 0.66, 1.5, 0.02, 0]];
-const CLOUD_NEAR = [[0, 300, 0.02, 1.75, 9, 0.14, 2], [3, 1500, 0.08, 1.6, 10, 0.14, 2], [1, 2500, -0.02, 1.9, 8, 0.14, 2]];
+const CLOUD_NEAR = [[0, 300, 0.2, 1.2, 9, 0.14, 2], [3, 1500, 0.26, 1.1, 10, 0.14, 2], [1, 2500, 0.18, 1.25, 8, 0.14, 2]]; /* clear of the arch at the top */
 const CLOUD_TINT = [{ back: '#ead2e4', front: '#f8eef3', nback: '#7b78aa', nfront: '#9b98c4' }, null, null];
 const CLOUDS = [];
 function makeCloud(puffs) {
@@ -3026,35 +3022,47 @@ const Ambient = {
 // stars little four-point sparkles. The arcs change slowly, so they are cut once into a buffer and reused, moved with
 // the horizon as the camera pans, and cut again only when the colours or the sun move on.
 // [dayT, overhead, middle, horizon]
+// [dayT, overhead, middle, horizon, the warm band between middle and horizon]
 const SB_SKYK = [
-  [0.00, '#232c58', '#37427a', '#56598f'],
-  [0.19, '#2b3566', '#4a4f88', '#76699e'],
-  [0.235, '#8e8fc8', '#e9b3c4', '#fbd7b8'],
-  [0.27, '#9db8e2', '#f0c9cf', '#fde3c6'],
-  [0.34, '#8fbce8', '#d3e4f1', '#fde6cc'],
-  [0.5, '#8bbaea', '#cfe3f2', '#fce8d0'],
-  [0.66, '#90b9e4', '#e2dfea', '#fde0c4'],
-  [0.745, '#8d8ccb', '#f0aab6', '#fdd0a4'],
-  [0.79, '#4c4f8e', '#9a7fb2', '#e8a6b0'],
-  [0.84, '#262f5e', '#3d4679', '#5d5d93'],
-  [1.00, '#232c58', '#37427a', '#56598f'],
+  [0.00, '#272d66', '#3b4185', '#6a64a8', '#524f96'],
+  [0.19, '#2c3369', '#454b8c', '#7a6dac', '#5d5799'],
+  [0.235, '#a99cd6', '#e2b6d6', '#fdd9bf', '#f6c0c4'],
+  [0.27, '#9db8e2', '#dcc9e6', '#fde3c6', '#f5cfd2'],
+  [0.34, '#8fbce8', '#d8d3ee', '#fdecd2', '#f6cfd6'],
+  [0.5, '#8fbce8', '#dcd3ee', '#fdf0d8', '#f6cdd6'],
+  [0.66, '#90b9e4', '#e0d2ec', '#fde3c6', '#f8cdc9'],
+  [0.745, '#8d8ccb', '#e9a6b8', '#ffcf9e', '#f8a898'],
+  [0.79, '#4c4f8e', '#8f7ab0', '#e8a6b0', '#c48aaa'],
+  [0.84, '#2a3168', '#40478a', '#6a64a8', '#56519a'],
+  [1.00, '#272d66', '#3b4185', '#6a64a8', '#524f96'],
 ];
+// The land's light: by day nothing; at dawn and dusk a thin wash of the sky's warm colour; at night an indigo sheet
+// laid over the land (normal paint, never multiplied, so the paper keeps its colours and only goes bluer and quieter).
+// [dayT, colour, strength]
+const SB_LAND = [[0, '#4a4c9a', 0.58], [0.19, '#4a4c9a', 0.55], [0.235, '#f2a7b5', 0.24], [0.27, '#fbd3c4', 0.12], [0.34, '#fff0d8', 0.06],
+  [0.5, '#ffffff', 0], [0.66, '#ffd2a1', 0.14], [0.745, '#f4907e', 0.28], [0.79, '#8d6fae', 0.4], [0.84, '#4a4c9a', 0.58], [1, '#4a4c9a', 0.58]];
+function sbLandTint(t) {
+  for (let i = 0; i < SB_LAND.length - 1; i++) { const a = SB_LAND[i], b = SB_LAND[i + 1];
+    if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); let c = mixRgb(hexToRgb(a[1]), hexToRgb(b[1]), u), k = lerp(a[2], b[2], u);
+      if (W.rain > 0.02) { c = mixRgb(c, [150, 152, 178], W.rain * 0.7); k = Math.max(k, W.rain * 0.22); } return [c, k]; } }
+  return [hexToRgb('#4a4c9a'), 0.58];
+}
 function sbSkyCols(t) {
   for (let i = 0; i < SB_SKYK.length - 1; i++) { const a = SB_SKYK[i], b = SB_SKYK[i + 1];
-    if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); return [1, 2, 3].map(k => mixRgb(hexToRgb(a[k]), hexToRgb(b[k]), u)); } }
+    if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); return [1, 2, 3, 4].map(k => mixRgb(hexToRgb(a[k]), hexToRgb(b[k]), u)); } }
   return SB_SKYK[0].slice(1).map(hexToRgb);
 }
 const SBSKY = { c: null, key: '', cx: 0, top: 0, mx: 0 };
 const SB_ARCS = 7;
 function sbSky(ctx, hy) {
   const v = View, s = Math.min(3, v.dpr), sw = v.sw, sh = v.sh;
-  let [top, mid, bot] = sbSkyCols(W.dayT);
-  if (W.rain > 0.02) { const gr = [176, 178, 196], k = W.rain * 0.55; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); }
+  let [top, mid, bot, warm] = sbSkyCols(W.dayT);
+  if (W.rain > 0.02) { const gr = [176, 178, 196], k = W.rain * 0.55; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); warm = mixRgb(warm, gr, k); }
   const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
   const sunUp = sp.u > -0.05 && sp.u < 1.05, sx = sunUp ? skyX(sp.x) : sw * 0.5;
   // the dome: centred under the sun, well below the horizon; arcs from just above the land to past the top corners
   const dc = sh * 0.32, R0 = dc + sh * 0.07, R1 = dc + sh * 1.1, mx = Math.round(sw * 0.25), Hc = Math.ceil(R1 - dc + 12);
-  const q = c => c.map(x => Math.round(x / 3)).join('.'), key = [sw, sh, s, Math.round(sx / 40), q(top), q(mid), q(bot)].join(',');
+  const q = c => c.map(x => Math.round(x / 3)).join('.'), key = [sw, sh, s, Math.round(sx / 40), q(top), q(mid), q(bot), q(warm)].join(',');
   ctx.fillStyle = rgbStr(top); ctx.fillRect(0, 0, sw, sh);
   if (key !== SBSKY.key) {
     SBSKY.key = key; const w = Math.ceil((sw + mx * 2) * s), h = Math.ceil((Hc + 40) * s);
@@ -3063,9 +3071,9 @@ function sbSky(ctx, hy) {
     g.fillStyle = rgbStr(top); g.fillRect(0, 0, w / s, h / s);
     // the buffer's horizon is at row Hc; the dome's centre sits dc below it
     const cx = sx + mx, cy = Hc + dc;
-    g.shadowColor = 'rgba(90,64,110,0.14)'; g.shadowBlur = 0; g.shadowOffsetY = 4 * s; // each arc lies on the one behind, with a crisp shadow
+    g.shadowColor = 'rgba(90,58,100,0.2)'; g.shadowBlur = 0; g.shadowOffsetY = 4 * s; // each arc lies on the one behind, with a crisp shadow
     for (let i = SB_ARCS - 1; i >= 0; i--) {
-      const u = i / SB_ARCS, col = u < 0.5 ? mixRgb(bot, mid, u * 2) : mixRgb(mid, top, (u - 0.5) * 2);
+      const u = i / SB_ARCS, col = u < 0.25 ? mixRgb(bot, warm, u / 0.25) : u < 0.5 ? mixRgb(warm, mid, (u - 0.25) / 0.25) : mixRgb(mid, top, (u - 0.5) / 0.5); /* cream, peach, rose, lilac, then the blue overhead: each arc a clear step */
       g.fillStyle = rgbStr(col); g.beginPath(); g.arc(cx, cy, R0 + (R1 - R0) * Math.pow(i / (SB_ARCS - 1), 1.15), 0, TAU); g.fill();
     }
     SBSKY.cx = sx; SBSKY.top = Hc; SBSKY.mx = mx;
@@ -3075,7 +3083,7 @@ function sbSky(ctx, hy) {
   const zk = Math.min(1.6, layerZoom(0)); // the sun and moon are at infinity: they don't grow as you move in
   // stars
   if (W.night > 0.05) {
-    ctx.fillStyle = '#fbf3dc';
+    ctx.fillStyle = '#fff4d0';
     for (const [x, y, r, ph] of STARS) {
       const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4); if (a < 0.05) continue;
       const px = ((x * sw * 1.3 - v.cx * layerZoom(0.01) * 0.01) % (sw * 1.3) + sw * 1.3) % (sw * 1.3), py = y * hy, rr = 1 + r * 1.6;
@@ -3087,63 +3095,114 @@ function sbSky(ctx, hy) {
   ctx.save(); ctx.shadowColor = 'rgba(110,70,90,0.2)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 1.5 * v.dpr; ctx.shadowOffsetY = 3 * v.dpr;
   // the sun: a paper disc on a paler halo
   if (sunUp) {
-    const y = hy - Math.sin(clamp(sp.u) * PI) * hy * 0.85 + 20, k = 1 - W.rain * 0.8; W.sunScreen = [sx, y];
-    ctx.globalAlpha = k; ctx.fillStyle = rgbStr(mixRgb(bot, [255, 250, 236], 0.55)); ctx.beginPath(); ctx.arc(sx, y, 30 * zk, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#fff6e2'; ctx.beginPath(); ctx.arc(sx, y, 19 * zk, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+    const y = hy - Math.sin(clamp(sp.u) * PI) * hy * 0.62 + 20, k = 1 - W.rain * 0.8; W.sunScreen = [sx, y]; /* rides low enough to stay clear of the frame's arch */
+    const zs = Math.min(1.25, zk); ctx.globalAlpha = k; /* three paper discs, a good size: the sun is a character in a picture book */
+    ctx.fillStyle = '#fde9c4'; ctx.beginPath(); ctx.arc(sx, y, 46 * zs, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#fff1d6'; ctx.beginPath(); ctx.arc(sx, y, 35 * zs, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#fff8ea'; ctx.beginPath(); ctx.arc(sx, y, 24 * zs, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
   } else W.sunScreen = null;
   // the moon: a cut crescent
   if (W.night > 0.2) {
     const mu = ((W.dayT + 0.5) % 1 - 0.235) / 0.555;
     if (mu > -0.05 && mu < 1.05) {
       const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30, R = 20 * zk;
-      ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.globalAlpha = W.night * (1 - W.rain * 0.7); ctx.fillStyle = '#f8efd6'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('evenodd');
+      ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.globalAlpha = W.night * (1 - W.rain * 0.7);
+      ctx.fillStyle = '#4d5398'; ctx.beginPath(); ctx.arc(x, y, R * 1.7, 0, TAU); ctx.fill(); /* a two-sheet halo of paler night */
+      ctx.fillStyle = '#5d63a6'; ctx.beginPath(); ctx.arc(x, y, R * 1.3, 0, TAU); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.clip(); /* the crescent: the disc, less a second disc, cut only inside the first */
+      ctx.fillStyle = '#fff1c4'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('nonzero'); ctx.restore();
       ctx.globalAlpha = 1; W.moonScreen = [x, y];
     }
   }
   ctx.restore();
 }
-// the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, flat along the bottom
+// the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, round all the way round
 function makePaperCloud(puffs, night, tint, q = 1) { // q: the scale it is cut at (it is cached at the size it is shown)
   const w = 640, h = 220, base = 150, c = makeCanvas(Math.ceil(w * q), Math.ceil(h * q)), g = c.getContext('2d');
-  const sheet = (x, col, dx, dy, k, cut) => { x.save(); x.beginPath(); x.rect(-50, -50, w + 100, base + 50 + cut); x.clip(); x.fillStyle = col; x.beginPath();
+  const sheet = (x, col, dx, dy, k) => { x.save(); x.fillStyle = col; x.beginPath(); /* whole puffs: round all the way round, never sliced flat */
     for (const [px, py, r] of puffs) { x.moveTo(px + dx + r * k, py + dy); x.arc(px + dx, py + dy, r * k, 0, TAU); } x.fill(); x.restore(); };
   const draw = (x, m, sh) => { x.setTransform(q, 0, 0, q, m * q, m * q);
-    sheet(x, tint ? (night ? tint.nback : tint.back) : night ? '#8783b6' : '#f5d9e2', 14, -10, 0.98, -6);
+    sheet(x, tint ? (night ? tint.nback : tint.back) : night ? '#8783b6' : '#f5d9e2', -6, -8, 0.92, 0); /* a blush halo, up toward the light */
     if (sh) { x.shadowColor = 'rgba(110,90,140,0.2)'; x.shadowBlur = 0; x.shadowOffsetX = 2 * q; x.shadowOffsetY = 4 * q; }
-    sheet(x, tint ? (night ? tint.nfront : tint.front) : night ? '#b3b0d4' : '#fffaf2', 0, 0, 0.86, 4); x.shadowColor = 'rgba(0,0,0,0)'; };
+    sheet(x, tint ? (night ? tint.nfront : tint.front) : night ? '#b3b0d4' : '#fffaf2', 0, 0, 0.86, 0); x.shadowColor = 'rgba(0,0,0,0)'; };
   draw(g, 0, true); storyCut(c, q, (x, m) => draw(x, m, false), 0, 0, CUT_CLOUD); return c;
 }
 // ---------- the book: the scene seen through a pop-up page ----------
-// Three sheets of card frame the window, each cut a little wider than the one behind, so their edges step inward like
-// the layered arch of a pop-up page; the front sheet's top edge is scalloped. Along the bottom lie the open pages,
-// curving down into the gutter. The book is in the room's light, not the scene's, so it is drawn after the day's grading.
+// Three sheets of card frame the window, each cut wider than the one behind, so their edges step inward like the layered
+// arch of a pop-up page; the window's top rises into a shallow arch, and the front sheet's edge is boldly scalloped.
+// Standing on the page at the two lower corners are side flats (a little cloud-crowned tree at the left, ferns and
+// foxgloves at the right), and along the bottom lies the open book: a stack of page edges curving down into the gutter,
+// on the cover board. The book is in the room's light, not the scene's, so it is drawn after the day's light.
 const BOOK = { c: null, key: '' };
 const BOOK_EDGE = { top: '#fcf1e2', bot: '#fdf5e8' }; // the front card and the pages: the browser's bars take these colours
+function bookMetrics() { const v = View, u = Math.min(v.sw, v.sh); return { u, t: clamp(u * 0.016, 6, 12), pb: clamp(u * 0.07, 24, 50), ah: clamp(v.sh * 0.035, 10, 34) }; }
 function drawBookFrame(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr), key = w + 'x' + h;
   if (BOOK.key !== key) {
     BOOK.key = key; if (!BOOK.c || BOOK.c.width !== w || BOOK.c.height !== h) BOOK.c = makeCanvas(w, h);
-    const g = BOOK.c.getContext('2d'), d = v.dpr, SW = v.sw, SH = v.sh, u = Math.min(SW, SH), t = clamp(u * 0.012, 4, 8), pb = clamp(u * 0.04, 14, 28), rt = clamp(u * 0.1, 26, 70);
+    const g = BOOK.c.getContext('2d'), d = v.dpr, SW = v.sw, SH = v.sh, { u, t, pb, ah } = bookMetrics(), rt = clamp(u * 0.09, 24, 60);
     g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, SW, SH);
+    const SHC = 'rgba(90,58,100,0.24)';
     const sheet = (inset, col, scallop) => {
-      const x0 = inset, x1 = SW - inset, y0 = inset, y1 = SH - pb * 0.5, r = rt + inset * 0.5, P = new Path2D();
+      const x0 = inset, x1 = SW - inset, y0 = inset, ys = y0 + ah, y1 = SH - pb * 0.5, r = rt + inset * 0.4, P = new Path2D(), cx = SW / 2;
+      const top = x => { const k = (x - cx) / (cx - x0); return ys - (ys - y0) * Math.cos(clamp(k, -1, 1) * PI / 2); }; /* the arch: high in the middle, down at the shoulders */
       P.rect(-20, -20, SW + 40, SH + 40);
-      P.moveTo(x0, y1); P.lineTo(x0, y0 + r); P.quadraticCurveTo(x0, y0, x0 + r, y0);
-      if (scallop) { const n = Math.max(3, Math.round((x1 - x0 - r * 2) / 22)), bw = (x1 - x0 - r * 2) / n; for (let i = 0; i < n; i++) { const a = x0 + r + i * bw; P.quadraticCurveTo(a + bw / 2, y0 + t * 1.3, a + bw, y0); } }
-      else P.lineTo(x1 - r, y0);
-      P.quadraticCurveTo(x1, y0, x1, y0 + r); P.lineTo(x1, y1); P.closePath();
-      g.save(); g.shadowColor = 'rgba(90,50,70,0.22)'; g.shadowBlur = 0; g.shadowOffsetX = 1.5 * d; g.shadowOffsetY = 3 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
+      P.moveTo(x0, y1); P.lineTo(x0, ys + r); P.quadraticCurveTo(x0, ys, x0 + r, top(x0 + r));
+      const a0 = x0 + r, a1 = x1 - r;
+      if (scallop) { const n = Math.max(4, Math.round((a1 - a0) / 19)), bw = (a1 - a0) / n; /* round lobes, the same size on every screen */
+        for (let i = 0; i < n; i++) { const xa = a0 + i * bw, xb = xa + bw, xm = (xa + xb) / 2, ya = top(xa), yb = top(xb); P.lineTo(xa, ya); P.ellipse(xm, (ya + yb) / 2, bw / 2, bw * 0.38, Math.atan2(yb - ya, bw), PI, 0, true); } }
+      else for (let x = a0; x <= a1; x += 8) P.lineTo(x, top(x));
+      P.lineTo(a1, top(a1)); P.quadraticCurveTo(x1, ys, x1, ys + r); P.lineTo(x1, y1); P.closePath();
+      g.save(); g.shadowColor = SHC; g.shadowBlur = 0; g.shadowOffsetX = 2 * d; g.shadowOffsetY = 4 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
     };
-    sheet(t * 3, '#eeaeb2'); sheet(t * 2, '#f5c8ae'); sheet(t, BOOK_EDGE.top, true);
-    // the open pages: two leaves curving down into the gutter, their edges showing as fine lines
-    const cx = SW / 2, yTop = x => { const k = Math.abs(x - cx) / cx; return SH - pb * (0.55 + 0.45 * Math.sin(PI * Math.min(1, k) * 0.9 + 0.1)) + Math.max(0, 0.06 - k) * pb * 4; };
-    const P = new Path2D(); P.moveTo(-10, SH + 10); for (let x = -10; x <= SW + 10; x += 6) P.lineTo(x, yTop(x)); P.lineTo(SW + 10, SH + 10); P.closePath();
-    g.save(); g.shadowColor = 'rgba(90,50,70,0.22)'; g.shadowBlur = 0; g.shadowOffsetY = -3 * d; g.fillStyle = BOOK_EDGE.bot; g.fill(P); g.restore();
-    g.strokeStyle = 'rgba(214,158,150,0.55)'; g.lineWidth = 0.8;
-    for (const dy of [pb * 0.18, pb * 0.34, pb * 0.5]) { g.beginPath(); for (let x = 0; x <= SW; x += 6) { const y = yTop(x) + dy; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
-    g.strokeStyle = 'rgba(190,130,130,0.5)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(cx, yTop(cx)); g.lineTo(cx, SH); g.stroke();
+    sheet(t * 3, '#eeaeb2'); sheet(t * 2, '#f6c9b0'); sheet(t, BOOK_EDGE.top, true);
+    // side flats, standing on the page in the two lower corners
+    const fl = (P, col) => { g.save(); g.shadowColor = SHC; g.shadowBlur = 0; g.shadowOffsetX = 2.5 * d; g.shadowOffsetY = 4 * d; g.fillStyle = col; g.fill(P); g.restore(); };
+    const disc = (P, x, y, r) => { P.moveTo(x + r, y); P.arc(x, y, r, 0, TAU); };
+    const base = SH - pb * 0.62, k = clamp(u / 560, 0.62, 1.25);
+    { const x = t * 2.2, tr = new Path2D(); tr.moveTo(x - 4 * k, base); tr.lineTo(x + 3 * k, base - 92 * k); tr.lineTo(x + 11 * k, base - 92 * k); tr.lineTo(x + 14 * k, base); tr.closePath(); fl(tr, '#c98f7e');
+      const c1 = new Path2D(); disc(c1, x - 6 * k, base - 104 * k, 40 * k); disc(c1, x + 28 * k, base - 92 * k, 30 * k); disc(c1, x + 10 * k, base - 138 * k, 30 * k); disc(c1, x - 20 * k, base - 76 * k, 22 * k); fl(c1, '#3e8579');
+      const c2 = new Path2D(); disc(c2, x - 8 * k, base - 112 * k, 30 * k); disc(c2, x + 24 * k, base - 98 * k, 22 * k); disc(c2, x + 6 * k, base - 142 * k, 21 * k); fl(c2, '#5fb795');
+      const c3 = new Path2D(); disc(c3, x - 12 * k, base - 120 * k, 15 * k); disc(c3, x + 2 * k, base - 148 * k, 10 * k); fl(c3, '#89d1a5'); }
+    { const x = SW - t * 2.2, fern = (sx, sy, len, ang, col) => { const P = new Path2D(), ex = sx + Math.cos(ang) * len, ey = sy + Math.sin(ang) * len, nx = -Math.sin(ang), ny = Math.cos(ang);
+        P.moveTo(sx - nx * 4 * k, sy - ny * 4 * k); const n = 6; for (let i = 1; i <= n; i++) { const f = i / n, px = sx + (ex - sx) * f, py = sy + (ey - sy) * f, wd = (1 - f * 0.85) * 13 * k; P.quadraticCurveTo(px - nx * wd * 1.6, py - ny * wd * 1.6, px - nx * 1.5, py - ny * 1.5); }
+        P.lineTo(ex, ey); for (let i = n; i >= 1; i--) { const f = i / n, px = sx + (ex - sx) * f, py = sy + (ey - sy) * f, wd = (1 - f * 0.85) * 13 * k; P.quadraticCurveTo(px + nx * wd * 1.6, py + ny * wd * 1.6, px + nx * 1.5, py + ny * 1.5); }
+        P.closePath(); fl(P, col); };
+      const stem = new Path2D(); stem.moveTo(x - 30 * k, base); stem.lineTo(x - 27 * k, base - 118 * k); stem.lineTo(x - 23 * k, base - 118 * k); stem.lineTo(x - 22 * k, base); stem.closePath(); fl(stem, '#4e9a86');
+      const bells = new Path2D(); for (let i = 0; i < 6; i++) { const by = base - 60 * k - i * 11 * k, side = i % 2 ? 1 : -1, bx = x - 25 * k + side * 7 * k, br = (7.5 - i * 0.7) * k; bells.moveTo(bx + br, by); bells.ellipse(bx, by, br, br * 1.25, side * 0.4, 0, TAU); } fl(bells, '#f2a9b8');
+      fern(x + 4 * k, base, 96 * k, -PI * 0.62, '#4e9a86'); fern(x - 2 * k, base, 70 * k, -PI * 0.78, '#86c6a4'); fern(x + 10 * k, base, 64 * k, -PI * 0.52, '#86c6a4'); }
+    // the open pages: a stack of leaves curving down into the gutter, on the cover board
+    const cx = SW / 2, yTop = (x, lift) => { const kk = Math.abs(x - cx) / cx; return SH - lift * (0.55 + 0.45 * Math.sin(PI * Math.min(1, kk) * 0.9 + 0.1)) + Math.max(0, 0.05 - kk) * lift * 3; };
+    const leaf = (lift, col, dy) => { const P = new Path2D(); P.moveTo(-10, SH + 10); for (let x = -10; x <= SW + 10; x += 6) P.lineTo(x, yTop(x, lift) + dy); P.lineTo(SW + 10, SH + 10); P.closePath();
+      g.save(); g.shadowColor = SHC; g.shadowBlur = 0; g.shadowOffsetY = -2.5 * d; g.fillStyle = col; g.fill(P); g.restore(); };
+    leaf(pb * 0.55, '#c98f8a', pb * 0.35); /* the cover board's lip */
+    leaf(pb, '#f3e2cf', 9); leaf(pb, '#f7e9d8', 6); leaf(pb, '#faefe1', 3); leaf(pb, BOOK_EDGE.bot, 0);
+    const gut = new Path2D(); gut.moveTo(cx - pb * 0.07, SH + 2); gut.lineTo(cx, yTop(cx, pb) + 2); gut.lineTo(cx + pb * 0.07, SH + 2); gut.closePath(); g.fillStyle = 'rgba(201,143,138,0.3)'; g.fill(gut); /* the gutter: a soft fold */
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(BOOK.c, 0, 0);
+}
+// ---------- the foreground flat: a hedge of cut grass standing on the page, in front of everything ----------
+// A strip of scalloped card along the bottom, between the scene and the pages. It is nearer than anything in the world,
+// so it slides past faster than the ground (parallax 1.3) as the camera moves: the plainest "it stands up out of the book"
+// cue. It is a screen-sized piece of the book (it doesn't grow as you move in), cut once into a strip and tiled.
+const HEDGE = { c: null, key: '', P: 0 };
+function drawHedge(ctx) {
+  const v = View, { u, pb } = bookMetrics(), d = v.dpr, H = Math.round(clamp(v.sh * 0.075, 30, 64)), P = Math.round(u * 1.6), key = [P, H, d].join(',');
+  if (HEDGE.key !== key) {
+    HEDGE.key = key; HEDGE.P = P; const c = HEDGE.c && HEDGE.c.width === Math.ceil(P * d) && HEDGE.c.height === Math.ceil((H + 10) * d) ? HEDGE.c : makeCanvas(Math.ceil(P * d), Math.ceil((H + 10) * d)); HEDGE.c = c;
+    const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, P, H + 10); const R = mulberry32(31), k = H / 40;
+    const band = (col, top, rmin, rmax, dy) => { const Q = new Path2D(); Q.moveTo(-60, H + 10); let x = -60; while (x < P + 60) { const r = (rmin + R() * (rmax - rmin)) * k, y = top + R() * 6 * k; Q.lineTo(x, y + r); Q.arc(x + r, y + r, r, PI, TAU); x += r * 2; } Q.lineTo(P + 60, H + 10); Q.closePath();
+      g.save(); g.shadowColor = 'rgba(90,58,100,0.24)'; g.shadowBlur = 0; g.shadowOffsetX = 1.5 * d; g.shadowOffsetY = -2 * d; g.fillStyle = col; /* tiled: draw it three times so the joins match */
+      for (const ox of [-P, 0, P]) { g.save(); g.translate(ox, dy); g.fill(Q); g.restore(); } g.restore(); };
+    band('#6fb48c', 4 * k, 7, 12, 0); band('#93cd92', 15 * k, 6, 10, 0);
+    const tips = new Path2D(), dais = new Path2D(), eyes = new Path2D();
+    for (let i = 0; i < 9; i++) { const x = R() * P, y = 20 * k + R() * 6 * k, r = (3 + R() * 2) * k; tips.moveTo(x - r, y + r * 2); tips.lineTo(x, y - r * 1.2); tips.lineTo(x + r, y + r * 2); tips.closePath(); }
+    for (let i = 0; i < 6; i++) { const x = 20 + R() * (P - 40), y = 24 * k + R() * 8 * k, r = 3.6 * k; for (let j = 0; j < 5; j++) { const a = j / 5 * TAU; dais.moveTo(x + Math.cos(a) * r * 1.7 + r * 0.7, y + Math.sin(a) * r * 1.7); dais.arc(x + Math.cos(a) * r * 1.7, y + Math.sin(a) * r * 1.7, r * 0.7, 0, TAU); } eyes.moveTo(x + r * 0.8, y); eyes.arc(x, y, r * 0.8, 0, TAU); }
+    g.fillStyle = '#e8cf8a'; g.fill(tips); g.save(); g.shadowColor = 'rgba(90,58,100,0.2)'; g.shadowBlur = 0; g.shadowOffsetY = 1.5 * d; g.fillStyle = '#fffaf0'; g.fill(dais); g.restore(); g.fillStyle = '#f2c46d'; g.fill(eyes);
+  }
+  const y0 = v.sh - pb * 0.62 - H, off = (((-v.cx * v.z * 1.3) % P) + P) % P, D = v.dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (let x = off - P; x < v.sw; x += P) ctx.drawImage(HEDGE.c, Math.round(x * D), Math.round(y0 * D));
 }
 
 // ===== 08_objects.js =====
@@ -3913,7 +3972,8 @@ class Bird {
     this.computeFeet(dt, T);
     this.updateHeld();
     this.buildPose(T);
-    if (this.mode === 'fly' && !this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
+    if (!this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || !isFinite(this.x) || !isFinite(this.y) || !isFinite(this.vx) || !isFinite(this.vy))) this.rescue(); /* a bad number, in any mode, is caught at once (it spreads) */
+    else if (this.mode === 'fly' && !this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
     this.wet = Math.max(0, this.wet - dt * (0.012 + (W.sunUp ? 0.01 : 0)) * (this.inWater ? 0 : 1));
   }
   baseTargets() {
@@ -3935,7 +3995,8 @@ class Bird {
     if (!this.surf) return;
   }
   rescue() { // lift a bird that has somehow ended up below the ground, deep in the pond, or outside the world
-    if (!isFinite(this.cx) || !isFinite(this.cy)) { this.cx = W.w / 2; this.cy = 900; }
+    if (!isFinite(this.cx) || !isFinite(this.cy)) { const ok = isFinite(this.x) && isFinite(this.y); this.cx = ok ? this.x : W.w / 2; this.cy = ok ? this.y - 22 * BS : 900; }
+    this.vx = 0; this.vy = 0; this.corr = null; this._pc = [this.cx, this.cy];
     this.cx = clamp(this.cx, 30, W.w - 30); this.cy = Math.min(this.cy, Math.min(groundAt(this.cx), W.waterY) - 34 * BS);
     this.x = this.cx; this.y = this.cy + 22 * BS; this.surf = null; if (!(this.action instanceof Flutter)) { if (this.action) this.action.done = true; this.action = new Flutter(this); }
   }
@@ -5239,7 +5300,7 @@ BEH({ name: 'tin', lock: 5, score: m => {
 } });
 BEH({ name: 'hunt', score: m => {
   let best = null, bs = 0;
-  for (const o of OBJS) { if (!o.def.alive || o.held || o.removed) continue; const d = dist(o.x, o.y, m.b.x, m.b.y); if (d > 700) continue; const s = (m.d.hunger * 0.7 + m.d.play * 0.3 + 0.1) * (1 - m.e.fear) / (1 + d / 500); if (s > bs) { bs = s; best = o; } }
+  for (const o of OBJS) { if (!o.def.alive || o.held || o.removed || sunk(o)) continue; const d = dist(o.x, o.y, m.b.x, m.b.y); if (d > 700) continue; const s = (m.d.hunger * 0.7 + m.d.play * 0.3 + 0.1) * (1 - m.e.fear) / (1 + d / 500); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs * 1.2, arg: best } : null;
 }, run: function* (m, o) {
   const b = m.b; m.lockGaze(o, 1, 3); yield* m.wait(rnd(0.3, 0.7)); b.sp.crest.kick(-5);
@@ -5270,7 +5331,7 @@ BEH({ name: 'explore', lock: 4, score: m => W.night > 0.6 ? null : { s: m.d.expl
   const end = m.t + rnd(5, 11);
   while (m.t < end) {
     const r = Math.random();
-    if (r < 0.4) { const px = b.x + b.F * rnd(12, 20), py = (b.surf.top(px) ?? b.y); yield* m.peck(px, py, p.mat === 'soil' ? 'soil' : p.mat, 0.7); if (chance(0.25)) yield* m.peck(px, py, p.mat, 0.8); if (p.mat === 'wood' && chance(0.12)) { yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow()); m.d.hunger = clamp(m.d.hunger - 0.05); } }
+    if (r < 0.4) { const px = b.x + b.F * rnd(12, 20), py = ((b.surf && b.surf.top(px)) ?? b.y); yield* m.peck(px, py, p.mat === 'soil' ? 'soil' : p.mat, 0.7); if (chance(0.25)) yield* m.peck(px, py, p.mat, 0.8); if (p.mat === 'wood' && chance(0.12)) { yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow()); m.d.hunger = clamp(m.d.hunger - 0.05); } }
     else if (r < 0.6) { const nx = b.x + rnd(-30, 30); if (standable(nx, b.surf)) yield* m.goTo(nx, b.surf, { hop: true }); }
     else { m.lockGaze({ x: b.x + rnd(-400, 400), y: b.y + rnd(-200, 100) }, 1, 1); yield* m.wait(rnd(0.6, 1.6)); }
   }
@@ -8116,6 +8177,8 @@ Visitor.prototype.runDust = function* () {
 // ---------- main: setup, input, camera, persistence, loop ----------
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
+const SCREEN = ctx;
+const LAND = { c: null, g: null, on: false }; /* the land drawn apart from the sky, to take the evening's light alone */
 let bird = null, mind = null, MEM = null, started = false;
 const SAVE_KEY = 'azurine.v1';
 function loadMem() {
@@ -8215,7 +8278,7 @@ function updateCam(dt) {
     // and move once it strays, until it is nearly centred again
     const ex = Math.abs(tx - View.cx) / View.hw, ey = Math.abs(ty - View.cy) / View.hh;
     if (ex > 0.3 || ey > 0.35) Cam.chase = true; else if (ex < 0.12 && ey < 0.15) Cam.chase = false;
-    if (Cam.chase) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
+    if (Cam.chase && isFinite(tx) && isFinite(ty)) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
   }
   else if (!Input.panning && !Cam.pinch) {
     View.cx -= Cam.vx * dt; View.cy -= Cam.vy * dt; Cam.vx *= Math.exp(-dt * 4); Cam.vy *= Math.exp(-dt * 4);
@@ -8335,9 +8398,9 @@ const Indicator = {
     if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', kind: 'sq', x: SQ.x, y: SQ.y - 10 });
     return L; },
   // the window inside the book's frame, less the safe areas and the sound label when it shows
-  box() { const v = View, u = Math.min(v.sw, v.sh), t = clamp(u * 0.012, 4, 8), pb = clamp(u * 0.04, 14, 28), R = this.R + 6;
+  box() { const v = View, { t, pb, ah } = bookMetrics(), R = this.R + 6;
     if (performance.now() - SAFE.at > 2000) { SAFE.at = performance.now(); readSafe(); }
-    return { x0: Math.max(t * 3, SAFE.l) + R, x1: v.sw - Math.max(t * 3, SAFE.r) - R, y0: Math.max(t * 3, SAFE.t) + R, y1: v.sh - Math.max(pb, SAFE.b) - R }; },
+    return { x0: Math.max(t * 3, SAFE.l) + R, x1: v.sw - Math.max(t * 3, SAFE.r) - R, y0: Math.max(t * 3 + ah, SAFE.t) + R, y1: v.sh - Math.max(pb, SAFE.b) - R }; },
   update(dt) {
     const B = this.box(), seen = new Set(), placed = [], snd = document.getElementById('snd'), sr = snd && snd.classList.contains('on') ? snd.getBoundingClientRect() : null;
     for (const t of this.targets()) {
@@ -8413,20 +8476,25 @@ const submerged = o => o.inWater && !o.held && !o.inJar && !o.cached && o.y - o.
 // The landscape (far layers, middle distance, near rise, main plane) goes through a full-screen buffer, redrawn only
 // when the view changes or the light on the far layers does (not on a timer, which made a hitch every second). While the
 // camera is moving, the layers are drawn straight to the screen instead: the buffer would be redrawn every frame anyway.
-const farWash = s => clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3) * (STORY.on ? lerp(0.35, 1, W.night) : 1); // (paper keeps its colour by day)
-function drawLayers(g, wash) { drawFar(g, wash); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g); }
+const farWash = s => STORY.on ? clamp(Math.max(W.night * 0.6, s.glow * 0.35) + W.rain * 0.2) : clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3);
+const washCol = s => { if (!STORY.on) return mixRgb(s.bot, s.top, 0.35); const c = sbSkyCols(W.dayT); return mixRgb(c[2], c[1], 0.35); }; /* the paper sky's own colours */
+function midWash(g, ok) { /* the middle distance takes a little of the far wash (only where nothing but land is drawn yet) */
+  if (!STORY.on || !ok) return; const s = W.sky || skyAt(W.dayT), a = farWash(s) * 0.42; if (a < 0.01) return;
+  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(washCol(s), a); g.fillRect(0, 0, g.canvas.width, g.canvas.height); g.globalCompositeOperation = 'source-over';
+}
+function drawLayers(g, wash) { drawFar(g, wash); BG.mid.draw(g); midWash(g, true); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g); }
 function drawStatic(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
   if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
   const s = W.sky || skyAt(W.dayT), wa = farWash(s);
   const cam = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
-  const key = cam + '|' + Math.round(wa * 60) + '|' + mixRgb(s.bot, s.top, 0.35).map(x => x >> 3).join('.');
+  const key = cam + '|' + Math.round(wa * 60) + '|' + washCol(s).map(x => x >> 3).join('.');
   const moving = cam !== BGC.cam; BGC.cam = cam;
   if (moving && !(window.__skip && window.__skip.nocache)) { // the camera is moving: the far layers go through a buffer of their own (for the sky's wash), the rest straight to the screen
     tilePending = false; BGC.key = '';
     if (!FARC.c || FARC.c.width !== w || FARC.c.height !== h) { FARC.c = makeCanvas(w, h); FARC.g = FARC.c.getContext('2d'); }
     const fg = FARC.g; fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, w, h); drawFar(fg, true); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(FARC.c, 0, 0);
-    BG.mid.draw(ctx); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12); MAIN.draw(ctx); return; }
+    BG.mid.draw(ctx); midWash(ctx, ctx === LAND.g); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12); MAIN.draw(ctx); return; }
   if (key !== BGC.key || BGC.pending || (window.__skip && window.__skip.nocache)) {
     const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
     drawLayers(g, true); BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
@@ -8441,20 +8509,26 @@ function drawFar(g, wash = true) {
   const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr); // highest mountain
   if (top >= h) return;
   const s = W.sky || skyAt(W.dayT), t = farWash(s);
-  const lay = a => { if (!wash || a < 0.01) return; g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), a); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over'; };
-  BG.hills.draw(g); BG.ridge.draw(g); lay(t * 0.85); fogBand(g, 0.15, 0.35);
-  BG.forest.draw(g); lay(t * 0.55); fogBand(g, 0.3, 0.28);
+  const lay = a => { if (!wash || a < 0.01) return; g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(washCol(s), a); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over'; };
+  BG.hills.draw(g); BG.ridge.draw(g); lay(t * (STORY.on ? 1 : 0.85)); fogBand(g, 0.15, 0.35);
+  BG.forest.draw(g); lay(t * (STORY.on ? 0.75 : 0.55)); fogBand(g, 0.3, 0.28);
 }
 function render() {
   const SK = window.__skip || {};
-  const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
+  const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) SCREEN.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
   View.frame++; View.t0 = performance.now(); tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  SCREEN.setTransform(1, 0, 0, 1, 0, 0);
+  drawSky(STORY.on ? storyCtx(SCREEN) : SCREEN);
+  M('sky');
+  Ambient.drawSky(SCREEN);
+  /* In the storybook, at dawn, dusk and night the land is drawn on a sheet of its own and takes the light there, apart
+     from the sky (which has its own colours for every hour): the sky is never darkened twice. */
+  const LT = STORY.on ? sbLandTint(W.dayT) : null; LAND.on = !!LT && (LT[1] > 0.01 || farWash(W.sky || skyAt(W.dayT)) > 0.01);
+  let ctx = SCREEN;
+  if (LAND.on) { const w = SCREEN.canvas.width, h = SCREEN.canvas.height; if (!LAND.c || LAND.c.width !== w || LAND.c.height !== h) { LAND.c = makeCanvas(w, h); LAND.g = LAND.c.getContext('2d'); }
+    ctx = LAND.g; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h); }
   const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
   const SP = STORY.on ? storyCtx(ctx, PUP_O) : ctx; // and objects in the animals' paper colours
-  drawSky(S);
-  M('sky');
-  Ambient.drawSky(ctx);
   drawStatic(ctx);
   M('bg');
   if (!SK.crown) drawCrown(ctx);
@@ -8506,6 +8580,7 @@ function render() {
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx, 'front');
   M('fol');
+  if (STORY.on && !SK.hedge) drawHedge(ctx); /* the book's foreground flat, nearer than anything in the world */
   Hand.draw(S); if (Hand.holding) drawObj(SP, Hand.holding);
   M('hand');
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
@@ -8516,7 +8591,9 @@ function render() {
   Rain.draw(ctx);
   M('rain');
   M('shafts');
-  if (!SK.grade) drawGrade(ctx);
+  if (LAND.on) { if (!SK.grade && LT[1] > 0.01) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = rgbStr(LT[0], LT[1]); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.globalCompositeOperation = 'source-over'; }
+    SCREEN.setTransform(1, 0, 0, 1, 0, 0); SCREEN.drawImage(LAND.c, 0, 0); ctx = SCREEN; }
+  else if (!SK.grade && !STORY.on) drawGrade(ctx);
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   if (STORY.on) drawBookFrame(ctx);
@@ -8539,7 +8616,7 @@ function step(dt) {
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
   { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
     if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
-    const pb = bird, pm = mind; bird = best.b; mind = best.m; try { sqMind.update(dt); SQ.update(dt); } finally { bird = pb; mind = pm; } }
+    if (best) { const pb = bird, pm = mind; bird = best.b; mind = best.m; try { sqMind.update(dt); SQ.update(dt); } finally { bird = pb; mind = pm; } } }
   physics(dt); bushUpdate(dt); Tin.update(dt); Jar.tipping = Math.max(0, Jar.tipping - dt);
   Water.update(dt); Parts.update(dt); Parts.ambient(dt); Ambient.update(dt); Spawner.update(dt);
   Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });

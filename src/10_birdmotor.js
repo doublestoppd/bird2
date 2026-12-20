@@ -72,7 +72,8 @@ class Bird {
     this.computeFeet(dt, T);
     this.updateHeld();
     this.buildPose(T);
-    if (this.mode === 'fly' && !this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
+    if (!this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || !isFinite(this.x) || !isFinite(this.y) || !isFinite(this.vx) || !isFinite(this.vy))) this.rescue(); /* a bad number, in any mode, is caught at once (it spreads) */
+    else if (this.mode === 'fly' && !this.noRescue && (!isFinite(this.cx) || !isFinite(this.cy) || this.y > groundAt(this.x) + 6 || (isWater(this.x) && this.y > W.waterY + 14) || this.cx < -40 || this.cx > W.w + 40)) this.rescue();
     this.wet = Math.max(0, this.wet - dt * (0.012 + (W.sunUp ? 0.01 : 0)) * (this.inWater ? 0 : 1));
   }
   baseTargets() {
@@ -94,7 +95,8 @@ class Bird {
     if (!this.surf) return;
   }
   rescue() { // lift a bird that has somehow ended up below the ground, deep in the pond, or outside the world
-    if (!isFinite(this.cx) || !isFinite(this.cy)) { this.cx = W.w / 2; this.cy = 900; }
+    if (!isFinite(this.cx) || !isFinite(this.cy)) { const ok = isFinite(this.x) && isFinite(this.y); this.cx = ok ? this.x : W.w / 2; this.cy = ok ? this.y - 22 * BS : 900; }
+    this.vx = 0; this.vy = 0; this.corr = null; this._pc = [this.cx, this.cy];
     this.cx = clamp(this.cx, 30, W.w - 30); this.cy = Math.min(this.cy, Math.min(groundAt(this.cx), W.waterY) - 34 * BS);
     this.x = this.cx; this.y = this.cy + 22 * BS; this.surf = null; if (!(this.action instanceof Flutter)) { if (this.action) this.action.done = true; this.action = new Flutter(this); }
   }

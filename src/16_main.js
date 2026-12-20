@@ -1,6 +1,8 @@
 // ---------- main: setup, input, camera, persistence, loop ----------
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
+const SCREEN = ctx;
+const LAND = { c: null, g: null, on: false }; /* the land drawn apart from the sky, to take the evening's light alone */
 let bird = null, mind = null, MEM = null, started = false;
 const SAVE_KEY = 'azurine.v1';
 function loadMem() {
@@ -100,7 +102,7 @@ function updateCam(dt) {
     // and move once it strays, until it is nearly centred again
     const ex = Math.abs(tx - View.cx) / View.hw, ey = Math.abs(ty - View.cy) / View.hh;
     if (ex > 0.3 || ey > 0.35) Cam.chase = true; else if (ex < 0.12 && ey < 0.15) Cam.chase = false;
-    if (Cam.chase) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
+    if (Cam.chase && isFinite(tx) && isFinite(ty)) { View.cx = damp(View.cx, tx, 1.6, dt); View.cy = damp(View.cy, ty, 1.2, dt); }
   }
   else if (!Input.panning && !Cam.pinch) {
     View.cx -= Cam.vx * dt; View.cy -= Cam.vy * dt; Cam.vx *= Math.exp(-dt * 4); Cam.vy *= Math.exp(-dt * 4);
@@ -220,9 +222,9 @@ const Indicator = {
     if (SQ && SQ.visible && SQ.loc && SQ.loc.k !== 'd') L.push({ key: 'sq', kind: 'sq', x: SQ.x, y: SQ.y - 10 });
     return L; },
   // the window inside the book's frame, less the safe areas and the sound label when it shows
-  box() { const v = View, u = Math.min(v.sw, v.sh), t = clamp(u * 0.012, 4, 8), pb = clamp(u * 0.04, 14, 28), R = this.R + 6;
+  box() { const v = View, { t, pb, ah } = bookMetrics(), R = this.R + 6;
     if (performance.now() - SAFE.at > 2000) { SAFE.at = performance.now(); readSafe(); }
-    return { x0: Math.max(t * 3, SAFE.l) + R, x1: v.sw - Math.max(t * 3, SAFE.r) - R, y0: Math.max(t * 3, SAFE.t) + R, y1: v.sh - Math.max(pb, SAFE.b) - R }; },
+    return { x0: Math.max(t * 3, SAFE.l) + R, x1: v.sw - Math.max(t * 3, SAFE.r) - R, y0: Math.max(t * 3 + ah, SAFE.t) + R, y1: v.sh - Math.max(pb, SAFE.b) - R }; },
   update(dt) {
     const B = this.box(), seen = new Set(), placed = [], snd = document.getElementById('snd'), sr = snd && snd.classList.contains('on') ? snd.getBoundingClientRect() : null;
     for (const t of this.targets()) {
@@ -298,20 +300,25 @@ const submerged = o => o.inWater && !o.held && !o.inJar && !o.cached && o.y - o.
 // The landscape (far layers, middle distance, near rise, main plane) goes through a full-screen buffer, redrawn only
 // when the view changes or the light on the far layers does (not on a timer, which made a hitch every second). While the
 // camera is moving, the layers are drawn straight to the screen instead: the buffer would be redrawn every frame anyway.
-const farWash = s => clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3) * (STORY.on ? lerp(0.35, 1, W.night) : 1); // (paper keeps its colour by day)
-function drawLayers(g, wash) { drawFar(g, wash); BG.mid.draw(g); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g); }
+const farWash = s => STORY.on ? clamp(Math.max(W.night * 0.6, s.glow * 0.35) + W.rain * 0.2) : clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3);
+const washCol = s => { if (!STORY.on) return mixRgb(s.bot, s.top, 0.35); const c = sbSkyCols(W.dayT); return mixRgb(c[2], c[1], 0.35); }; /* the paper sky's own colours */
+function midWash(g, ok) { /* the middle distance takes a little of the far wash (only where nothing but land is drawn yet) */
+  if (!STORY.on || !ok) return; const s = W.sky || skyAt(W.dayT), a = farWash(s) * 0.42; if (a < 0.01) return;
+  g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(washCol(s), a); g.fillRect(0, 0, g.canvas.width, g.canvas.height); g.globalCompositeOperation = 'source-over';
+}
+function drawLayers(g, wash) { drawFar(g, wash); BG.mid.draw(g); midWash(g, true); fogBand(g, 0.55, 0.26); BG.near.draw(g); fogBand(g, 0.8, 0.12); MAIN.draw(g); }
 function drawStatic(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr);
   if (!BGC.c || BGC.c.width !== w || BGC.c.height !== h) { BGC.c = makeCanvas(w, h); BGC.g = BGC.c.getContext('2d'); BGC.key = ''; }
   const s = W.sky || skyAt(W.dayT), wa = farWash(s);
   const cam = Math.round(v.cx * v.z * v.dpr * 2) + ',' + Math.round(v.cy * v.z * v.dpr * 2) + ',' + v.z.toFixed(4) + ',' + w + ',' + h; // half a device pixel
-  const key = cam + '|' + Math.round(wa * 60) + '|' + mixRgb(s.bot, s.top, 0.35).map(x => x >> 3).join('.');
+  const key = cam + '|' + Math.round(wa * 60) + '|' + washCol(s).map(x => x >> 3).join('.');
   const moving = cam !== BGC.cam; BGC.cam = cam;
   if (moving && !(window.__skip && window.__skip.nocache)) { // the camera is moving: the far layers go through a buffer of their own (for the sky's wash), the rest straight to the screen
     tilePending = false; BGC.key = '';
     if (!FARC.c || FARC.c.width !== w || FARC.c.height !== h) { FARC.c = makeCanvas(w, h); FARC.g = FARC.c.getContext('2d'); }
     const fg = FARC.g; fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, w, h); drawFar(fg, true); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(FARC.c, 0, 0);
-    BG.mid.draw(ctx); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12); MAIN.draw(ctx); return; }
+    BG.mid.draw(ctx); midWash(ctx, ctx === LAND.g); fogBand(ctx, 0.55, 0.26); BG.near.draw(ctx); fogBand(ctx, 0.8, 0.12); MAIN.draw(ctx); return; }
   if (key !== BGC.key || BGC.pending || (window.__skip && window.__skip.nocache)) {
     const g = BGC.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); tilePending = false;
     drawLayers(g, true); BGC.pending = tilePending; BGC.key = key; BGC.t = W.t;
@@ -326,20 +333,26 @@ function drawFar(g, wash = true) {
   const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr); // highest mountain
   if (top >= h) return;
   const s = W.sky || skyAt(W.dayT), t = farWash(s);
-  const lay = a => { if (!wash || a < 0.01) return; g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), a); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over'; };
-  BG.hills.draw(g); BG.ridge.draw(g); lay(t * 0.85); fogBand(g, 0.15, 0.35);
-  BG.forest.draw(g); lay(t * 0.55); fogBand(g, 0.3, 0.28);
+  const lay = a => { if (!wash || a < 0.01) return; g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(washCol(s), a); g.fillRect(0, top, w, h - top); g.globalCompositeOperation = 'source-over'; };
+  BG.hills.draw(g); BG.ridge.draw(g); lay(t * (STORY.on ? 1 : 0.85)); fogBand(g, 0.15, 0.35);
+  BG.forest.draw(g); lay(t * (STORY.on ? 0.75 : 0.55)); fogBand(g, 0.3, 0.28);
 }
 function render() {
   const SK = window.__skip || {};
-  const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
+  const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) SCREEN.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
   View.frame++; View.t0 = performance.now(); tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  SCREEN.setTransform(1, 0, 0, 1, 0, 0);
+  drawSky(STORY.on ? storyCtx(SCREEN) : SCREEN);
+  M('sky');
+  Ambient.drawSky(SCREEN);
+  /* In the storybook, at dawn, dusk and night the land is drawn on a sheet of its own and takes the light there, apart
+     from the sky (which has its own colours for every hour): the sky is never darkened twice. */
+  const LT = STORY.on ? sbLandTint(W.dayT) : null; LAND.on = !!LT && (LT[1] > 0.01 || farWash(W.sky || skyAt(W.dayT)) > 0.01);
+  let ctx = SCREEN;
+  if (LAND.on) { const w = SCREEN.canvas.width, h = SCREEN.canvas.height; if (!LAND.c || LAND.c.width !== w || LAND.c.height !== h) { LAND.c = makeCanvas(w, h); LAND.g = LAND.c.getContext('2d'); }
+    ctx = LAND.g; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h); }
   const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
   const SP = STORY.on ? storyCtx(ctx, PUP_O) : ctx; // and objects in the animals' paper colours
-  drawSky(S);
-  M('sky');
-  Ambient.drawSky(ctx);
   drawStatic(ctx);
   M('bg');
   if (!SK.crown) drawCrown(ctx);
@@ -391,6 +404,7 @@ function render() {
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx, 'front');
   M('fol');
+  if (STORY.on && !SK.hedge) drawHedge(ctx); /* the book's foreground flat, nearer than anything in the world */
   Hand.draw(S); if (Hand.holding) drawObj(SP, Hand.holding);
   M('hand');
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
@@ -401,7 +415,9 @@ function render() {
   Rain.draw(ctx);
   M('rain');
   M('shafts');
-  if (!SK.grade) drawGrade(ctx);
+  if (LAND.on) { if (!SK.grade && LT[1] > 0.01) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = rgbStr(LT[0], LT[1]); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.globalCompositeOperation = 'source-over'; }
+    SCREEN.setTransform(1, 0, 0, 1, 0, 0); SCREEN.drawImage(LAND.c, 0, 0); ctx = SCREEN; }
+  else if (!SK.grade && !STORY.on) drawGrade(ctx);
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
   if (STORY.on) drawBookFrame(ctx);
@@ -424,7 +440,7 @@ function step(dt) {
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
   { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
     if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
-    const pb = bird, pm = mind; bird = best.b; mind = best.m; try { sqMind.update(dt); SQ.update(dt); } finally { bird = pb; mind = pm; } }
+    if (best) { const pb = bird, pm = mind; bird = best.b; mind = best.m; try { sqMind.update(dt); SQ.update(dt); } finally { bird = pb; mind = pm; } } }
   physics(dt); bushUpdate(dt); Tin.update(dt); Jar.tipping = Math.max(0, Jar.tipping - dt);
   Water.update(dt); Parts.update(dt); Parts.ambient(dt); Ambient.update(dt); Spawner.update(dt);
   Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });

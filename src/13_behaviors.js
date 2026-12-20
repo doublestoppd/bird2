@@ -479,7 +479,7 @@ BEH({ name: 'tin', lock: 5, score: m => {
 } });
 BEH({ name: 'hunt', score: m => {
   let best = null, bs = 0;
-  for (const o of OBJS) { if (!o.def.alive || o.held || o.removed) continue; const d = dist(o.x, o.y, m.b.x, m.b.y); if (d > 700) continue; const s = (m.d.hunger * 0.7 + m.d.play * 0.3 + 0.1) * (1 - m.e.fear) / (1 + d / 500); if (s > bs) { bs = s; best = o; } }
+  for (const o of OBJS) { if (!o.def.alive || o.held || o.removed || sunk(o)) continue; const d = dist(o.x, o.y, m.b.x, m.b.y); if (d > 700) continue; const s = (m.d.hunger * 0.7 + m.d.play * 0.3 + 0.1) * (1 - m.e.fear) / (1 + d / 500); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs * 1.2, arg: best } : null;
 }, run: function* (m, o) {
   const b = m.b; m.lockGaze(o, 1, 3); yield* m.wait(rnd(0.3, 0.7)); b.sp.crest.kick(-5);
@@ -510,7 +510,7 @@ BEH({ name: 'explore', lock: 4, score: m => W.night > 0.6 ? null : { s: m.d.expl
   const end = m.t + rnd(5, 11);
   while (m.t < end) {
     const r = Math.random();
-    if (r < 0.4) { const px = b.x + b.F * rnd(12, 20), py = (b.surf.top(px) ?? b.y); yield* m.peck(px, py, p.mat === 'soil' ? 'soil' : p.mat, 0.7); if (chance(0.25)) yield* m.peck(px, py, p.mat, 0.8); if (p.mat === 'wood' && chance(0.12)) { yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow()); m.d.hunger = clamp(m.d.hunger - 0.05); } }
+    if (r < 0.4) { const px = b.x + b.F * rnd(12, 20), py = ((b.surf && b.surf.top(px)) ?? b.y); yield* m.peck(px, py, p.mat === 'soil' ? 'soil' : p.mat, 0.7); if (chance(0.25)) yield* m.peck(px, py, p.mat, 0.8); if (p.mat === 'wood' && chance(0.12)) { yield* m.doG(G.mandibulate(0.4)); yield* m.doG(G.swallow()); m.d.hunger = clamp(m.d.hunger - 0.05); } }
     else if (r < 0.6) { const nx = b.x + rnd(-30, 30); if (standable(nx, b.surf)) yield* m.goTo(nx, b.surf, { hop: true }); }
     else { m.lockGaze({ x: b.x + rnd(-400, 400), y: b.y + rnd(-200, 100) }, 1, 1); yield* m.wait(rnd(0.6, 1.6)); }
   }
