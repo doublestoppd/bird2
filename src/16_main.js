@@ -70,6 +70,7 @@ function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, Q.dprCap);
   const oldMin = Math.min(View.sw || 0, View.sh || 0), newMin = Math.min(window.innerWidth, window.innerHeight);
   if (Cam.inited && oldMin > 0 && !Cam.auto) View.z = Cam.zT = View.z * newMin / oldMin; // rotating keeps the same amount of world on screen
+  const sized = View.sw !== window.innerWidth || View.sh !== window.innerHeight; /* (a change of resolution alone, from the quality governor, is not a new view) */
   View.sw = window.innerWidth; View.sh = window.innerHeight; View.dpr = dpr;
   canvas.width = Math.round(View.sw * dpr); canvas.height = Math.round(View.sh * dpr);
   const zmin = Math.max(View.sh / 1150, View.sw / 3700);
@@ -77,7 +78,7 @@ function resize() {
   if (!Cam.inited) { Cam.inited = true; View.z = Cam.zT = clamp(View.sh / 680, zmin, Cam.zmax); }
   View.z = clamp(View.z, zmin, Cam.zmax); Cam.zT = clamp(Cam.zT, zmin, Cam.zmax);
   clampCam();
-  if (bird && started) { const [sx, sy] = toScreen(bird.cx, bird.cy); if (sx < 0 || sx > View.sw || sy < 0 || sy > View.sh) { View.cx = bird.cx; View.cy = bird.cy; clampCam(); } }
+  if (sized && bird && started) { const [sx, sy] = toScreen(bird.cx, bird.cy); if (sx < 0 || sx > View.sw || sy < 0 || sy > View.sh) { View.cx = bird.cx; View.cy = bird.cy; clampCam(); } }
 }
 function clampCam() {
   if (!(View.z > 0)) View.z = Cam.zmin || 1;
