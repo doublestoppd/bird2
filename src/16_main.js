@@ -425,6 +425,7 @@ function frame(ts) {
   } catch (err) { if (stepErrs++ % 120 === 0) console.error(err); if (stepErrs > 180) recoverFromBadState(); }
   try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
   try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
+  try { WC.present(canvas, dt); } catch (err) { console.error(err); WC.fail(err.message); }
   Q.work = lerp(Q.work || 0, performance.now() - w0, 0.05);
   if (DEBUG) try { debugPanel(); } catch (err) { }
 }
@@ -482,6 +483,7 @@ function boot() {
   document.getElementById('sub').textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
   if (SEARCH.has('trust')) MEM.trust = parseFloat(SEARCH.get('trust')) || 0.7;
   if (SEARCH.has('fast')) timeScale = clamp(parseFloat(SEARCH.get('fast')) || 4, 1, 20);
+  wcBoot();
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
   const go = (e) => {
@@ -513,6 +515,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

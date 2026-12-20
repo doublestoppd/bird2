@@ -34,6 +34,11 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 #edgeT,#edgeB{position:fixed;left:0;right:0;height:3px;pointer-events:auto;touch-action:none;z-index:5}
 #edgeT{top:0;background:#5f9bd8}
 #edgeB{bottom:0;background:#2a3a1a}
+#wc{pointer-events:none}
+#wcb{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;
+  background:rgba(8,14,18,.3);color:rgba(235,240,230,.6);cursor:pointer;z-index:2;transition:color .6s ease,background .6s ease}
+#wcb.on{color:rgba(250,236,200,.92);background:rgba(8,14,18,.42)}
+#wcb svg{width:18px;height:18px}
 #dbg{position:fixed;left:6px;top:6px;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe;background:rgba(0,0,0,.45);padding:6px 8px;white-space:pre;pointer-events:none;display:none;z-index:3}
 </style>
 </head>
@@ -42,6 +47,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 <div id="note"></div>
 <div id="dbg"></div>
 <div id="edgeT"></div><div id="edgeB"></div>
+<div id="wcb" role="button" aria-label="Watercolour" title="Watercolour (w)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5l6 6-8.2 8.2a2.5 2.5 0 0 1-3.5 0l-2.5-2.5a2.5 2.5 0 0 1 0-3.5z"/><path d="M7.6 14.8c-1.6.3-2.9 1.6-3.1 3.6-.1 1-.6 1.8-1.5 2.1 2.4.9 6.3.4 7.2-2.6"/></svg></div>
 <div id="snd" role="button" aria-label="Tap for sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" fill-opacity=".25"/><path d="M17 9l5 6M22 9l-5 6"/></svg>tap for sound</div>
 <div id="intro">
   <h1>AZURINE</h1>
