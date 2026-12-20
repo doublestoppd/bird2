@@ -281,6 +281,7 @@ function tapWorld(sx, sy) {
   const best = objAt(wx, wy);
   const onTin = Math.abs(wx - Tin.x) < 24 && wy > Tin.y - 34 && wy < Tin.y + 4, onJar = Math.abs(wx - Jar.x) < 26 && wy > Jar.rim - 10 && wy < Jar.base;
   if (Hand.holding) { Hand.reachTo(wx, wy, () => { if (onJar && Hand.holding) { Hand.x = Jar.x; } }); return; }
+  if (Bees.tap(wx, wy)) return; /* poking the bees' hive (15j) */
   if (best) { reachGrab(best); return; }
   if (onTin) { Hand.reachTo(Tin.x, Tin.y - 26, () => Hand.tapSelf()); return; }
   const tb = FLOCK.map(f => f.b).find(b => dist(wx, wy, b.cx, b.cy) < 70);
@@ -517,7 +518,7 @@ function render() {
   ctx.save(); Water.path(ctx); ctx.clip(); if (!STORY.on) drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
   Water.drawSurface(S); Water.drawFall(S);
   M('water');
-  drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); drawEast(ctx); M('flowers');
+  drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); drawEast(ctx); Bees.drawHive(ctx); /* (the bees' hive, under its limb: 15j) */ M('flowers');
   drawJarBack(SP); for (const o of OBJS) if (o.inJar && !o.held) drawObj(SP, o); drawJarFront(SP);
   drawTin(SP);
   M('objs');
@@ -548,6 +549,7 @@ function render() {
   M('fol');
   Hand.draw(S); /* (what it holds is drawn with it, in its pinch) */
   M('hand');
+  Bees.draw(ctx); /* (the bees in flight: 15j) */
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
   if (!SK.shafts) drawShafts(ctx);
   M('parts');
@@ -577,7 +579,7 @@ function step(dt) {
     if (f.role === 'leaver') { const gone = leaverUpdate(f, dt); withBird(f.b, () => f.b.update(dt)); if (gone) { if (f.b.held) f.b.drop(); FLOCK.splice(i, 1); } continue; }
     withBird(f.b, () => { f.m.update(dt); f.b.update(dt); });
   }
-  famUpdate(dt); Visits.update(dt); eastUpdate(dt);
+  famUpdate(dt); Visits.update(dt); eastUpdate(dt); Bees.update(dt); /* (15j) */
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
   { let best = null, bd = 1e9; for (const f of FLOCK) { if (!f.m) continue; const d = dist(f.b.cx, f.b.cy, SQ.x, SQ.y) * (f === sqFocus ? 0.7 : 1); if (d < bd) { bd = d; best = f; } }
     if (best !== sqFocus) { sqFocus = best; if (sqMind.bird) sqMind.bird.prevD = 999; }
@@ -832,6 +834,6 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
