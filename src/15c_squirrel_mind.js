@@ -11,9 +11,14 @@ function sqDefaultMemory() {
     birdCaches: [], counts: { nuts: 0, cached: 0, recovered: 0, pilfered: 0, lost: 0, fakes: 0, kernels: 0 }, drives: null, pos: null,
   };
 }
+// The day as a squirrel lives it: out of the den a little after sunrise, busiest through the morning and again in the
+// late afternoon, resting through the heat of the middle of the day (on a branch, or back in the den), and home a little
+// before sunset; never out at night. siesta: 0..1, the midday lull (none on a wet day); bed: 0..1, time to be in the den.
+function sqDay() { const t = W.dayT; return { siesta: smoothstep(0.43, 0.48, t) * smoothstep(0.62, 0.56, t) * (1 - W.rain), bed: t < 0.25 ? 1 : smoothstep(0.72, 0.75, t) }; }
 // gestures (body moments the routines play)
 const SG = {
   sit: d => ({ name: 'sit', dur: d, fn(q, u, T) { T.sit = 1; } }),
+  doze: d => ({ name: 'doze', dur: d, fn(q, u, T) { const k = smoothstep(0, 0.1, u) * smoothstep(1, 0.92, u); T.sit = 0.6 * k; T.crouch = 0.5 * k; T.lid = 0.75 * k; T.ears = -0.2; T.tail = 'sit'; } }),
   alert: d => ({ name: 'alert', dur: d, fn(q, u, T) { T.tall = 1; T.ears = 1; T.paws = 0; } }),
   sniff: d => ({ name: 'sniff', dur: d, fn(q, u, T) { T.headDown = 1; q.sniffT = 0.2; } }),
   groom: d => ({ name: 'groom', dur: d, fn(q, u, T) { T.sit = 1; T.groom = smoothstep(0, 0.1, u) * smoothstep(1, 0.85, u); T.lid = 0.35 * T.groom; } }),
@@ -24,6 +29,9 @@ const SG = {
   stomp: () => ({ name: 'stomp', dur: 0.5, fn(q, u, T) { T.crouch = 0.2; if (Math.floor(u * 4) !== Math.floor((u - 0.04) * 4)) q.sp.hip.kick(-60); } }),
   shake: () => ({ name: 'shake', dur: 0.6, fn(q, u, T) { T.fluff = 1; q.sp.ha.kick(Math.sin(u * 60) * 6); if (u > 0.1 && u < 0.6 && q.wet > 0.1 && chance(0.4)) Parts.add({ kind: 'drop', x: q.x + rnd(-10, 10), y: q.y - 10, vx: rnd(-80, 80), vy: rnd(-120, -20), life: 0.8 }); }, end(q) { q.wet *= 0.5; } }),
   chew: d => ({ name: 'chew', dur: d, fn(q, u, T) { T.sit = 1; T.paws = 1; T.jaw = 0.5 + 0.5 * Math.sin(u * d * 30); } }),
+  lunge: () => ({ name: 'lunge', dur: 0.45, fn(q, u, T) { if (u < 0.3) { T.crouch = 0.8; T.flex = -0.6; } else { T.flex = Math.sin(PI * (u - 0.3) / 0.7); T.crouch = 0.2; if (u - 0.3 < 0.05) q.sp.hip.kick(90); } T.ears = -0.9; T.tail = 'alarm'; } }), // a feint at an intruder
+  // lapping at water whose surface is at wy: the head lowered just as far as it takes to reach it
+  drink: (d, wy) => ({ name: 'drink', dur: d, fn(q, u, T, dt) { T.crouch = 0.3 + 0.5 * (q.drinkHD || 0); q.drinkHD = clamp((q.drinkHD === undefined ? 0.6 : q.drinkHD) + clamp(wy - q.mouthW[1], -6, 6) * dt * 0.6, 0, 1); T.headDown = q.drinkHD * smoothstep(0, 0.12, u); T.jaw = 0.4 + 0.4 * Math.sin(u * d * 17); } }),
   hop: () => ({ name: 'hop', dur: 0.35, fn(q, u, T) { if (u < 0.05) q.sp.hip.kick(120); T.flex = Math.sin(u * PI); } }),
 };
 class SqMind {
@@ -34,7 +42,14 @@ class SqMind {
     this.task = null; this.decideT = 0.4; this.history = []; this.gazeLock = null; this.scanT = 0; this.scanPt = null; this.timers = [];
     this.bird = { d: 999, appr: 0, seen: false, threat: 0, prevD: 999 }; this.lastStartle = -99; this.vocalT = rnd(12, 30); this.notes = [];
     this.dug = []; // where it has dug recently (the bird may suspect it)
+    this.side = 0; this.crossT = -999; this.eastT = -999; this.day = sqDay(); this.napDay = -1; // which side of the pond it is on, when it last crossed and was last over there; the day
   }
+  // which side of the pond a place is on (0 the tree's, 1 the east); and how much an errand there appeals from here: the
+  // far side is a trip it makes now and then, not back and forth: never straight back after crossing; the east draws it
+  // more the longer it has been away (a trip or two a day), and once there it stays a while before heading home
+  sideOf(x) { return x > 2094 ? 1 : 0; }
+  sideK(x) { if (this.sideOf(x) === this.side) return 1; const k = smoothstep(40, 160, this.t - this.crossT);
+    return k * (this.side ? 0.3 + 0.5 * clamp((this.t - this.crossT) / 240) : 0.2 + 0.55 * clamp((this.t - this.eastT) / 360)); }
   note(s) { this.notes.push((this.t | 0) + 's ' + s); if (this.notes.length > 8) this.notes.shift(); }
   know(type) { const k = this.mem.know; return k[type] || (k[type] = { fam: 0, edible: null }); }
   get rel() { return this.mem.bird; }
@@ -75,7 +90,7 @@ class SqMind {
     const fast = Hand.speed > 170 - tr * 80 || h.appr > 90 - tr * 40;
     if (d < tol && (fast || d < tol * 0.45) && !(this.task && this.task.pri >= 9) && this.t - (this.handStartle || -9) > 1.5) {
       this.handStartle = this.t; this.e.fear = clamp(this.e.fear + 0.5); this.e.surprise = 1; q.flick(1.3);
-      this.mem.handTrust = clamp(tr - 0.03, -1, 1); if (q.held && chance(0.6)) q.drop(0, -40); this.flee(Hand.x, Hand.y, fast ? 0.8 : 0.6); return;
+      this.mem.handTrust = clamp(tr - 0.03, -1, 1); if (q.held && chance(0.6)) q.drop(0, -40); this.flee(Hand.x, Hand.y, fast ? 0.8 : 0.6, 'hand'); return;
     }
     if (d < 420 && Hand.speed < 60 && this.e.fear < 0.3) { h.calmT += dt; this.mem.handTrust = clamp(tr + dt * 0.0015, -1, 0.8); } else h.calmT = 0;
     if (d < tol * 1.6) this.e.wary = clamp(this.e.wary + dt * 0.1);
@@ -126,8 +141,8 @@ class SqMind {
       else this.startTask('standoff', this.runStandoff(), 8);
     }
   }
-  flee(x, y, s) { this.startTask('flee', this.runFlee(x, y, s), 9); }
-  *runFlee(x, y, s) {
+  flee(x, y, s, who = 'bird') { this.startTask('flee', this.runFlee(x, y, s, who), 9); }
+  *runFlee(x, y, s, who) {
     const q = this.q; this.say(s > 0.7 ? 'chuk' : 'chatter', { n: rndi(3, 5) });
     if (q.held && chance(0.6)) q.drop(0, -30);
     // already safe in the hollow: duck down and stay put
@@ -141,10 +156,20 @@ class SqMind {
       yield* this.goTo(tgt, { fast: true });
     } else if (s > 0.75 || this.e.fear > 0.7) yield* this.goTo({ k: 'd' }, { fast: true });
     else yield* this.goTo({ k: 't', y: clamp(q.y - rnd(100, 220), SQNAV.top + 20, SQNAV.base - 60) }, { fast: true });
-    this.lockGaze('bird', 3, 3);
-    if (this.q.inDen) { this.q.peekT = 0; yield* this.wait(rnd(2, 5)); this.q.peekT = 1; yield* this.wait(rnd(2, 4)); if (this.e.fear < 0.4) this.q.peekT = 0; return; }
+    const H = typeof Hand !== 'undefined' ? Hand : null, foe = who === 'hand' && H ? { get x() { return H.x; }, get y() { return H.y; } } : 'bird';
+    const near = () => who === 'hand' ? !!(this.hand && this.hand.d < 520) : this.bird.seen && this.bird.d < 400;
+    this.lockGaze(foe, 3, 3);
+    if (this.q.inDen) { // ducked down; then a look out, and a few barks at it from the doorway if it is still there
+      this.q.peekT = 0; yield* this.wait(rnd(2, 5)); this.q.peekT = 1; yield* this.wait(rnd(0.8, 1.5));
+      for (let i = 0, n = rndi(1, 4); i < n && near(); i++) { this.lockGaze(foe, 1.2, 3); this.say('chuk', { n: rndi(2, 4) }); yield* this.wait(rnd(0.7, 1.4)); }
+      yield* this.wait(rnd(1, 3)); if (this.e.fear < 0.4) this.q.peekT = 0; return; }
     yield* this.doG(SG.freeze(rnd(1.5, 3)));
-    if (this.bird.seen && this.bird.d < 400) { this.say('chatter', { dur: rnd(0.8, 1.6) }); q.flick(1); }
+    // safe, it scolds whatever scared it for as long as it stays about: a bark or a burst of chatter, a flick of the tail
+    // with each, now and then a stamp of the feet
+    for (let i = 0, n = rndi(2, 6); i < n && near(); i++) {
+      this.lockGaze(foe, 1.5, 3); this.say(chance(0.55) ? 'chuk' : 'chatter', { n: rndi(2, 4), dur: rnd(0.6, 1.3) }); q.flick(1.1);
+      if (chance(0.35)) yield* this.doG(SG.stomp()); yield* this.wait(rnd(0.5, 1.2));
+    }
     this.e.wary = clamp(this.e.wary + 0.3);
   }
   *runStandoff() { // too close to bolt from: flatten, flag the tail, scold
@@ -179,7 +204,7 @@ class SqMind {
     this.decideT = rnd(0.6, 1.4);
     const cands = [], fm = this.failMemo || (this.failMemo = {});
     for (const B of SQB) { let r; try { r = B.score(this); } catch (err) { console.error('sq ' + B.name, err); r = null; }
-      if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; else if (fm[fk]) delete fm[fk]; cands.push(r); } }
+      if (r && r.s > 0.01) { r.B = B; r.s *= rnd(0.88, 1.12) * (B.busy ? 1 - 0.7 * this.day.siesta : 1) * (B.busy && this.day.bed > 0 ? 1 - this.day.bed * 0.8 : 1); const fk = B.name + ':' + (r.arg && r.arg.id || ''); if (fm[fk] && this.t - fm[fk] < 25) r.s *= 0.25; else if (fm[fk]) delete fm[fk]; cands.push(r); } }
     cands.sort((p, q) => q.s - p.s); this.cands = cands; const best = cands[0]; if (!best) return;
     if (!this.task) { this.begin(best); return; }
     const cur = this.task; if (best.B.name === cur.name) { cur.score = best.s; return; }
@@ -196,7 +221,10 @@ class SqMind {
     if (r.done && this.task === t) { this.task = null; this.cleanup(); this.decideT = rnd(0.2, 0.7); if (t.fk && this.t - t.t0 < 3) (this.failMemo || (this.failMemo = {}))[t.fk] = this.t;
       if (this.q.held && t.name !== 'stash') this.startTask('stash', this.runStash(), 3); } // never wander off still carrying something
   }
-  *runStash() { const q = this.q, o = q.held; if (!o) return; if (o.type === 'walnut' || (o.def.edible && this.d.hunger < 0.4)) yield* this.cacheHeld(); else if (o.def.edible) yield* this.eatHeld(); if (q.held === o) q.drop(rnd(-20, 20), -30); }
+  // what to do with something still in its mouth: nuts keep, so (unless it is hungry) it buries them, each on its own (a
+  // scatter-hoarder, like the tufted red squirrel); anything else good to eat it eats now; the rest it drops
+  *runStash() { const q = this.q, o = q.held; if (!o) return; const nut = o.type === 'walnut' || o.type === 'acorn';
+    if (nut && this.d.hunger < 0.55) yield* this.cacheHeld(); else if (o.type === 'walnut') yield* this.gnawHeld(); else if (o.def.edible) yield* this.eatHeld(); if (q.held === o) q.drop(rnd(-20, 20), -30); }
   later(dt, fn) { this.timers.push({ t: this.t + dt, fn }); }
   runTimers() { for (let i = this.timers.length - 1; i >= 0; i--) if (this.t >= this.timers[i].t) { const f = this.timers[i].fn; this.timers.splice(i, 1); f(); } }
   // ---- voice ----
@@ -222,11 +250,11 @@ class SqMind {
     const q = this.q; while (q.loc.k === 'a' || q.action instanceof SqLeap || q.action instanceof SqDen) yield;
     q.action = null; const from = this.here(); if (!from || !dest) return false;
     if (dest.k === 's' && !sqStandable(dest.x, dest.s)) { let ok = false; for (let k = 1; k < 14 && !ok; k++) for (const sd of [1, -1]) if (sqStandable(dest.x + sd * k * 6, dest.s)) { dest = { k: 's', s: dest.s, x: dest.x + sd * k * 6 }; ok = true; break; } if (!ok) return false; }
-    const legs = sqRoute(from, dest), speed = o.fast ? 220 : o.speed || (this.e.fear > 0.4 ? 200 : 150);
+    const scared = o.fast || this.e.fear > 0.4, legs = sqRoute(from, dest), speed = o.fast ? 290 : o.speed || (scared ? 230 : 165), calm = !scared && !o.speed; // calm, it goes in stops and starts
     for (const L of legs) {
       let act;
-      if (L.a === 'run') act = new SqRun(L.s, L.x, { speed: L.s === GROUND || o.speed ? speed : Math.min(speed, 130) });
-      else if (L.a === 'climb') act = new SqClimb(L.y);
+      if (L.a === 'run') act = new SqRun(L.s, L.x, { speed: L.s === GROUND || o.speed ? speed : Math.min(speed, 150), pauses: calm });
+      else if (L.a === 'climb') act = new SqClimb(L.y, { pauses: calm, fast: scared });
       else if (L.a === 'leap' || L.a === 'off') act = new SqLeap(q, { k: 's', s: L.s, x: L.x });
       else if (L.a === 'on') act = new SqLeap(q, { k: 't', y: L.y });
       else if (L.a === 'den') act = new SqDen(true); else if (L.a === 'unden') act = new SqDen(false);
@@ -240,7 +268,7 @@ class SqMind {
     const N = SQNAV, L = [];
     const along = (s, a, b) => ({ k: 's', s, x: lerp(s.jx, s.tip, rnd(a, b)) });
     if (kind === 'perch' || kind === 'sun' || kind === 'lookout') { for (const s of N.limbs) L.push(along(s, 0.25, 0.85)); for (const s of SQ_PERCHES()) if (s.id !== 'tin') L.push({ k: 's', s, x: lerp(s.x0, s.x1, rnd(0.3, 0.7)) }); }
-    if (kind === 'ground') for (let i = 0; i < 5; i++) { const x = chance(this.q.x > 2094 ? 0.75 : 0.18) ? rnd(2560, 5900) : chance(0.6) ? rnd(260, 1060) : rnd(1060, 1660); if (sqStandable(x, GROUND)) L.push({ k: 's', s: GROUND, x }); }
+    if (kind === 'ground') for (let i = 0; i < 6; i++) { const x = chance(this.side ? 0.9 : 0.05) ? rnd(2560, 5900) : chance(0.6) ? rnd(260, 1060) : rnd(1060, 1660); if (sqStandable(x, GROUND)) L.push({ k: 's', s: GROUND, x }); }
     if (kind === 'trunk') L.push({ k: 't', y: rnd(SQNAV.top + 40, SQNAV.base - 80) });
     // a perch is chosen on its own side of the pond (crossing is for errands, not for a place to sit)
     if (kind !== 'ground') { const mine = this.q.loc.k === 's' && this.q.x > 2094 ? 1 : 0, side = p => p.k === 's' && p.s !== GROUND && !(p.s.id || '').startsWith('sq') && p.x > 2094 ? 1 : 0; const F = L.filter(p => side(p) === mine); if (F.length) return F; }
@@ -374,8 +402,12 @@ class SqMind {
   // ---- main update ----
   update(dt) {
     this.t += dt; const q = this.q;
+    if (q.loc.k !== 'a' && !(q.loc.k === 's' && sqCross().some(c => c[0] === q.loc.s))) { const sd = q.loc.k === 's' ? this.sideOf(q.x) : 0; if (sd !== this.side) { this.side = sd; this.crossT = this.t; } } if (this.side) this.eastT = this.t;
+    this.day = sqDay(); if (W.day !== this.napDay) { this.napDay = W.day; this.napToday = chance(0.4); } // some days it naps in the den at midday, others out on a branch
     this.updateDrives(dt); this.perceive(dt); this.perceiveHand(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
     q.peek = damp(q.peek, q.inDen ? (q.peekT || 0) : 0, 3, dt);
+    // uneasy, it keeps flicking its tail even while it sits still
+    if (this.e.wary > 0.45 && !q.action && q.loc.k !== 'd' && q.flickT <= 0 && chance(dt * (this.e.wary - 0.3) * 1.5)) q.flick(0.35 + this.e.wary * 0.4);
     // slowly, a quiet life side by side makes the bird familiar and less of a threat
     if (this.bird.seen && this.bird.d < 420 && this.e.fear < 0.2 && this.e.anger < 0.2) this.rel.val = clamp(this.rel.val + dt * 0.0009, -1, 0.6);
   }
@@ -385,15 +417,16 @@ class SqMind {
 const SQB = [];
 const SQBEH = o => SQB.push(o);
 const sqFood = o => o.def.edible && !o.held && !o.bush && !o.cached && !o.inJar && !o.def.alive && !o.removed && o.x > SQ_RANGE[0] && o.x < SQ_RANGE[1];
-SQBEH({ name: 'rest', lock: 3, score: m => ({ s: 0.13 + m.e.content * 0.05 }), run: function* (m) {
+SQBEH({ name: 'rest', lock: 3, score: m => ({ s: 0.13 + m.e.content * 0.05 + m.day.siesta * 0.4 }), run: function* (m) {
   const q = m.q;
   if (q.loc.k === 'd') yield* m.goTo({ k: 't', y: SQNAV.den.y - 30 });
   if (q.loc.k === 's' && q.loc.s === GROUND && chance(0.6)) { const p = m.pickSpot('perch', p => -dist(p.x, m.locY(p), q.x, q.y) * 0.2 + rnd(0, 150)); if (p) yield* m.goTo(p); }
   if (q.loc.k === 't') { const p = m.pickSpot('perch', p => -Math.abs(m.locY(p) - q.y) * 0.5 + rnd(0, 100)); if (p) yield* m.goTo(p); }
-  const end = m.t + rnd(5, 12);
+  const lull = m.day.siesta, end = m.t + rnd(5, 12) * (1 + lull * 3);
   while (m.t < end) {
     const r = Math.random();
-    if (r < 0.3) yield* m.doG(SG.sit(rnd(1.5, 4))); else if (r < 0.42) yield* m.doG(SG.alert(rnd(1, 2.5)));
+    if (lull > 0.4 && r < 0.45 && q.loc.k === 's') yield* m.doG(SG.doze(rnd(4, 10))); // the heat of the day: hunched up, eyes half shut
+    else if (r < 0.3) yield* m.doG(SG.sit(rnd(1.5, 4))); else if (r < 0.42) yield* m.doG(SG.alert(rnd(1, 2.5)));
     else if (r < 0.55 + m.d.groom * 0.2) { yield* m.doG(SG.groom(rnd(1.5, 3.5))); m.d.groom = clamp(m.d.groom - 0.15); }
     else if (r < 0.62) { q.flick(0.7); yield* m.wait(0.6); } else if (r < 0.68) yield* m.doG(SG.stretch());
     else if (r < 0.75 && q.loc.k === 's') { q.turn(-q.F); yield* m.wait(0.5); }
@@ -402,19 +435,28 @@ SQBEH({ name: 'rest', lock: 3, score: m => ({ s: 0.13 + m.e.content * 0.05 }), r
   }
 } });
 SQBEH({ name: 'den', pri: 2, lock: 20, score: m => {
-  const dusk = W.dayT > 0.77 || W.dayT < 0.23, s = (dusk ? 0.5 : 0) + W.night * 1.3 + (1 - m.d.energy) * 0.7 + W.rain * 0.9 - (m.d.hunger > 0.8 ? 0.3 : 0); return s > 0.3 ? { s } : null;
+  const D = m.day, s = D.bed * 1.2 + W.night * 1.3 + (1 - m.d.energy) * 0.7 + smoothstep(0.35, 0.6, W.rain) * 0.9 + (m.napToday ? D.siesta * 0.6 : 0) - (m.d.hunger > 0.8 ? 0.3 : 0);
+  return s > 0.3 ? { s } : null;
 }, run: function* (m) {
   const q = m.q; yield* m.goTo({ k: 'd' }); if (q.loc.k !== 'd') return;
-  while (W.night > 0.15 || W.rain > 0.3 || m.d.energy < 0.85) {
-    q.sleeping = 1; q.peekT = 0; yield* m.wait(rnd(20, 50)); q.sleeping = 0;
-    q.peekT = 1; m.lockGaze({ x: q.x + rnd(-300, 300), y: q.y + rnd(-50, 200) }, 2, 1); yield* m.wait(rnd(2, 5)); q.peekT = 0;
-    if (m.d.hunger > 0.85 && W.night < 0.5) break;
+  // it stays in for the night (and through heavy rain, or until rested); a midday nap lasts out the heat of the day
+  const nap = m.day.bed < 0.05 && W.night < 0.1 && m.day.siesta > 0.3 ? m.t + rnd(45, 100) : 0;
+  const stay = () => m.day.bed > 0.05 || W.night > 0.12 || W.rain > 0.4 || m.d.energy < 0.85 || (m.t < nap && m.day.siesta > 0.2);
+  while (stay()) {
+    q.sleeping = 1; q.peekT = 0; yield* m.waitFor(() => !stay() && W.night < 0.3, rnd(20, 50)); q.sleeping = 0;
+    if (m.d.hunger > 0.85 && W.night < 0.5 && m.day.bed < 0.5) break;
+    if (!stay()) break;
+    // by day (sitting out rain, or resting) it looks out now and then; in the dark it sleeps on
+    if (W.night < 0.3) { q.peekT = 1; m.lockGaze({ x: q.x + rnd(-300, 300), y: q.y + rnd(-50, 200) }, 2, 1); yield* m.wait(rnd(2, 5)); q.peekT = 0; }
   }
-  q.peekT = 1; yield* m.wait(rnd(1, 3)); m.say('muk');
+  if (nap) m.napToday = false; // (one nap a day)
+  // waking: a long look out of the hole before it comes out
+  q.peekT = 1; for (let i = 0, n = rndi(2, 4); i < n; i++) { m.lockGaze({ x: q.x + rnd(-400, 400), y: q.y + rnd(-120, 260) }, 1.5, 1); yield* m.wait(rnd(0.8, 2)); }
+  m.say('muk');
 } });
-SQBEH({ name: 'forage', lock: 4, score: m => (W.night > 0.5 || W.rain > 0.5) ? null : { s: (m.d.hunger * 0.5 + m.d.explore * 0.15 + m.d.hoard * 0.1) * (1 - m.e.fear) * (m.bird.seen && m.bird.d < 150 && m.rel.val < 0 ? 0.6 : 1) }, run: function* (m) {
-  const q = m.q, p = m.pickSpot('ground'); if (!p) return; if (!(yield* m.goTo(p))) return;
-  const end = m.t + rnd(10, 22);
+SQBEH({ name: 'forage', busy: true, lock: 4, score: m => (W.night > 0.5 || W.rain > 0.5) ? null : { s: (m.d.hunger * 0.5 + m.d.explore * 0.15 + m.d.hoard * 0.1) * (1 - m.e.fear) * (m.bird.seen && m.bird.d < 150 && m.rel.val < 0 ? 0.6 : 1) }, run: function* (m) {
+  const q = m.q, p = m.pickSpot('ground', p => rnd(0, 520) - Math.abs(p.x - q.x) * 0.6); if (!p) return; if (!(yield* m.goTo(p))) return;
+  const end = m.t + rnd(12, 26);
   while (m.t < end) {
     const nx = q.x + rnd(-50, 50); if (sqStandable(nx, GROUND)) yield* m.goTo({ k: 's', s: GROUND, x: nx }, { speed: 45 });
     yield* m.doG(SG.sniff(rnd(0.5, 1.2)));
@@ -429,11 +471,11 @@ SQBEH({ name: 'forage', lock: 4, score: m => (W.night > 0.5 || W.rain > 0.5) ? n
   m.d.explore = clamp(m.d.explore - 0.2);
 } });
 SqMind.prototype.drop = function* () { this.q.drop(0, -20); yield* this.wait(0.1); };
-SQBEH({ name: 'nut', lock: 5, score: m => {
+SQBEH({ name: 'nut', busy: true, lock: 5, score: m => {
   if (m.e.fear > 0.45 || W.night > 0.6) return null; let best = null, bs = 0;
   for (const o of OBJS) { if (o.type !== 'walnut' || o.held || o.cached || o.inJar || o.removed || !m.objSurf(o)) continue; if (o.x < SQ_RANGE[0] || o.x > SQ_RANGE[1]) continue;
     const d = dist(o.x, o.y, m.q.x, m.q.y), bn = typeof bird !== 'undefined' && bird ? dist(o.x, o.y, bird.x, bird.y) : 999;
-    const s = (m.d.hunger * 0.65 + m.d.hoard * 0.55 + 0.1) / (1 + d / 700) * (bn < 60 ? 0.4 + m.P.bold * 0.5 : 1); if (s > bs) { bs = s; best = o; } }
+    const s = (m.d.hunger * 0.65 + m.d.hoard * 0.55 + 0.1) / (1 + d / 700) * (bn < 60 ? 0.4 + m.P.bold * 0.5 : 1) * m.sideK(o.x); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs, arg: best } : null;
 }, run: function* (m, o) {
   const q = m.q; m.lockGaze(o, 0.8, 2); yield* m.wait(rnd(0.2, 0.5));
@@ -444,12 +486,12 @@ SQBEH({ name: 'nut', lock: 5, score: m => {
 SQBEH({ name: 'eat', score: m => {
   if (m.d.hunger < 0.12 || m.e.fear > 0.5) return null; let best = null, bs = 0;
   for (const o of OBJS) { if (!sqFood(o) || !m.objSurf(o)) continue; const k = m.know(o.type); const known = k.edible === false ? 0 : k.edible ? 1 : 0.5; const d = dist(o.x, o.y, m.q.x, m.q.y);
-    const s = (m.d.hunger + 0.15) * known / (1 + d / 600) * (o.type === 'kernel' ? 1.3 : 1); if (s > bs) { bs = s; best = o; } }
+    const s = (m.d.hunger + 0.15) * known / (1 + d / 600) * (o.type === 'kernel' ? 1.3 : 1) * m.sideK(o.x); if (s > bs) { bs = s; best = o; } }
   return best ? { s: bs * 1.1, arg: best } : null;
 }, run: function* (m, o) { if (!(yield* m.fetch(o))) return; yield* m.settleToEat(); yield* m.eatHeld(); } });
-SQBEH({ name: 'berries', score: m => {
+SQBEH({ name: 'berries', busy: true, score: m => {
   if (m.d.hunger < 0.15 || W.night > 0.6 || m.e.fear > 0.4) return null; const ripe = Bush.anchors.filter(a => a.berry && a.berry.ripe >= 1 && !a.berry.held); if (!ripe.length) return null;
-  return { s: (m.d.hunger * 0.7 + 0.05) * (m.bird.seen && Math.abs(bird.cx - 1255) < 120 ? 0.5 : 1) };
+  return { s: (m.d.hunger * 0.7 + 0.05) * (m.bird.seen && Math.abs(bird.cx - 1255) < 120 ? 0.5 : 1) * m.sideK(1255) };
 }, run: function* (m) {
   const q = m.q, bush = SURFMAP.bush; let n = rndi(1, 3);
   while (n-- > 0) {
@@ -464,7 +506,10 @@ SQBEH({ name: 'berries', score: m => {
     if (m.d.hunger < 0.12) break;
   }
 } });
-SQBEH({ name: 'retrieve', score: m => m.mem.caches.length && m.d.hunger > 0.38 && W.night < 0.6 && m.e.fear < 0.4 ? { s: m.d.hunger * 0.8, arg: m.mem.caches[0] } : null, run: function* (m, c) {
+SQBEH({ name: 'retrieve', busy: true, score: m => { if (!m.mem.caches.length || m.d.hunger < 0.38 || W.night > 0.6 || m.e.fear > 0.4) return null;
+  // the cache it remembers best that is handy: the oldest on its own side of the pond, if it has one there
+  const c = m.mem.caches.find(c => m.sideOf(c.x) === m.side) || m.mem.caches[0]; return { s: m.d.hunger * 0.8 * m.sideK(c.x), arg: c };
+}, run: function* (m, c) {
   // memory blurs with time: the older the cache, the wider it searches
   const age = (Date.now() - c.t) / 1000, err = Math.min(30, age / 60 * 6);
   const f = yield* m.search(c.x + rnd(-err, err), 3 + (err > 15 ? 1 : 0));
@@ -476,9 +521,9 @@ SQBEH({ name: 'retrieve', score: m => m.mem.caches.length && m.d.hunger > 0.38 &
   if (suspect) { m.rel.robbed++; m.rel.val = clamp(m.rel.val - 0.1, -1, 1); m.e.anger = clamp(m.e.anger + 0.4); m.lockGaze('bird', 2, 2); m.say('chatter', { dur: 1.2 }); m.q.flick(1.2); if (DEBUG) m.note('the bird stole its cache'); }
   else yield* m.doG(SG.alert(1));
 } });
-SQBEH({ name: 'pilfer', lock: 4, score: m => {
+SQBEH({ name: 'pilfer', busy: true, lock: 4, score: m => {
   if (!m.mem.birdCaches.length || W.night > 0.6 || m.e.fear > 0.35) return null; const c = m.mem.birdCaches[m.mem.birdCaches.length - 1];
-  const watched = m.bird.seen && m.bird.d < 300; return { s: (0.3 + m.d.hunger * 0.35 + m.d.hoard * 0.15) * (watched ? 0.3 : 1) * (0.6 + m.P.bold * 0.5), arg: c };
+  const watched = m.bird.seen && m.bird.d < 300; return { s: (0.3 + m.d.hunger * 0.35 + m.d.hoard * 0.15) * (watched ? 0.3 : 1) * (0.6 + m.P.bold * 0.5) * m.sideK(c.x), arg: c };
 }, run: function* (m, c) {
   if (m.bird.seen && m.bird.d < 300) { yield* m.doG(SG.alert(1)); if (m.bird.d < 220) return; }
   const f = yield* m.search(c.x, 2); { const ci = m.mem.birdCaches.indexOf(c); if (ci >= 0) m.mem.birdCaches.splice(ci, 1); } if (!f) return;
@@ -533,7 +578,7 @@ SQBEH({ name: 'scold', score: m => m.bird.seen && m.e.anger > 0.3 && m.bird.d < 
   for (let i = 0; i < rndi(2, 4); i++) { yield* m.doG(SG.freeze(0.4)); m.say(chance(0.6) ? 'chatter' : 'chuk', { dur: rnd(0.6, 1.3), n: 3 }); q.flick(1.2); yield* m.doG(SG.stomp()); yield* m.wait(rnd(0.3, 0.8)); }
   m.e.anger = clamp(m.e.anger - 0.35);
 } });
-SQBEH({ name: 'play', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 || m.e.fear > 0.3 || m.d.hunger > 0.7) ? null : { s: m.d.play * m.P.play * 0.7 }, run: function* (m) {
+SQBEH({ name: 'play', busy: true, lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 || m.e.fear > 0.3 || m.d.hunger > 0.6) ? null : { s: m.d.play * m.P.play * 0.38 * (m.history.slice(-4).includes('play') ? 0.4 : 1) }, run: function* (m) {
   // zoomies: a burst of racing up and down the tree, leaping between branches, and twisting hops
   const q = m.q; m.e.joy = clamp(m.e.joy + 0.2);
   for (let i = 0; i < rndi(3, 6); i++) {
@@ -545,7 +590,7 @@ SQBEH({ name: 'play', lock: 5, score: m => (W.night > 0.5 || W.rain > 0.3 || m.e
   }
   m.d.play = clamp(m.d.play - 0.5);
 } });
-SQBEH({ name: 'sploot', lock: 8, score: m => (!W.sunUp || W.sunEl < 0.4 || W.rain > 0.1 || m.e.fear > 0.2 || m.d.hunger > 0.7) ? null : { s: 0.1 + m.e.content * 0.12 - (m.history.includes('sploot') ? 0.08 : 0) }, run: function* (m) {
+SQBEH({ name: 'sploot', lock: 8, score: m => (!W.sunUp || W.sunEl < 0.75 || m.day.siesta < 0.3 || W.rain > 0.05 || m.e.fear > 0.2 || m.d.hunger > 0.7) ? null : { s: m.day.siesta * (0.32 + m.e.content * 0.12) - (m.history.slice(-3).includes('sploot') ? 0.15 : 0) }, run: function* (m) {
   const q = m.q, p = m.pickSpot('sun', p => (p.s.id && p.s.id.startsWith('sq') ? 80 : 0) - Math.abs(m.locY(p) - q.y) * 0.2 + rnd(0, 100)); if (!p || !(yield* m.goTo(p))) return;
   yield* m.doG(SG.sploot(rnd(15, 35))); m.e.content = clamp(m.e.content + 0.2); m.d.energy = clamp(m.d.energy + 0.05);
 } });
@@ -554,23 +599,23 @@ SQBEH({ name: 'groom', score: m => ({ s: (m.d.groom * 0.4 + m.q.wet * 0.6) * (1 
   for (let i = 0; i < rndi(2, 4); i++) yield* m.doG(SG.groom(rnd(1.5, 3)));
   m.d.groom = clamp(m.d.groom - 0.5);
 } });
-SQBEH({ name: 'drink', score: m => m.d.thirst > 0.3 && W.night < 0.6 ? { s: m.d.thirst * 0.85 * (1 - m.e.fear) * (m.q.x > 2094 && EAST.bath.level > 0.15 ? 0.3 : 1) } : null, run: function* (m) {
+SQBEH({ name: 'drink', score: m => m.d.thirst > 0.3 && W.night < 0.6 ? { s: m.d.thirst * 0.85 * (1 - m.e.fear) * (m.side && EAST.bath.level > 0.15 ? 0.3 : 1) } : null, run: function* (m) {
   const q = m.q; let x = W.wx0 - 4; for (let k = 0; k < 30 && !sqStandable(x, GROUND); k++) x -= 3;
   if (!(yield* m.goTo({ k: 's', s: GROUND, x }))) return; yield* m.face(x + 40);
-  const g = q.gesture('drink', rnd(2, 3.5), (q, u, T) => { T.crouch = 0.8; T.headDown = 1; T.jaw = 0.4 + 0.4 * Math.sin(u * 60); }); while (!g.done) yield;
+  q.drinkHD = 0.6; yield* m.doG(SG.drink(rnd(2, 3.5), W.waterY + 1)); Water.ripple(Math.max(W.wx0 + 3, q.mouthW[0]), 0.3);
   m.d.thirst = 0; yield* m.doG(SG.groom(1));
 } });
-SQBEH({ name: 'explore', lock: 4, score: m => W.night > 0.5 ? null : { s: m.d.explore * 0.35 * (1 - m.e.fear) }, run: function* (m) {
+SQBEH({ name: 'explore', busy: true, lock: 4, score: m => W.night > 0.5 ? null : { s: m.d.explore * 0.35 * (1 - m.e.fear) }, run: function* (m) {
   const q = m.q, targets = [...SQ_PERCHES().filter(s => s.id !== 'tin').map(s => ({ k: 's', s, x: lerp(s.x0, s.x1, rnd(0.3, 0.7)) })), { k: 's', s: GROUND, x: rnd(1350, 1660) }];
-  const p = pick(targets); if (!(yield* m.goTo(p))) return;
+  const here = targets.filter(p => m.sideOf(p.x) === m.side), p = pick(here.length && !chance(0.15 * m.sideK(m.side ? 0 : 5000)) ? here : targets); if (!(yield* m.goTo(p))) return;
   for (let i = 0; i < rndi(2, 4); i++) { yield* m.doG(chance(0.5) ? SG.sniff(rnd(0.6, 1.2)) : SG.alert(rnd(0.8, 1.6))); if (chance(0.3)) q.flick(0.6); }
   // something new nearby? sniff it, maybe pick it up
   const o = OBJS.find(o => !o.held && !o.cached && !o.removed && !o.def.alive && dist(o.x, o.y, q.x, q.y) < 160 && m.know(o.type).fam < 0.4 && m.objSurf(o));
   if (o && (yield* m.approach(o))) { yield* m.doG(SG.sniff(1)); m.know(o.type).fam = Math.min(1, m.know(o.type).fam + 0.4); if (!o.def.edible && chance(0.3) && (yield* m.pickUp(o))) { yield* m.doG(SG.sit(1.2)); q.drop(q.F * 20, -40); } }
   m.d.explore = clamp(m.d.explore - 0.4);
 } });
-SQBEH({ name: 'tin', lock: 5, score: m => {
-  if (m.e.fear > 0.3 || W.night > 0.6 || (m.tinT && m.t - m.tinT < 90)) return null; return { s: (m.d.hunger * 0.35 + m.e.curious * 0.15) * (0.3 + m.mem.skills.tin) };
+SQBEH({ name: 'tin', busy: true, lock: 5, score: m => {
+  if (m.e.fear > 0.3 || W.night > 0.6 || (m.tinT && m.t - m.tinT < 90)) return null; return { s: (m.d.hunger * 0.35 + m.e.curious * 0.15) * (0.3 + m.mem.skills.tin) * m.sideK(Tin.x) };
 }, run: function* (m) { // gnaw at the lid of the treat tin; it learns that it opens
   const q = m.q, sk = m.mem.skills; m.tinT = m.t; const s = SURFMAP.tin; if (!s) return;
   if (!(yield* m.goTo({ k: 's', s, x: Tin.x + (q.x < Tin.x ? -8 : 8) }))) return; yield* m.face(Tin.x);

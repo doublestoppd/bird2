@@ -75,12 +75,14 @@ function sqRoute1(from, to) { // a route on one side of the pond
 }
 
 // crossing the pond: from the bank, leap from stone to stone (the old step stone among them) to the spring's boulder, and down
-const SQ_BANK = [1680, 2590]; // (east: clear of the glass jar)
+const SQ_BANK = [1668, 2590]; // (west: back from the lip of the bank, where it drops steeply to the water; east: clear of the glass jar)
 function sqCross() { return [[SURFMAP.st0, 1765], [SURFMAP.st1, 1872], [SURFMAP.step, 1986], [SURFMAP.st2, 2094], [SURFMAP.st3, 2196], [SURFMAP.st4, 2292], [SURFMAP.fall, 2424]]; }
 function sqSide(l) { if (l.k !== 's') return 0; if (sqCross().some(c => c[0] === l.s)) return 0.5; return l.x < 2094 ? 0 : 1; }
 function sqRoute(from, to) {
-  if (from.k === 's' && to.k === 's' && from.s === to.s) return [{ a: 'run', s: to.s, x: to.x }]; // along the surface it is on (a stone included)
-  const a = sqSide(from), b = sqSide(to); if (a === b && a !== 0.5) return sqRoute1(from, to);
+  const a = sqSide(from), b = sqSide(to);
+  // along the surface it is on (a stone included; but never along the bed of the pond)
+  if (from.k === 's' && to.k === 's' && from.s === to.s && (a === b || from.s !== GROUND)) return [{ a: 'run', s: to.s, x: to.x }];
+  if (a === b && a !== 0.5) return sqRoute1(from, to);
   const C = sqCross(), east = b === 1 || (b === 0.5 && a === 0) || (a === 0.5 && b === 0.5 && to.x > from.x);
   let L = [], i;
   if (a === 0.5) i = C.findIndex(c => c[0] === from.s) + (east ? 1 : -1);
@@ -90,43 +92,68 @@ function sqRoute(from, to) {
   return L.concat(sqRoute1(bank, to));
 }
 // ---- movement actions (each returns true when finished) ----
+// a stop on the way, to look about: drawn up tall, sat up, or low and still (and a flick of the tail as it stops)
+function sqLookPose(kind, k, T) { if (kind === 'tall') { T.tall = k; T.ears = 1; } else if (kind === 'sit') { T.sit = k; T.ears = 0.8; } else { T.crouch = Math.max(T.crouch, 0.8 * k); T.ears = 0.6; } }
 class SqRun {
-  constructor(s, x, o = {}) { this.s = s; this.x = clamp(x, s.x0 + 2, s.x1 - 2); this.speed = o.speed || 150; this.gait = o.gait || (this.speed > 70 ? 'bound' : 'hop'); }
+  constructor(s, x, o = {}) { this.s = s; this.x = clamp(x, s.x0 + 2, s.x1 - 2); this.speed = (o.speed || 150) * (o.even ? 1 : rnd(0.9, 1.12)); this.gait = o.gait || (this.speed > 70 ? 'bound' : 'hop');
+    this.pauses = !!o.pauses; this.left = rnd(140, 380); this.pause = 0; }
   update(q, dt, T) {
     if (q.loc.k !== 's' || q.loc.s !== this.s) return true;
-    const dx = this.x - q.x, d = Math.abs(dx); if (d < 0.6) { q.v = 0; return true; }
-    const dir = sign(dx); if (dir !== q.F) q.turn(dir);
-    const vmax = Math.min(this.speed, 24 + d * 3.2); q.v = damp(q.v, vmax, 6, dt);
-    const st = Math.min(d, q.v * dt); q.x += dir * st; q.y = this.s.top(q.x);
-    q.gaitK = damp(q.gaitK, this.gait === 'bound' ? 1 : 0.45, 5, dt); q.advance(st, this.gait === 'bound' ? 34 : 15);
-    if (this.s === GROUND) pushers.push({ x: q.x, y: q.y, r: 14, s: dir * 0.6 });
+    const s = this.s, dx = this.x - q.x, d = Math.abs(dx); if (d < 0.6) { q.v = 0; return true; }
+    // run, stop, look about, run on: it seldom goes far at a stretch on open ground
+    if (this.pause > 0) {
+      this.pause -= dt; q.v = damp(q.v, 0, 16, dt); const st = Math.min(q.v * dt, Math.max(0, d - 1)); if (st > 0 && sqStandable(q.x + q.F * st, s)) { q.x += q.F * st; q.y = s.top(q.x); q.advance(st, q.stride || 30); } else q.v = 0;
+      q.gaitK = damp(q.gaitK, q.v > 25 ? 1 : 0, 10, dt); if (q.v < 30) sqLookPose(this.kind, smoothstep(0, 0.25, this.pauseT - this.pause) * smoothstep(0, 0.2, this.pause), T);
+      if (this.pause > 0) return false; this.left = rnd(140, 420);
+    }
+    const dir = sign(dx);
+    if (dir !== q.F) { // going the other way: pull up first (a few skidding bounds), then turn round
+      if (q.v > 35) { q.v = damp(q.v, 0, 14, dt); const st = q.v * dt; if (sqStandable(q.x + q.F * (st + 4), s)) { q.x += q.F * st; q.y = s.top(q.x); q.advance(st, q.stride || 30); return false; } q.v = 0; }
+      q.turn(dir);
+    }
+    const vmax = Math.min(this.speed, 24 + d * 3.2) * (q.turnT < 1 ? 0.3 : 1); q.v = damp(q.v, vmax, 6, dt);
+    const st = Math.min(d, q.v * dt); q.x += dir * st; q.y = s.top(q.x);
+    q.stride = sqStride(q.v); q.gaitLift = damp(q.gaitLift === undefined ? 1 : q.gaitLift, clamp((q.v - 40) / 110, 0.12, 1), 4, dt);
+    q.gaitK = damp(q.gaitK, 1, 6, dt); q.advance(st, q.stride);
+    if (s === GROUND) pushers.push({ x: q.x, y: q.y, r: 14, s: dir * 0.6 });
+    if (this.pauses) { this.left -= st; if (this.left <= 0 && d > 90 && q.v > 60) { this.pause = this.pauseT = rnd(0.45, 1.4); this.kind = pick(['tall', 'tall', 'sit', 'low']); q.flick(0.55); } }
     return false;
   }
 }
-class SqClimb { // along the trunk, up or down (head first)
-  constructor(y) { this.y = clamp(y, SQNAV.top, SQNAV.base - 4); }
+class SqClimb { // along the trunk, up or down (head first): fast going up; coming down, carefully, with stops to look
+  constructor(y, o = {}) { this.y = clamp(y, SQNAV.top, SQNAV.base - 4); this.pauses = !!o.pauses; this.fast = !!o.fast; this.left = rnd(70, 200); this.pause = 0; }
   update(q, dt, T) {
     if (q.loc.k !== 't') return true;
     const dy = this.y - q.y, d = Math.abs(dy); if (d < 0.6) { q.v = 0; return true; }
-    q.climbDir = sign(dy); const vmax = Math.min(dy < 0 ? 120 : 95, 22 + d * 3); q.v = damp(q.v, vmax, 6, dt);
-    const st = Math.min(d, q.v * dt); q.y += q.climbDir * st; q.x = SQNAV.trunkX(q.y); q.gaitK = damp(q.gaitK, 1, 5, dt); q.advance(st, 30, true);
+    q.climbDir = sign(dy);
+    if (this.pause > 0) { this.pause -= dt; q.v = damp(q.v, 0, 18, dt); q.gaitK = damp(q.gaitK, 0, 10, dt); T.crouch = Math.max(T.crouch, 0.5); T.ears = 0.9; if (this.pause > 0) return false; this.left = rnd(70, 220) * (q.climbDir > 0 ? 1 : 1.8); }
+    const vmax = Math.min(dy < 0 ? (this.fast ? 190 : 140) : (this.fast ? 150 : 90), 22 + d * 3); q.v = damp(q.v, vmax, 6, dt);
+    const st = Math.min(d, q.v * dt); q.y += q.climbDir * st; q.x = SQNAV.trunkX(q.y);
+    q.stride = sqStride(q.v) * 0.85; q.gaitLift = q.climbDir < 0 ? 0.6 : 0.2; q.gaitK = damp(q.gaitK, 1, 5, dt); q.advance(st, q.stride, true);
+    if (this.pauses) { this.left -= st; if (this.left <= 0 && d > 60) { this.pause = rnd(0.4, q.climbDir > 0 ? 1.4 : 0.9); if (chance(0.4)) q.flick(0.4); } }
     return false;
   }
 }
-class SqLeap { // a ballistic jump to a point on a surface or the trunk; the body stretches and the tail steers
+class SqLeap { // a ballistic jump to a point on a surface or the trunk: gather and (for a long one) take aim; stretched out
+  // in the air with the forelegs reaching ahead and the tail streaming behind as a rudder; then a landing it soaks up
   constructor(q, to) {
     this.to = to; this.x0 = q.x; this.y0 = q.y; this.x1 = to.k === 't' ? SQNAV.trunkX(to.y) : to.x; this.y1 = to.k === 't' ? to.y : to.s.top(to.x);
-    const d = Math.hypot(this.x1 - this.x0, this.y1 - this.y0); this.dur = clamp(0.18 + d / 520, 0.2, 0.62); this.h = 6 + d * 0.16 + Math.max(0, this.y0 - this.y1) * 0.25; this.t = 0; this.ph = 'crouch';
+    const d = this.d = Math.hypot(this.x1 - this.x0, this.y1 - this.y0); this.dur = clamp(0.18 + d / 520, 0.2, 0.62); this.h = 6 + d * 0.16 + Math.max(0, this.y0 - this.y1) * 0.25; this.t = 0; this.ph = 'crouch';
+    this.prep = 0.1 + Math.min(0.14, d / 900) + (d > 110 && q.loc.k === 's' ? rnd(0.12, 0.3) : 0); // a long jump is judged first
   }
   update(q, dt, T) {
     this.t += dt;
-    if (this.ph === 'crouch') { T.crouch = Math.max(T.crouch, 0.7); T.flex = -0.8; if (this.t > 0.09) { this.ph = 'air'; this.t = 0; q.loc = { k: 'a' }; q.F = sign(this.x1 - this.x0) || q.F; Sqs.leap(q.x, q.y); } return false; }
+    if (this.ph === 'crouch') { const k = smoothstep(0, 0.08, this.t), dir = sign(this.x1 - this.x0); if (dir && dir !== q.F && q.loc.k === 's' && q.turnT >= 1) q.turn(dir); T.crouch = Math.max(T.crouch, 0.75 * k); T.flex = -0.8 * k; T.ears = 0.8; q.v = damp(q.v, 0, 12, dt); q.gaitK = damp(q.gaitK, 0, 10, dt);
+      if (this.d > 110 && this.t > 0.08 && this.t < this.prep - 0.06 && chance(dt * 6)) q.sp.ha.kick(rnd(-3, 3)); // a bob of the head, sizing up the gap
+      if (this.t > this.prep) { this.ph = 'air'; this.t = 0; q.loc = { k: 'a' }; q.F = sign(this.x1 - this.x0) || q.F; q.sp.hip.kick(-60); Sqs.leap(q.x, q.y); } return false; }
     const u = clamp(this.t / this.dur), x = lerp(this.x0, this.x1, u), y = lerp(this.y0, this.y1, u) - Math.sin(u * PI) * this.h;
-    q.vx = (x - q.x) / dt; q.vy = (y - q.y) / dt; q.x = x; q.y = y; q.air = u; T.flex = u < 0.7 ? 1 : -0.5; T.crouch = 0;
+    q.vx = (x - q.x) / dt; q.vy = (y - q.y) / dt; q.x = x; q.y = y; q.air = Math.max(0.001, u); T.flex = u < 0.7 ? 1 : -0.5; T.crouch = 0;
     if (u >= 1) {
+      const hv = Math.abs(this.x1 - this.x0) / this.dur;
       if (this.to.k === 't') { q.loc = { k: 't' }; q.x = SQNAV.trunkX(this.y1); q.y = this.y1; q.climbDir = -1; }
       else { q.loc = { k: 's', s: this.to.s }; q.x = this.x1; q.y = this.y1; }
-      q.air = 0; q.sp.hip.kick(40); q.sp.flex.kick(-6); q.vx = q.vy = 0; q.v = 0;
+      q.air = 0; q.vx = q.vy = 0; q.v = this.to.k === 's' ? Math.min(hv * 0.45, 110) : 0; q.landT = q.landK = clamp(0.1 + this.h / 200, 0.12, 0.3); // the landing soaks up the fall
+      q.sp.hip.kick(40); q.sp.flex.kick(-6); q.flick(clamp(this.h / 50, 0.25, 0.8));
       Sqs.land(q.x, q.y, this.to.k === 's' ? (this.to.s === GROUND ? groundMat(q.x) : this.to.s.mat) : 'wood', clamp(this.h / 40, 0.3, 1));
       if (this.to.k === 's' && this.to.s.id && (this.to.s.id.startsWith('sq') || this.to.s.id === 'bush')) { jostleCrown && jostleCrown(q.x, q.y, 1.2); Sqs.rustle(q.x, q.y, 0.6); }
       if (this.to.k === 's' && this.to.s === GROUND) pushers.push({ x: q.x, y: q.y, r: 22, s: 1.4 });
@@ -145,6 +172,23 @@ class SqDen { // into or out of the hollow
   }
 }
 
+// ---- the bound ----
+// Squirrels bound: the forefeet land one just after the other and the body rolls over them while the spine bunches up;
+// the hind feet swing through outside them and land AHEAD of the forefeet's prints, then drive the body out into a
+// stretched flight with the forelegs reaching for the next landing. Phases of one stride (0..1): forefeet down from fOn
+// for fDur; hind feet down from hOn to hEnd; from hEnd to the end, all four feet are off the ground.
+const SQG = { fOn: 0, fDur: 0.3, hOn: 0.22, hEnd: 0.6 };
+// a foot's place at stride phase u, in the body's frame (x forward, y up negative): [x, y, on the ground]. On the ground
+// it slides back exactly as fast as the body goes forward (Sl: the stride in body units), so it stays put in the world.
+function sqFoot(u, td, dur, x0, Sl, hind, lift) {
+  const w = ((u - td) % 1 + 1) % 1, xL = x0 - dur * Sl; if (w < dur) return [x0 - w * Sl, 0, 1];
+  const v = (w - dur) / (1 - dur), up = -Math.sin(PI * v) * (1.2 + 3 * lift);
+  if (hind) { const back = xL - 6 - 12 * lift; return [v < 0.32 ? lerp(xL, back, ease(v / 0.32)) : lerp(back, x0, ease((v - 0.32) / 0.68)), up * (v < 0.32 ? 0.4 : 1), 0]; } // kicked out behind in the flight, then swung through
+  const tuck = xL - 2.5, reach = x0 + 2 + 4 * lift; // a forefoot: tucked back up, then reaching out ahead, then down to land
+  return [v < 0.3 ? lerp(xL, tuck, ease(v / 0.3)) : v < 0.85 ? lerp(tuck, reach, ease((v - 0.3) / 0.55)) : lerp(reach, x0, ease((v - 0.85) / 0.15)), up, 0];
+}
+const sqStride = v => clamp(17 + v * 0.17, 21, 70); // a longer stride the faster it goes (and a quicker one: about 2 a second hopping, 4 flat out)
+
 // ---- the body ----
 const SQ_TAIL_N = 12, SQ_TAIL_L = 4.1, SQS = 1.22; // SQS: overall size, so it stands about as tall as the bird
 // tail shapes: [lift of the first link above the line of the back, bend added at each link]
@@ -154,6 +198,7 @@ const SQ_TAIL = {
   run: [0.3, [0.02, 0.02, 0.03, 0.03, 0.04, 0.04, 0.05, 0.05, 0.06, 0.06, 0.06]],
   flat: [0.06, [-0.01, -0.01, 0, 0, 0, 0.01, 0.02, 0.02, 0.03, 0.03, 0.03]],
   alarm: [1.25, [0.05, 0.05, 0.05, 0.05, 0.06, 0.06, 0.06, 0.06, 0.05, 0.05, 0.04]],
+  cover: [2.3, [0.03, 0.04, 0.05, 0.07, 0.09, 0.12, 0.15, 0.18, 0.2, 0.2, 0.18]], // up the back and forward over the head: an umbrella in the rain
   drape: [-0.5, [-0.12, -0.12, -0.1, -0.08, -0.06, -0.04, -0.02, 0, 0.02, 0.03, 0.03]],
 };
 class Squirrel {
@@ -194,6 +239,8 @@ class Squirrel {
     if (this.turnT < 1) { const u = this.turnT = Math.min(1, this.turnT + dt / 0.075); if (u >= 0.34 && this.F === this.turnFrom) this.F = -this.turnFrom;
       this.squash = u >= 1 ? 1 : u < 0.75 ? 0.52 : 0.85; this.flipLift = u >= 1 ? 0 : u < 0.34 ? 2 : u < 0.75 ? 3 : 1.5; } else { this.squash = 1; this.flipLift = 0; }
     if (this.action) { const a = this.action; if (a.update(this, dt, T)) { a.done = true; if (this.action === a) this.action = null; } }
+    // just landed from a leap: legs and spine give, then straighten
+    if (this.landT > 0) { this.landT -= dt; const k = Math.sin(PI * clamp(1 - this.landT / this.landK)) ; T.crouch = Math.max(T.crouch, 0.85 * k); T.flex = Math.min(T.flex, -0.5 * k); }
     if (!this.action) this.v = damp(this.v, 0, 8, dt);
     if (!this.action || this.action instanceof SqDen) this.gaitK = damp(this.gaitK, 0, 6, dt);
     for (let i = this.gest.length - 1; i >= 0; i--) { const g = this.gest[i]; g.t += dt; const u = g.t / g.dur; if (u >= 1) { this.gest.splice(i, 1); g.done = true; if (g.end) g.end(this); continue; } g.fn(this, u, T, dt); }
@@ -205,14 +252,14 @@ class Squirrel {
     s.sit.update(dt, T.sit); s.tall.update(dt, T.tall); s.crouch.update(dt, T.crouch); s.flex.update(dt, T.flex); s.ears.update(dt, T.ears); s.fluff.update(dt, T.fluff);
     s.jaw.update(dt, T.jaw); s.lid.update(dt, T.lid); s.paws.update(dt, T.paws); s.hip.update(dt, 0);
     // the angle of what it stands on
-    let sa = 0; if (this.loc.k === 't') sa = this.climbDir > 0 ? PI / 2 : -PI / 2; else if (this.loc.k === 's') sa = Math.atan(this.F * (this.loc.s.slope ? this.loc.s.slope(this.x) : 0)); else if (this.loc.k === 'a') sa = clamp(Math.atan2(this.vy, Math.abs(this.vx) + 1), -1.1, 1.1);
+    let sa = 0; if (this.loc.k === 't') sa = this.climbDir > 0 ? PI / 2 : -PI / 2; else if (this.loc.k === 's') { sa = Math.atan(this.F * (this.loc.s.slope ? this.loc.s.slope(this.x) : 0)); if (this.loc.s === GROUND) sa = clamp(sa, -0.45, 0.45); } // (on the lip of the pond's bank it braces itself rather than tipping in) else if (this.loc.k === 'a') sa = clamp(Math.atan2(this.vy, Math.abs(this.vx) + 1) * 0.75, -0.85, 0.85);
     // turning round on the bark: swing the body over quickly rather than snapping
     if ((this.loc.k === 't' || this.loc.k === 'd') && Math.abs(s.surfA.y - sa) > 2 && !this.flipA) this.flipA = { a: s.surfA.y, b: sa, t: 0 };
     if (this.flipA) { const f = this.flipA; f.t += dt; const u = ease(clamp(f.t / 0.2)); s.surfA.reset(lerp(f.a, f.b, u)); if (u >= 1 || !(this.loc.k === 't' || this.loc.k === 'd')) this.flipA = null; }
     else s.surfA.update(dt, sa);
     // tail shape weights
-    const tw = this.tw, want = T.tail || (this.loc.k === 'a' ? 'run' : this.loc.k === 't' ? 'run' : this.gaitK > 0.6 ? 'run' : T.sploot > 0.5 ? 'drape' : this.mood.fear > 0.55 || this.mood.anger > 0.4 ? 'alarm' : s.sit.y > 0.5 || s.tall.y > 0.5 ? 'sit' : s.crouch.y > 0.6 ? 'flat' : 'relax');
-    for (const k in tw) tw[k] = damp(tw[k], k === want ? 1 : 0, 4, dt);
+    const tw = this.tw, want = T.tail || (this.loc.k === 'a' ? 'run' : this.loc.k === 't' ? 'run' : this.gaitK > 0.6 && (this.gaitLift > 0.45 || this.mood.fear > 0.4) ? 'run' : this.loc.k === 's' && W.rain > 0.25 && this.gaitK < 0.6 && (s.sit.y > 0.4 || this.paws > 0.4) ? 'cover' : T.sploot > 0.5 ? 'drape' : this.mood.fear > 0.55 || this.mood.anger > 0.4 ? 'alarm' : s.sit.y > 0.5 || s.tall.y > 0.5 ? 'sit' : s.crouch.y > 0.6 ? 'flat' : 'relax');
+    const twr = this.loc.k === 'a' ? 12 : this.gaitK > 0.6 ? 7 : 4; for (const k in tw) tw[k] = damp(tw[k], k === want ? 1 : 0, twr, dt);
     this.flickT = Math.max(0, this.flickT - dt);
     this.wet = Math.max(0, this.wet - dt * 0.01);
     this.updateHeld();
@@ -226,19 +273,21 @@ class Squirrel {
     const s = this.sp, P = this.P || (this.P = {}), T = this.T;
     const cling = this.loc.k === 't' ? 0 : 1; // on the bark it hugs the trunk: no sitting up or standing tall
     const sit = clamp(s.sit.y) * cling, tall = clamp(s.tall.y) * cling, cr = clamp(s.crouch.y), run = clamp(this.gaitK), air = this.air;
-    const u = this.ph % 1;
-    // gait: a half-bound. Gathered (spine arched) → push off (extended, in the air) → forefeet land → hind feet come through
-    const airK = run * Math.max(0, Math.sin(PI * clamp((u - 0.08) / 0.55)));
-    const gFlex = run * -Math.cos(TAU * (u - 0.05));
-    const flex = clamp(s.flex.y + gFlex * (1 - air) + (air ? (air < 0.7 ? 0.9 : -0.4) : 0), -1, 1);
+    const inAir = this.loc.k === 'a', gk = inAir ? 0 : run, u = this.ph % 1, glift = gk * (this.gaitLift === undefined ? 1 : this.gaitLift), Sl = (this.stride || 34) / SQS;
+    // gait: a bound (see SQG). The spine bunches as the hind feet land and stretches out in the flight; the body lifts
+    // off the ground in the flight (only a little in a slow foraging hop, and less on the bark), and pitches nose-up off
+    // the hind feet's push and nose-down onto the forefeet
+    const spine = Math.cos(TAU * (u - 0.75)), flight = gk * (u > SQG.hEnd ? Math.sin(PI * (u - SQG.hEnd) / (1 - SQG.hEnd)) : 0);
+    const rise = flight * (1 + 5.5 * glift) * (this.loc.k === 't' ? 0.4 : 1);
+    const flex = clamp(s.flex.y + gk * spine * (0.45 + 0.55 * glift) + (air ? (air < 0.7 ? 0.9 : -0.4) : 0), -1, 1);
     P.flex = flex; P.sit = sit; P.tall = tall; P.cr = cr; P.run = run; P.u = u; P.air = air;
     // hip height above the contact line, and body pitch relative to it
-    const hipH = lerp(lerp(lerp(9.5, 5.5, cr), 5, sit), 13, tall) + airK * (5 + 8 * run) - (T.sploot || 0) * 4 + s.hip.y * 0.04 + Math.sin(this.t * 2.2) * 0.25 * (1 - run);
-    let pitch = lerp(lerp(0, -1.18, sit), -1.42, tall) + (T.headDown || 0) * 0.35 + run * Math.sin(TAU * (u - 0.2)) * 0.12 + (air ? (air - 0.5) * 0.5 : 0);
-    if (this.loc.k === 'a') pitch = 0;
-    P.hip = [lerp(lerp(-8, -4, sit), -2, tall) - airK * 2, -hipH]; P.pitch = pitch;
+    const hipH = lerp(lerp(lerp(lerp(9.5, 8.4, gk), 5.5, cr), 5, sit), 13, tall) + rise - (T.sploot || 0) * 4 + s.hip.y * 0.04 + Math.sin(this.t * 2.2) * 0.25 * (1 - run);
+    let pitch = lerp(lerp(0, -1.18, sit), -1.42, tall) + (T.headDown || 0) * 0.35 - glift * 0.13 * Math.sin(TAU * (u - 0.45)) + (air ? (air - 0.5) * 0.5 : 0);
+    if (inAir) pitch = 0;
+    P.hip = [lerp(lerp(-8, -4, sit), -2, tall) - gk * spine * 2.6 * (0.4 + 0.6 * glift), -hipH]; P.pitch = pitch;
     // body frame: from the hip along the spine
-    const Ls = 23 * (1 + flex * 0.14) * (1 - 0.1 * Math.max(sit, tall)), c = Math.cos(pitch), sn = Math.sin(pitch);
+    const Ls = 23 * (1 + flex * 0.17) * (1 - 0.1 * Math.max(sit, tall)), c = Math.cos(pitch), sn = Math.sin(pitch);
     const B = (uu, vv) => [P.hip[0] + uu * c - vv * sn, P.hip[1] + uu * sn + vv * c];
     P.B = B; P.Ls = Ls;
     // head: rides at the front of the chest; its angle follows the gaze, limited by the neck
@@ -249,31 +298,32 @@ class Squirrel {
       // running, leaping and climbing it looks where it is going; eating, down at its paws; otherwise toward the target,
       // tipping its head back only so far (further when it is on the alert)
       const busy = this.gaitK > 0.5 || this.loc.k === 'a' || (this.loc.k === 't' && this.action);
-      const want = busy ? 0.05 : this.paws > 0.4 || (s.paws && s.paws.y > 0.4) ? 0.22 : clamp(Math.atan2(ly, Math.max(6, lx)), -0.5 - this.mood.alert * 0.35 - clamp(s.tall.y) * 0.2, 0.8);
+      const want = busy ? 0.05 : this.paws > 0.4 || (s.paws && s.paws.y > 0.4) ? 0.22 : clamp(Math.atan2(ly, Math.max(6, lx)), -0.32 - this.mood.alert * 0.22 - clamp(s.tall.y) * 0.1, 0.8); // (a squirrel scans the sky with its eyes, set high on its head: it hardly tips its head back)
       s.ha.update(dt, want); } else s.ha.update(dt, 0.05);
     const lookA = this.lookA = s.ha.y;
     const ha = clamp(lookA, -1.25, 0.9) + (T.headDown || 0) * 0.6 + (T.groom ? Math.sin(this.t * 9) * 0.15 : 0);
     P.ha = ha; P.head = [nb[0] + Math.cos(pitch * 0.55 - 0.5) * 7, nb[1] + Math.sin(pitch * 0.55 - 0.5) * 7 + (T.headDown || 0) * 6];
     // legs (contact frame; the surface is y = 0)
     const L = P.legs || (P.legs = [{}, {}, {}, {}]);
-    for (let i = 0; i < 2; i++) { // hind legs: near (0) and far (1)
-      const o = i ? 0.06 : 0; const uu = (u + o) % 1;
-      const back = run * (uu < 0.22 ? uu / 0.22 : 1 - (uu - 0.22) / 0.78);
-      let hx = lerp(lerp(-13, -6, sit), -5, tall) + run * (4 - 20 * back) + (i ? 2 : 0), hy = -run * Math.max(0, Math.sin(PI * clamp((uu - 0.25) / 0.6))) * 4;
-      if (air) { hx = -18 + air * 6; hy = -hipH * 0.4; }
+    for (let i = 0; i < 2; i++) { // hind legs: near (0) and far (1), the far one a moment behind
+      let hx = lerp(lerp(-13, -6, sit), -5, tall) + (i ? 2 : 0), hy = 0;
+      if (gk > 0.01) { const f = sqFoot(u - (i ? 0.035 : 0), SQG.hOn, SQG.hEnd - SQG.hOn, 1 + Sl * 0.18 + (i ? 1 : 0), Sl, 1, glift); hx = lerp(hx, f[0], gk); hy = gk * (f[1] - (f[2] ? 0 : rise * 0.55)); }
+      // leaping: stretched out behind, then brought forward under the body to land
+      if (air) { const k = smoothstep(0.6, 0.92, air); hx = lerp(-20, -7, k); hy = lerp(-hipH * 0.45, 0, k); }
       if (T.sploot) { hx = lerp(hx, -26, T.sploot); hy = lerp(hy, -1, T.sploot); }
-      L[i].hip = B(1, 4 + (i ? -1 : 0)); L[i].heel = [hx, hy]; L[i].toe = [hx + (air ? 3 : 9), hy];
+      L[i].hip = B(1, 4 + (i ? -1 : 0)); L[i].heel = [hx, hy]; L[i].toe = [hx + (air ? lerp(3, 8, smoothstep(0.6, 0.92, air)) : 9), hy];
     }
-    for (let i = 0; i < 2; i++) { // forelegs
-      const uu = (u + (i ? 0.08 : 0)) % 1; const reach = run * Math.max(0, Math.sin(PI * clamp((uu - 0.15) / 0.5)));
-      let fx = lerp(14, 18, 0) + run * (10 * reach - 4) + (i ? -2 : 0), fy = -reach * 3;
+    for (let i = 0; i < 2; i++) { // forelegs: the far one lands a little after the near one
+      let fx = 14 + (i ? -2 : 0), fy = 0;
+      if (gk > 0.01) { const f = sqFoot(u - (i ? 0.07 : 0), SQG.fOn, SQG.fDur, 13 + Sl * 0.22 + (i ? -1 : 0), Sl, 0, glift); fx = lerp(fx, f[0], gk); fy = gk * (f[1] - (f[2] ? 0 : rise * 0.8)); }
       const sh = B(Ls - 5, 5);
       const hold = clamp(s.paws.y), groom = T.groom || 0, dig = T.dig || 0;
       if (sit > 0.3 || tall > 0.3) { const k = Math.max(sit, tall); const chest = B(Ls - 2, 6 + (i ? -1.5 : 0)); fx = lerp(fx, chest[0] + 2, k); fy = lerp(fy, chest[1] + 3, k); }
       if (hold > 0.05) { const m = [P.head[0] + Math.cos(ha) * 9 - 1, P.head[1] + 5 + Math.sin(ha) * 4]; fx = lerp(fx, m[0] + (i ? -1.5 : 0), hold); fy = lerp(fy, m[1] + (i ? 0.8 : 0), hold); }
       if (groom > 0.05) { const m = [P.head[0] + 6 + Math.sin(this.t * 11 + i * 2) * 3, P.head[1] - 1 + Math.cos(this.t * 11 + i * 2) * 2.5]; fx = lerp(fx, m[0], groom); fy = lerp(fy, m[1], groom); }
       if (dig > 0.05) { const st = Math.sin(this.t * 22 + i * PI); fx = lerp(fx, 18 + st * 4, dig); fy = lerp(fy, -1 - Math.max(0, st) * 3, dig); }
-      if (air) { fx = 24 - air * 4; fy = -hipH * 0.3 + (air > 0.6 ? 6 : 0); }
+      // leaping: reaching out ahead for the landing, then down to meet it
+      if (air) { const k = smoothstep(0.55, 0.9, air); fx = lerp(sh[0] + 13 - (i ? 1.5 : 0), sh[0] + 8, k); fy = lerp(sh[1] - 1, i ? -1 : 0, k); }
       if (T.sploot) { fx = lerp(fx, 24, T.sploot); fy = lerp(fy, -0.5, T.sploot); }
       L[2 + i].sh = sh; L[2 + i].paw = [fx, fy];
     }
@@ -297,13 +347,14 @@ class Squirrel {
     let lift = 0; const bends = new Array(SQ_TAIL_N - 1).fill(0); let wsum = 0;
     for (const k in this.tw) { const w = this.tw[k]; if (w < 0.002) continue; wsum += w; lift += SQ_TAIL[k][0] * w; for (let i = 0; i < SQ_TAIL_N - 1; i++) bends[i] += SQ_TAIL[k][1][i] * w; }
     if (wsum > 0) { lift /= wsum; for (let i = 0; i < bends.length; i++) bends[i] /= wsum; }
+    const wave = this.loc.k === 'a' ? 0 : clamp(this.gaitK) * (this.gaitLift === undefined ? 1 : this.gaitLift) * 0.075; // bounding, a wave runs down the tail with each stride
     const fk = this.flickT > 0 ? Math.sin((0.55 - this.flickT) / 0.55 * PI) * this.flickA : 0;
     const tp = this.tail; tp[0].x = base[0]; tp[0].y = base[1];
     // the shape, in the facing frame: first link points backward and up by `lift` (plus the body's pitch)
     let a = PI + lift + pitch * 0.85, tx = base[0], ty = base[1];
     const stiff = this.loc.k === 'a' ? 0.12 : 0.2;
     for (let i = 1; i <= SQ_TAIL_N; i++) {
-      if (i > 1) a += bends[i - 2] + fk * 0.55 * Math.sin(this.t * 26 - i * 0.75);
+      if (i > 1) a += bends[i - 2] + fk * 0.55 * Math.sin(this.t * 26 - i * 0.75) + wave * Math.sin(TAU * P.u - i * 0.6);
       // facing-frame angle → world: mirror for F, then rotate by the surface angle
       const ca = Math.cos(a) * this.F, sa2 = Math.sin(a), wx = ca * cs - sa2 * ss * this.F, wy = ca * ss * this.F + sa2 * cs;
       tx += wx * TL; ty += wy * TL;
