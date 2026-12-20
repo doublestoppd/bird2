@@ -31,6 +31,14 @@ function sbLeafMass(g, L, C, o = {}) {
   pfill(g, blobs(L, -0.03, -0.12, 0.92, 1, sq), C.mid, 0.6);
   pfill(g, blobs(L, -0.08, -0.26, 0.72, 2, sq), C.lit, 0.45);
 }
+// ---- a tuft of leaves at the very end of a branch, so no limb just stops: a few small paper lobes gathered round its
+// tip, leaning the way the branch grows (tip: [x, y], prev: the point before it, r: the tuft's size, C: the leaf palette)
+function sbTipTuft(g, tip, prev, r, C) {
+  let dx = tip[0] - prev[0], dy = tip[1] - prev[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; const nx = -dy, ny = dx, up = ny < 0 ? 1 : -1;
+  const at = (a, b, k) => [tip[0] + dx * a * r + nx * up * b * r, tip[1] + dy * a * r + ny * up * b * r - k * r];
+  const L = [[...at(0.35, 0.25, 0.1), r, 2], [...at(-0.25, 0.55, 0), r * 0.72, 1], [...at(0.1, -0.5, -0.05), r * 0.66, 1], [...at(0.85, -0.1, -0.05), r * 0.55, 0], [...at(-0.6, -0.1, 0.05), r * 0.5, 0]];
+  sbLeafMass(g, L, C);
+}
 // ---- bark: one flat sheet, a lit strip along its upper edge and a shaded strip beneath ----
 function sbBark(g, pts, ws) {
   if (pts.length >= 3) { const r = subdivPoly(pts, ws, 5); pts = r[0]; ws = r[1]; }

@@ -152,7 +152,7 @@ function sbOak(g) {
   // the limbs taper to a rounded tip; their roots go under the trunk, which is cut on top of them
   for (let i = 1; i < OAK.limbs.length; i++) { const l = OAK.limbs[i], [pts, ws0] = subdivPoly(l.pts, l.w, 6), ws = ws0.map((w, j) => Math.max(w, 4.5) * (j === ws0.length - 1 ? 0.9 : 1)), P = new Path2D(), [Lp, Rp] = ribbon(P, pts, ws, true);
     pfill(g, P, PAL.bark, 0.8); const n = pts.length, upL = Lp[n >> 1][1] < Rp[n >> 1][1], up = upL ? Lp : Rp, dn = upL ? Rp : Lp;
-    g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fill(ribbonBand(dn, up, 0.32)); g.fillStyle = PAL.barkLit; g.fill(ribbonBand(up, dn, 0.28)); g.restore(); }
+    g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fill(ribbonBand(dn, up, 0.32)); g.fillStyle = PAL.barkLit; g.fill(ribbonBand(up, dn, 0.28)); g.restore(); sbTipTuft(g, l.pts[l.pts.length - 1], l.pts[l.pts.length - 2], 14, C); } /* (each limb ends in a tuft of leaves) */
   // the trunk and its roots: one flared sheet, the roots wedges of it spreading over the ground
   const G = x => groundAt(x) + 2.5, T = new Path2D();
   T.moveTo(3835, gy - 276); T.bezierCurveTo(3826, gy - 200, 3813, gy - 112, 3807, gy - 50); T.quadraticCurveTo(3803, gy - 16, 3786, gy - 6);

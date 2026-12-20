@@ -593,7 +593,7 @@ const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 40, 
     const limbs = TREE.limbs;
     for (let i = 1; i < limbs.length; i++) { const l = limbs[i];
       if (STORY.on && !l.perch && i > 1) { barkFill(g, l.pts.slice(0, -1), l.w.slice(0, -2).concat([3]), i, 1); continue; } // the leader (no perch) ends inside the crown, not poking past it
-      barkFill(g, l.pts, l.w, i, 1); }
+      barkFill(g, l.pts, l.w, i, 1); if (STORY.on) sbTipTuft(g, l.pts[l.pts.length - 1], l.pts[l.pts.length - 2], 15, CANOPY_C); } /* (a tuft of leaves at each branch's end) */
     if (!STORY.on) for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); } // (the storybook has no bare twigs)
     drawTrunk(g); g.restore();
   } });
