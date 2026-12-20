@@ -136,23 +136,27 @@ const LOBE3 = [[0, 0, 1], [0.86, 0.3, 0.7], [-0.78, 0.18, 0.55]];
 function clumpPath(L, dx = 0, dy = 0, k = 1) {
   const P = new Path2D(); for (const [x, y, r, side] of L) for (const [u, v, q] of LOBE3) { const rr = r * q * k, cx = x + (u * side + dx) * r, cy = y + (v + dy) * r; P.moveTo(cx + rr, cy); P.arc(cx, cy, rr, 0, TAU); } return P;
 }
-function sbClumps(g, L, [base, lit], d = 0.8) { const S = clumpPath(L); pfill(g, S, base, d); g.save(); g.clip(S); pfill(g, clumpPath(L, -0.16, -0.26, 0.78), lit, 0.35); g.restore(); }
+function sbClumps(g, L, [base, lit], d = 0.8) { const S = clumpPath(L); pfill(g, S, base, d); g.save(); g.clip(S); pfill(g, clumpPath(L, -0.16, -0.26, 0.78), lit, 0.35); g.restore();
+  if (SART.snow > 0.05) { const C = []; for (const [x, y, r, side] of L) for (const [u, v, q] of LOBE3) C.push([x + u * side * r, y + v * r, r * q, r * q]); snowCaps(g, C, SART.snow); } } /* (winter: snow on their tops, 06d) */
 
 // ---- the oak: the crown's body, then its limbs and trunk as one cut of bark, then a few clumps in front ----
 // [x, y above the oak's ground, r, side]: they sit in the gaps between the limbs (over the trunk's top and in the forks),
 // never over a limb's upper edge, where the birds perch
 const OAK_FRONT = [[3848, -294, 28, 1], [3792, -190, 23, -1], [3902, -204, 24, 1]];
 function sbOak(g) {
-  const gy = OAK.gy, C = OAK_C, cr = OAK.crown;
+  const gy = OAK.gy, C = OAK_C, cr = crownLobes(OAK.crown), bare = SART.leaf < 0.3; /* (the season's leaf: 06d) */
   const lobes = (dx, dy, k, minT) => { const P = new Path2D(); for (const [x, y, r, t] of cr) { if (t < minT) continue; const rr = r * k, cx = x + dx * r, cy = y + dy * r; P.moveTo(cx + rr, cy); P.arc(cx, cy, rr, 0, TAU); } return P; };
   // the crown: its shaded body, and lighter sheets shifted toward the sun, so the lobes run together instead of each
   // carrying its own ring
-  const body = lobes(0, 0, 1, 0); pfill(g, body, C.dk, 1);
+  if (!bare) { const body = lobes(0, 0, 1, 0); pfill(g, body, C.dk, 1);
   g.save(); g.clip(body); pfill(g, lobes(-0.14, -0.22, 0.84, 1), C.mid, 0.5); pfill(g, lobes(-0.24, -0.4, 0.64, 2), C.lit, 0.4); g.restore();
+  if (SART.snow > 0.05) snowCaps(g, cr.map(([x, y, r]) => [x, y, r, r]), SART.snow); }
+  else oakCrownBare(g); /* (winter: the leader's twigs, 06d) */
   // the limbs taper to a rounded tip; their roots go under the trunk, which is cut on top of them
   for (let i = 1; i < OAK.limbs.length; i++) { const l = OAK.limbs[i], [pts, ws0] = subdivPoly(l.pts, l.w, 6), ws = ws0.map((w, j) => Math.max(w, 4.5) * (j === ws0.length - 1 ? 0.9 : 1)), P = new Path2D(), [Lp, Rp] = ribbon(P, pts, ws, true);
     pfill(g, P, PAL.bark, 0.8); const n = pts.length, upL = Lp[n >> 1][1] < Rp[n >> 1][1], up = upL ? Lp : Rp, dn = upL ? Rp : Lp;
-    g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fill(ribbonBand(dn, up, 0.32)); g.fillStyle = PAL.barkLit; g.fill(ribbonBand(up, dn, 0.28)); g.restore(); sbTipTuft(g, l.pts[l.pts.length - 1], l.pts[l.pts.length - 2], 14, C); } /* (each limb ends in a tuft of leaves) */
+    g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fill(ribbonBand(dn, up, 0.32)); g.fillStyle = PAL.barkLit; g.fill(ribbonBand(up, dn, 0.28)); g.restore(); limbTip(g, l, 14, C); } /* (each limb ends in a tuft of leaves; bare, a fork of twigs) */
+  if (SART.snow > 0.05) treeSnow(g, OAK.limbs);
   // the trunk and its roots: one flared sheet, the roots wedges of it spreading over the ground
   const G = x => groundAt(x) + 2.5, T = new Path2D();
   T.moveTo(3835, gy - 276); T.bezierCurveTo(3826, gy - 200, 3813, gy - 112, 3807, gy - 50); T.quadraticCurveTo(3803, gy - 16, 3786, gy - 6);
@@ -164,7 +168,7 @@ function sbOak(g) {
   g.fillStyle = PAL.barkLit; g.fill(lit);
   const dk = new Path2D(); dk.moveTo(3849, gy - 290); dk.lineTo(3880, gy - 290); dk.lineTo(3930, gy + 30); dk.lineTo(3830, gy + 30); dk.lineTo(3862, gy - 4); dk.quadraticCurveTo(3849, gy - 24, 3849, gy - 62); dk.bezierCurveTo(3849, gy - 140, 3849, gy - 222, 3849, gy - 290); dk.closePath();
   g.fillStyle = PAL.barkDk; g.fill(dk); g.restore();
-  sbClumps(g, OAK_FRONT.map(([x, y, r, s]) => [x, gy + y, r, s]), [C.mid, C.lit]);
+  if (!bare) sbClumps(g, OAK_FRONT.map(([x, y, r, s]) => [x, gy + y, r * SART.leaf, s]), [C.mid, C.lit]);
 }
 
 // ---- the anthill: three domes of crumbly earth, one on another, an entrance near the top ----
@@ -206,20 +210,25 @@ function sbMeadowClumps(g, r) {
 // ---- the far wood: rows of trees one behind another, each tree a crown on a sliver of trunk ----
 // rows, back to front: [crown, lit, trunk, how far below the ground line its trees stand, trees: [x, height, crown r, kind]]
 // (kind 0: a round crown of three lobes; 1: a fir; 2: a tall oval)
+const FAR_C = { c0: '#3e8579', l0: '#56998a', c1: '#4f9787', l1: '#6aab98', c2: '#74bf9d', l2: '#9bd3ad', fir: '#3e8579', firLit: '#56998a' }; // (the season turns it: 06d)
 const FAR_ROWS = [
   ['#3e8579', '#56998a', '#93707a', 30, [[5744, 214, 32, 0], [5800, 250, 26, 1], [5850, 236, 36, 0], [5912, 268, 28, 1], [5966, 262, 40, 0], [6030, 300, 32, 1], [6086, 286, 42, 0], [6150, 316, 30, 1], [6206, 300, 42, 0]]],
   ['#4f9787', '#6aab98', '#a9787a', 14, [[5780, 160, 28, 0], [5830, 186, 24, 2], [5884, 178, 32, 0], [5940, 208, 26, 1], [5998, 196, 34, 0], [6058, 224, 28, 2], [6116, 210, 34, 0], [6178, 236, 30, 1]]],
   ['#74bf9d', '#9bd3ad', '#b38277', 2, [[5866, 104, 24, 0], [5910, 92, 20, 2], [5960, 122, 28, 0], [6018, 110, 24, 1], [6070, 132, 30, 0], [6128, 120, 24, 2], [6182, 140, 30, 0]]]];
 function sbFarWood(g, r) {
-  FAR_ROWS.forEach(([col, lit, tcol, off, trees], ri) => {
-    const T = new Path2D(), Cp = new Path2D(), Lp = new Path2D();
+  FAR_ROWS.forEach(([, , tcol, off, trees], ri) => {
+    const col = FAR_C['c' + ri], lit = FAR_C['l' + ri], split = SART.split > 0.05, snow = SART.snow > 0.05; /* (firs apart from the broadleaves out of summer) */
+    const T = new Path2D(), Cp = new Path2D(), Lp = new Path2D(), Fp = split ? new Path2D() : Cp, Fl = split ? new Path2D() : Lp, Sn = snow ? new Path2D() : null, caps = [];
     trees.forEach(([x, h, R, kind], i) => { if (x + R * 2 < r.x0 || x - R * 2 > r.x1) return; const gy = groundAt(x), base = gy + 4, top = gy - h * 0.88 + off * 0.3, tw = 3 + ri;
       T.moveTo(x - tw, base); T.lineTo(x - tw * 0.6, top + R); T.lineTo(x + tw * 0.6, top + R); T.lineTo(x + tw, base); T.closePath();
-      if (kind === 1) { for (const [P, k, dx, dy] of [[Cp, 1, 0, 0], [Lp, 0.62, -0.18, -0.1]]) for (const [t0, t1, w] of [[0, 0.62, 0.62], [0.3, 1.02, 0.95]]) { const y0 = top + (h * 0.72) * t0, y1 = top + (h * 0.72) * t1, cx = x + dx * R; P.moveTo(cx, y0 + dy * R); P.lineTo(cx + R * w * k, y1); P.lineTo(cx - R * w * k * (P === Lp ? 0.2 : 1), y1); P.closePath(); } }
-      else if (kind === 2) { const cy = top + R * 1.45; Cp.moveTo(x + R * 0.66, cy); Cp.ellipse(x, cy, R * 0.66, R * 1.45, 0, 0, TAU); Lp.moveTo(x - R * 0.16 + R * 0.4, cy - R * 0.4); Lp.ellipse(x - R * 0.16, cy - R * 0.4, R * 0.4, R * 0.95, 0, 0, TAU); }
-      else { const cy = top + R, s = i % 2 ? 1 : -1; for (const [u, v, q] of LOBE3) { const cx = x + u * s * R, yy = cy + v * R, rr = R * q; Cp.moveTo(cx + rr, yy); Cp.arc(cx, yy, rr, 0, TAU); const lx = cx - 0.2 * R, ly = yy - 0.28 * R, lr = rr * 0.72; Lp.moveTo(lx + lr, ly); Lp.arc(lx, ly, lr, 0, TAU); } }
+      if (kind === 1) { for (const [P, k, dx, dy] of [[Fp, 1, 0, 0], [Fl, 0.62, -0.18, -0.1]]) for (const [t0, t1, w] of [[0, 0.62, 0.62], [0.3, 1.02, 0.95]]) { const y0 = top + (h * 0.72) * t0, y1 = top + (h * 0.72) * t1, cx = x + dx * R; P.moveTo(cx, y0 + dy * R); P.lineTo(cx + R * w * k, y1); P.lineTo(cx - R * w * k * (P === Fl ? 0.2 : 1), y1); P.closePath(); }
+        if (Sn) for (const [t0, w] of [[0, 0.62], [0.3, 0.95]]) { const y0 = top + h * 0.72 * t0, d = h * 0.72 * 0.24; Sn.moveTo(x, y0 - 1); Sn.lineTo(x + R * w * 0.36, y0 + d); Sn.lineTo(x, y0 + d * 0.6); Sn.lineTo(x - R * w * 0.36, y0 + d); Sn.closePath(); } } /* (snow on each tier's tip) */
+      else if (kind === 2) { const cy = top + R * 1.45; Cp.moveTo(x + R * 0.66, cy); Cp.ellipse(x, cy, R * 0.66, R * 1.45, 0, 0, TAU); Lp.moveTo(x - R * 0.16 + R * 0.4, cy - R * 0.4); Lp.ellipse(x - R * 0.16, cy - R * 0.4, R * 0.4, R * 0.95, 0, 0, TAU); if (snow) caps.push([x, cy, R * 0.66, R * 1.45]); }
+      else { const cy = top + R, s = i % 2 ? 1 : -1; for (const [u, v, q] of LOBE3) { const cx = x + u * s * R, yy = cy + v * R, rr = R * q; Cp.moveTo(cx + rr, yy); Cp.arc(cx, yy, rr, 0, TAU); const lx = cx - 0.2 * R, ly = yy - 0.28 * R, lr = rr * 0.72; Lp.moveTo(lx + lr, ly); Lp.arc(lx, ly, lr, 0, TAU); if (snow) caps.push([cx, yy, rr, rr]); } }
     });
     pfill(g, T, tcol, 0.5); pfill(g, Cp, col, 0.9); g.save(); g.clip(Cp); pfill(g, Lp, lit, 0.3); g.restore();
+    if (split) { pfill(g, Fp, FAR_C.fir, 0.9); g.save(); g.clip(Fp); pfill(g, Fl, FAR_C.firLit, 0.3); g.restore(); }
+    if (caps.length) snowCaps(g, caps, SART.snow); if (Sn) pfill(g, Sn, SNOW.body, 0.3);
   });
 }
 
@@ -234,6 +243,8 @@ function sbStones(g) {
     pfill(g, S, '#ddd0c8', 0.8);
     g.save(); g.clip(S); const C = new Path2D(); pathClosed(C, [[x - vw - 2, t + h * 0.3], [x - vw * 0.7, t + 2.5 + j1], [x - vw * 0.25, t + 0.2], [x + vw * 0.35, t + j2 * 0.4], [x + vw * 0.8, t + 3 + j3], [x + vw + 2, t + h * 0.3 + j1 * 0.5], [x + vw * 0.3, t + h * 0.36], [x - vw * 0.4, t + h * 0.32 + j3 * 0.5]], 0.55);
     pfill(g, C, '#f4eae1', 0.3); g.restore();
+    if (SART.snow > 0.05) { const top = [[x - vw * 0.85, t + 3.5 + j1], [x - vw * 0.7, t + 2.5 + j1], [x - vw * 0.25, t + 0.2], [x + vw * 0.35, t + j2 * 0.4], [x + vw * 0.8, t + 3 + j3], [x + vw * 0.95, t + 4.5 + j3]], k = SART.snow;
+      snowRibbon(g, top, [0, 2.6 * k, 4 * k, 4 * k, 2.6 * k, 0], 0.4, x); } /* (winter: snow on the stepping stones, 06d) */
     // the water in front of its foot, lapping round it
     const yb = t + h * 0.62, B = new Path2D(); B.moveTo(x - vw - 8, wy + 1); B.quadraticCurveTo(x - vw - 3, yb, x - vw + 5, yb); B.lineTo(x + vw - 5, yb); B.quadraticCurveTo(x + vw + 3, yb, x + vw + 9, wy + 1); B.lineTo(x + vw + 9, wy + 12); B.lineTo(x - vw - 8, wy + 12); B.closePath();
     g.fillStyle = '#6dcbc7'; g.fill(B);
@@ -297,7 +308,7 @@ function sbWall(g) {
   }
   // the coping: upright stones along the top, their tops the wall's top (where the birds walk)
   for (let x = x0, i = 0; x < x1 - 4; i++) { let w = COPE_W[i % COPE_W.length]; if (x1 - (x + w) < 10) w = x1 - x; const xb = Math.min(x1, x + w - 2.5); slab(x, xb, topAt(x), topAt(xb), cb(xb) - 1, cb(x) - 1, i % 4 === 2 ? '#d7c7c0' : '#ddd0c8'); x += w; }
-  const M = new Path2D(); for (const mx of [3350, 3446, 3528]) { const y = topAt(mx) + 0.5; M.moveTo(mx + 7, y); M.ellipse(mx, y, 7, 3, 0, PI, TAU); M.closePath(); } pfill(g, M, '#8ccf9c', 0.3);
+  const M = new Path2D(); for (const mx of [3350, 3446, 3528]) { const y = topAt(mx) + 0.5; M.moveTo(mx + 7, y); M.ellipse(mx, y, 7, 3, 0, PI, TAU); M.closePath(); } pfill(g, M, PAL.moss, 0.3);
   // ivy: one stem, a filled ribbon tapering as it hangs, leaves on short stalks to either side in turn
   for (const [vx, pts] of IVY) { const y0 = topAt(vx) - 1, P = pts.map(([dx, dy]) => [vx + dx, y0 + dy]), n = P.length;
     const [sp, sw] = subdivPoly(P, P.map((_, i) => lerp(3.6, 1.5, i / (n - 1))), 4), V = new Path2D(); ribbon(V, sp, sw, true);

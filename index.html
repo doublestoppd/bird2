@@ -1950,7 +1950,8 @@ function drawGroundTile(g, r) {
 // interior and the trunk; the sprays are cached as separate sprites drawn each frame with their own sway, and the
 // rigid limbs (the bird's perches) sit in their own tile layer drawn between them.
 function drawTreeBack(g, r) {
-  if (r.y0 < 800) { if (STORY.on) { const P = new Path2D(); pathClosed(P, CANOPY_CORE, 0.8); for (const [x, y, rr] of [...CANOPY.flat(), ...CANOPY_BACK]) { const k = rr * 1.12; P.moveTo(x + k, y); P.ellipse(x, y, k, k * 0.88, 0, 0, TAU); } pfill(g, P, CANOPY_BACK_C.dk, 0.7); }
+  if (r.y0 < 800) { if (STORY.on) { if (walnutBare()) { drawTrunk(g); return; } /* (bare in winter: no backing card, 06d) */
+      const P = new Path2D(), lk = SART.leaf; if (lk > 0.75) pathClosed(P, CANOPY_CORE, 0.8); for (const [x, y, rr] of [...CANOPY.map(c => crownLobes(c)).flat(), ...(lk > 0.75 ? CANOPY_BACK : [])]) { const k = rr * 1.12; P.moveTo(x + k, y); P.ellipse(x, y, k, k * 0.88, 0, 0, TAU); } pfill(g, P, CANOPY_BACK_C.dk, 0.7); }
     else leafMass(g, CANOPY_BACK, CANOPY_BACK_C, { n: 10, leaf: 8.5 }); }
   drawTrunk(g);
 }
@@ -1964,10 +1965,12 @@ const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 40, 
     // the trunk's foot stays in the static layer, under the soil line: this layer's trunk stops at the ground, so its
     // lower edge (and the shadow it casts) is the ground line itself, not a seam across the bark
     g.save(); g.beginPath(); g.moveTo(r.x0 - 2, r.y0 - 2); g.lineTo(r.x1 + 2, r.y0 - 2); for (let x = r.x1 + 2; x >= r.x0 - 6; x -= 4) g.lineTo(x, Math.min(r.y1 + 2, groundAt(x) + 1)); g.closePath(); g.clip();
-    const limbs = TREE.limbs;
+    const limbs = TREE.limbs, bare = STORY.on && walnutBare();
+    if (bare) walnutTwigs(g); /* (bare in winter: its twig sprigs show, 06d) */
     for (let i = 1; i < limbs.length; i++) { const l = limbs[i];
-      if (STORY.on && !l.perch && i > 1) { barkFill(g, l.pts.slice(0, -1), l.w.slice(0, -2).concat([3]), i, 1); continue; } // the leader (no perch) ends inside the crown, not poking past it
-      barkFill(g, l.pts, l.w, i, 1); if (STORY.on) sbTipTuft(g, l.pts[l.pts.length - 1], l.pts[l.pts.length - 2], 15, CANOPY_C); } /* (a tuft of leaves at each branch's end) */
+      if (STORY.on && !l.perch && i > 1 && !bare) { barkFill(g, l.pts.slice(0, -1), l.w.slice(0, -2).concat([3]), i, 1); continue; } // the leader (no perch) ends inside the crown, not poking past it
+      barkFill(g, l.pts, l.w, i, 1); if (STORY.on) limbTip(g, l, 15, CANOPY_C); } /* (a tuft of leaves at each branch's end; bare, a fork of twigs) */
+    if (STORY.on && SART.snow > 0.05) treeSnow(g, limbs); /* (snow along the limbs' upper edges) */
     if (!STORY.on) for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); } // (the storybook has no bare twigs)
     drawTrunk(g); g.restore();
   } });
@@ -1991,7 +1994,7 @@ const CROWN = { spr: [], cache: new Map(), px: 0, renders: 0 };
 {
   const core = [660, 560];
   CANOPY.forEach((c, i) => { const b = CANOPY_BOX[i], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-    CROWN.spr.push({ id: 'm' + i, front: false, box: [b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4], piv: [lerp(cx, core[0], 0.45), lerp(cy, core[1], 0.45)], amp: 0.75, ph: i * 1.7, f: 1.15 + (i % 4) * 0.17, j: 0, jv: 0, draw: g => leafMass(g, c, CANOPY_C, { n: 10, leaf: 9 }) }); });
+    CROWN.spr.push({ id: 'm' + i, front: false, box: [b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4], piv: [lerp(cx, core[0], 0.45), lerp(cy, core[1], 0.45)], amp: 0.75, ph: i * 1.7, f: 1.15 + (i % 4) * 0.17, j: 0, jv: 0, draw: g => leafMass(g, STORY.on ? crownLobes(c) : c, CANOPY_C, { n: 10, leaf: 9 }) }); }); /* (the season's leaf: 06d) */
   TREE.twigs.forEach((t, i) => { let a = 1e9, b = -1e9, d = 1e9, e = -1e9; for (const [x, y] of t.pts) { a = Math.min(a, x); b = Math.max(b, x); d = Math.min(d, y); e = Math.max(e, y); }
     CROWN.spr.push({ id: 't' + i, front: true, legacy: true, box: [a - 24, d - 24, b + 24, e + 24], piv: t.pts[0], amp: 2.3, ph: i * 2.3 + 0.5, f: 1.8 + (i % 3) * 0.23, j: 0, jv: 0, draw: g => drawSpray(g, t) }); });
 }
@@ -2038,7 +2041,7 @@ function drawCrown(ctx) {
     const pass = (front) => {
       g.setTransform(1, 0, 0, 1, -bx0, -by0);
       for (const sp of CROWN.spr) {
-        if (sp.front !== front || (sp.legacy && STORY.on)) continue; const [x0, y0, x1, y1] = sp.box; // (the storybook drops the twig sprays)
+        if (sp.front !== front || (sp.legacy && STORY.on) || (STORY.on && !sp.front && walnutBare())) continue; const [x0, y0, x1, y1] = sp.box; // (the storybook drops the twig sprays; a bare walnut has no crown)
         if (x1 < v.cx - v.hw - 10 || x0 > v.cx + v.hw + 10 || y1 < v.cy - v.hh - 10 || y0 > v.cy + v.hh + 10) continue;
         // wind sway: a slow lean plus a quicker flutter, each spray on its own rhythm, plus any knock
         const a = sp.amp * ((0.006 + 0.028 * w) * Math.sin(t * sp.f + sp.ph) + 0.008 * w * Math.sin(t * sp.f * 2.7 + sp.ph * 1.3) + 0.018 * gu * Math.sin(t * 3.1 + sp.ph * 2) + 0.012 * w) + sp.j;
@@ -2272,6 +2275,7 @@ function sbLeafMass(g, L, C, o = {}) {
   pfill(g, blobs(L, 0, 0, 1, 0, sq), C.dk, 1);
   pfill(g, blobs(L, -0.03, -0.12, 0.92, 1, sq), C.mid, 0.6);
   pfill(g, blobs(L, -0.08, -0.26, 0.72, 2, sq), C.lit, 0.45);
+  if (SART.snow > 0.05) snowCaps(g, L.map(([x, y, r]) => [x, y, r, r * sq]), SART.snow); /* (winter: snow lying on every lobe's top: 06d) */
 }
 // ---- a tuft of leaves at the very end of a branch, so no limb just stops: a few small paper lobes gathered round its
 // tip, leaning the way the branch grows (tip: [x, y], prev: the point before it, r: the tuft's size, C: the leaf palette)
@@ -2320,7 +2324,8 @@ function sbTurf(g, x0, x1, rows, yAt, skip) {
   pfill(g, P, PAL.grassLit, 0.3);
 }
 // ---- ferns: paper fronds, the leaflets on one side lighter than the other ----
-function sbFern(g, x, y, len, ang, seed = 0, col = '#4e9a86', col2 = '#86c6a4') {
+const SB_FERN = { a: '#4e9a86', b: '#86c6a4' }; // (bracken: rust and straw in autumn and winter, 06d)
+function sbFern(g, x, y, len, ang, seed = 0, col = SB_FERN.a, col2 = SB_FERN.b) {
   const n = 11, curl = 0.075 + (seed % 3) * 0.012, pts = []; let a = ang, px = x, py = y;
   for (let i = 0; i <= n; i++) { pts.push([px, py, a]); a += curl * (ang > -PI / 2 ? 1 : -1); px += Math.cos(a) * len / n; py += Math.sin(a) * len / n; }
   const A = new Path2D(), B = new Path2D();
@@ -2344,7 +2349,8 @@ function sbFern(g, x, y, len, ang, seed = 0, col = '#4e9a86', col2 = '#86c6a4') 
 // wrap the walnut's two lowest limb tips: [x, y, rx, ry, template]
 const WALNUT_FRONT = [[300, 728, 48, 36, 2], [1078, 736, 50, 36, 0]];
 { const I0 = initFoliageSprites; initFoliageSprites = function () { if (!STORY.on) return I0();
-  WALNUT_FRONT.forEach(([x, y, rx, ry, t], i) => { rx *= 1.15; ry *= 0.8; const f = { x, y, rx, ry, t, w: rx * 2 + 30, h: ry * 2 + 30, ph: i * 1.9 % TAU, b: 0 }; cutSpray(f, 2); FSPR.push(f); }); }; }
+  if (SART.leaf < 0.6) return; const lk = SART.leaf >= 0.999 ? 1 : Math.max(SART.leaf, 0.72); /* (the season's leaf: 06d) */
+  WALNUT_FRONT.forEach(([x, y, rx, ry, t], i) => { rx *= 1.15 * lk; ry *= 0.8 * lk; const f = { x, y, rx, ry, t, w: rx * 2 + 30, h: ry * 2 + 30, ph: i * 1.9 % TAU, b: 0 }; cutSpray(f, 2); FSPR.push(f); }); }; }
 
 
 // ---- the ground: a card of turf over a shallow cut-away of soil, cut off square underneath ----
@@ -2367,6 +2373,21 @@ function sbGround(g, r) {
   // the turf: a mint sheet with a paler lip along its top
   band(x => gy(x), line(14), PAL.grass, 0.9);
   const lip = new Path2D(); lip.moveTo(x0, gy(x0)); for (let x = x0 + 4; x <= x1; x += 4) lip.lineTo(x, gy(x)); lip.lineTo(x1, gy(x1)); for (let x = x1; x >= x0; x -= 4) lip.lineTo(x, gy(x) + 3.2); lip.closePath(); g.fillStyle = PAL.grassLit; g.fill(lip);
+  if (!SART.sum) sbGroundSeason(g, x0, x1, gy, line); /* (snow's lilac shade, autumn's fallen leaves: below) */
+}
+// the season on the turf: in winter the turf is snow, with a cool lilac shade sheet along its underside; in autumn
+// fallen leaves lie scattered on it (thickest under the walnut and the oak)
+const SB_LITTER_C = ['#e39a55', '#cf6f4e', '#efbf62', '#c98b4f'];
+function sbGroundSeason(g, x0, x1, gy, line) {
+  if (SART.snow > 0.05) { const P = new Path2D(), lo = line(14), hi = x => lerp(gy(x), lo(x), 0.55); P.moveTo(x0, hi(x0)); for (let x = x0 + 4; x <= x1; x += 4) P.lineTo(x, hi(x));
+    for (let x = x1; x >= x0; x -= 4) P.lineTo(x, lo(x) + 0.5); P.closePath(); g.save(); g.globalAlpha = Math.min(1, SART.snow * 1.5); g.fillStyle = SNOW.shade; g.fill(P); g.restore();
+    if (x1 > W.wx0 && x0 < W.wx1) { const a = Math.max(x0, W.wx0 + 6), b = Math.min(x1, W.wx1 - 6), U = new Path2D(); U.moveTo(a, gy(a) - 1); for (let x = a; x <= b; x += 4) U.lineTo(x, gy(x) - 1); /* (under the water the bed keeps its weed: no snow lies there) */
+      for (let x = b; x >= a; x -= 4) U.lineTo(x, lo(x) + 0.5); U.closePath(); g.save(); g.beginPath(); g.rect(a, W.waterY + 6, b - a, 600); g.clip(); g.fillStyle = '#93c4a2'; g.fill(U); g.restore(); } }
+  if (SART.litter > 0.05) { const L = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    for (let j = Math.floor(x0 / 9); j * 9 < x1; j++) { const x = j * 9 + hash1(j) * 9; if (isWater(x) || isWater(x + 6)) continue;
+      const near = Math.max(1 - Math.abs(x - 690) / 420, 1 - Math.abs(x - 3840) / 300, 0), keep = 0.12 + 0.7 * near; if (hash1(j * 3.1 + 7) > keep * SART.litter) continue;
+      leafShape(L[((j * 7) % 4 + 4) % 4], x, gy(x) + 2.5 + hash1(j + 0.5) * 8, 5.5 + hash1(j * 1.7) * 2.5, 2.4, hash1(j * 2.3) * TAU); }
+    L.forEach((P, i) => pfill(g, P, SB_LITTER_C[i], 0.25)); }
 }
 { const D0 = drawGroundTile; drawGroundTile = (g, r) => STORY.on ? sbGround(g, r) : D0(g, r); }
 
@@ -2437,15 +2458,25 @@ BG.hills.storyFn = function (g, r) {
     const flank = MTN_BACK.slice(v, vi + 1).map(([x, h]) => [x, Y(h)]).reverse(), [vx, vy] = flank[flank.length - 1], span = sx - vx, foot = B + 30;
     L.moveTo(sx, Y(sh)); for (const [x, y] of flank) L.lineTo(x, y); L.lineTo(vx + span * 0.3, foot); L.lineTo(sx - span * 0.08, foot);
     L.quadraticCurveTo(sx + span * 0.12, (Y(sh) + foot) * 0.5, sx, Y(sh)); L.closePath(); }
-  g.fillStyle = SB_BAND.mtnLit; g.fill(L); g.restore();
+  g.fillStyle = SB_BAND.mtnLit; g.fill(L);
+  if (SART.snowline < 190) { /* snowcaps (06d): a zig-zag-edged sheet above the snowline, paler on the sunlit flanks */
+    const C = new Path2D(), sl = Y(SART.snowline); C.moveTo(-1800, B - 400); C.lineTo(-1800, sl);
+    for (let x = -1800, i = 0; x <= 2100; x += 13, i++) C.lineTo(x, sl + (i % 2 ? 7 : -3) + Math.sin(x * 0.031) * 6 + Math.sin(x * 0.0113) * 9);
+    C.lineTo(2100, B - 400); C.closePath(); pfill(g, C, SNOW.shade, 0.5); g.clip(C); g.fillStyle = SNOW.body; g.fill(L); }
+  g.restore();
   const front = smooth(MTN_FRONT, 1).map(([x, h]) => [x, B + 8 - h]); const F = new Path2D(); F.moveTo(-1800, 1800); F.lineTo(-1800, front[0][1]); pathOpen(F, front, 1, false); F.lineTo(2150, front[front.length - 1][1]); F.lineTo(2150, 1800); F.closePath();
-  pfill(g, F, SB_BAND.foot); /* the foothills: a deeper rose-mauve, so they read as land, not as the sky's pink band */
+  if (SART.snow > 0.05) { pfill(g, F, SNOW.body); g.save(); g.translate(0, 3.5 * SART.snow); pfill(g, F, SB_BAND.foot, 0); g.restore(); } /* (winter: snow along their crests) */
+  else pfill(g, F, SB_BAND.foot); /* the foothills: a deeper rose-mauve, so they read as land, not as the sky's pink band */
 };
 // two teal ridges, a fringe of little crowns along the back one; no ruins (too small to read)
 BG.ridge.storyFn = function (g, r) {
   const B = baseY(0.15), hb = x => knotY(RIDGE_BACK, x);
   const fr = new Path2D(); for (let x0 = Math.floor((r.x0 - 80) / 52) * 52; x0 < r.x1 + 80; x0 += 52) for (const [dx, h] of FRINGE) { const x = x0 + dx, rr = h * 0.75; fr.moveTo(x + rr, B - hb(x) - h * 0.3); fr.arc(x, B - hb(x) - h * 0.3, rr, 0, TAU); }
   pfill(g, fr, SB_BAND.fringe, 0.6);
+  if (SART.snow > 0.05) { const dy = 3.5 * SART.snow, lip = (P, col) => { pfill(g, P, SNOW.body); g.save(); g.translate(0, dy); g.fillStyle = col; g.fill(P); g.restore(); }; /* (winter: a white lip of snow along each crest) */
+    const fs = new Path2D(); for (let x0 = Math.floor((r.x0 - 80) / 52) * 52; x0 < r.x1 + 80; x0 += 52) for (const [dx, h] of FRINGE) if ((dx + x0 / 52) % 3 < 1.5) { const x = x0 + dx, rr = h * 0.75, cy = B - hb(x) - h * 0.3; fs.moveTo(x - rr * 0.8, cy - rr * 0.4); fs.ellipse(x, cy, rr * 0.82, rr * 0.82, 0, PI + 0.5, TAU - 0.5); fs.closePath(); }
+    g.fillStyle = SNOW.body; g.fill(fs);
+    lip(sbBand(r, x => B - hb(x), 8), SB_BAND.ridge); lip(sbBand(r, x => B + 10 - knotY(RIDGE_FRONT, x), 8), SB_BAND.ridgeF); return; }
   pfill(g, sbBand(r, x => B - hb(x), 8), SB_BAND.ridge);
   pfill(g, sbBand(r, x => B + 10 - knotY(RIDGE_FRONT, x), 8), SB_BAND.ridgeF);
 };
@@ -2456,21 +2487,25 @@ BG.forest.storyFn = function (g, r) {
   const B = baseY(0.3);
   for (const row of [0, 1]) {
     const by = B + row * 6, hs = row ? 1 : 0.86, off = row ? 0 : 270, hk = row ? 0 : 0.28;
-    const Pd = new Path2D(), Pl = new Path2D(), Fd = new Path2D(), Fl = new Path2D(), Bd = new Path2D(), Bl = new Path2D();
+    const Pd = new Path2D(), Pl = new Path2D(), Fd = new Path2D(), Fl = new Path2D(), Bd = new Path2D(), Bl = new Path2D(), Fs = SART.snow > 0.05 ? new Path2D() : null, ck = SART.midLeaf, caps = [];
     for (const [si, sx, sc] of FOREST_RUN) { const x0 = sx + off; if (x0 + 560 < r.x0 - 40 || x0 > r.x1 + 40) continue;
       FOREST_SEG[si].forEach(([dx, h0, rr, kind], ti) => { if ((ti * 3 + si + row) % 5 > 1) return; // two in five
         const x = x0 + dx; if (x < r.x0 - 50 || x > r.x1 + 50) return;
         const hv = SB_FOREST_H[(ti + si * 5 + row * 3) % SB_FOREST_H.length], ty = by - hillY('f', x) + 4, h = h0 * sc * hs * hv * 1.15, R = rr * 1.45 * hs * (0.85 + hv * 0.15);
         if (kind === 1) { const top = ty - h * 1.1; Fd.moveTo(x, top); Fd.quadraticCurveTo(x + R * 0.5, ty - h * 0.5, x + R * 0.8, ty); Fd.lineTo(x - R * 0.8, ty); Fd.quadraticCurveTo(x - R * 0.5, ty - h * 0.5, x, top); Fd.closePath();
-          Fl.moveTo(x, top); Fl.quadraticCurveTo(x - R * 0.5, ty - h * 0.5, x - R * 0.8, ty); Fl.lineTo(x - R * 0.3, ty); Fl.quadraticCurveTo(x - R * 0.2, ty - h * 0.5, x, top); Fl.closePath(); return; }
-        const bl = (ti + si * 2 + row) % 13 === 0, D = bl ? Bd : Pd, L = bl ? Bl : Pl;
-        const rx = kind === 2 ? R * 0.55 : R, ry = kind === 2 ? h * 0.55 : Math.max(R * 0.9, h * 0.5), cy = ty - ry + 2;
-        D.moveTo(x + rx, cy); D.ellipse(x, cy, rx, ry, 0, 0, TAU);
+          Fl.moveTo(x, top); Fl.quadraticCurveTo(x - R * 0.5, ty - h * 0.5, x - R * 0.8, ty); Fl.lineTo(x - R * 0.3, ty); Fl.quadraticCurveTo(x - R * 0.2, ty - h * 0.5, x, top); Fl.closePath();
+          if (Fs) { const H = ty - top, t = 2.4 + 1.6 * SART.snow; for (const f of [0, 0.42]) { const y0 = top + H * f, y1 = top + H * (f + 0.2), w1 = R * 0.8 * Math.sqrt(f + 0.2) * 0.95; /* (snow shelves: 06d) */
+            Fs.moveTo(x, y0 - (f ? 0 : 1)); Fs.lineTo(x + w1, y1); Fs.lineTo(x + w1 * 0.7, y1 + 1); Fs.lineTo(x, y0 + t); Fs.lineTo(x - w1 * 0.7, y1 + 1); Fs.lineTo(x - w1, y1); Fs.closePath(); } }
+          return; }
+        const bl = (ti + si * 2 + row) % 13 < (SART.bloom > 0.3 ? 4 : 1), D = bl ? Bd : Pd, L = bl ? Bl : Pl; /* (spring: more trees in blossom) */
+        const rx = (kind === 2 ? R * 0.55 : R) * ck, ry = (kind === 2 ? h * 0.55 : Math.max(R * 0.9, h * 0.5)) * ck, cy = ty - ry + 2;
+        D.moveTo(x + rx, cy); D.ellipse(x, cy, rx, ry, 0, 0, TAU); if (Fs) caps.push([x, cy, rx, ry]);
         const lr = Math.min(rx, ry) * 0.35, lx = x - rx * 0.38, ly = cy - ry * 0.42; L.moveTo(lx + lr, ly); L.ellipse(lx, ly, lr, lr * (kind === 2 ? 1.5 : 0.9), 0, 0, TAU);
       }); }
-    pfill(g, Fd, sbHz(SB_BAND.fir, hk), 0.6); g.fillStyle = sbHz(SB_BAND.firLit, hk); g.fill(Fl);
+    pfill(g, Fd, sbHz(SB_BAND.fir, hk), 0.6); g.fillStyle = sbHz(SB_BAND.firLit, hk); g.fill(Fl); if (Fs) pfill(g, Fs, SNOW.body, 0.3);
     pfill(g, Pd, sbHz(SB_BAND.tree, hk), 0.6); g.fillStyle = sbHz(SB_BAND.treeLit, hk); g.fill(Pl);
     pfill(g, Bd, sbHz(SB_BAND.bloom, hk), 0.6); g.fillStyle = sbHz(SB_BAND.bloomLit, hk); g.fill(Bl);
+    if (caps.length) snowCaps(g, caps, SART.snow); /* (winter: snow on the crowns, 06d) */
   }
   pfill(g, sbBand(r, x => B + 6 - hillY('f', x) * 0.85, 8), SB_BAND.meadowF);
 };
@@ -2499,6 +2534,7 @@ BG.mid.storyFn = function (g, r) {
     const BB = B - hillY('m', x) + (back ? 9 : 2), C0 = SB_TREE_C[SB_TREE_PICK[((i + Math.round(x / 97)) % 12 + 12) % 12]];
     const C = back ? { dk: sbHz(C0.dk, 0.22), mid: sbHz(C0.mid, 0.22), lit: sbHz(C0.lit, 0.22), sun: sbHz(C0.sun, 0.22), trunk: sbHz(C0.trunk, 0.22) } : C0;
     const m = TREE_MOTIF[mk], L = SB_MOTIF[mk];
+    if (!SART.sum) { midTreeSeason(g, m, L, x, BB + 2, s, flip, C, back); return; } /* (the season's trees: 06d) */
     withShadow(g, 0.7, () => motifTree(g, L ? Object.assign({}, m, { lobes: L }) : m, x, BB + 2, s, flip, C, 0));
   });
   if (!banded) band();
@@ -2508,16 +2544,17 @@ const SB_SHRUB_T = [
   [[-0.55, -0.32, 0.6, 1], [0.28, -0.56, 0.86, 2], [1.0, -0.24, 0.42, 1], [-0.2, -1.02, 0.36, 2]],
   [[-0.72, -0.28, 0.5, 1], [0.02, -0.6, 0.8, 2], [0.76, -0.34, 0.58, 1], [0.44, -1.08, 0.34, 2]],
   [[-0.82, -0.24, 0.44, 0], [-0.2, -0.56, 0.76, 2], [0.6, -0.4, 0.56, 1], [1.06, -0.2, 0.32, 1], [-0.58, -0.98, 0.32, 2]]];
+const SB_NEAR_C = { dk: '#5fa98f', mid: '#7cbf9c', lit: '#a0d4aa', sun: '#c2e5ba', grass: '#97cf8e' }; // (the season turns it: 06d)
 BG.near.storyFn = function (g, r) {
   const B = baseY(0.8), yAt = x => B + 2 - hillY('n', x);
   pfill(g, sbBand(r, yAt), SB_BAND.meadowN);
-  const C = { dk: '#5fa98f', mid: '#7cbf9c', lit: '#a0d4aa', sun: '#c2e5ba' }, T = new Path2D();
+  const C = SB_NEAR_C, T = new Path2D();
   for (const [x, kind, sz, tp] of NEART) {
     if (x < r.x0 - 120 || x > r.x1 + 120) continue; const by = yAt(x);
     if (kind === 's') { g.save(); g.beginPath(); g.rect(x - sz * 2.5, by - sz * 3.5, sz * 5, sz * 3.5 + 2.5); g.clip(); sbLeafMass(g, SB_SHRUB_T[tp].map(([u, v, k, t]) => [x + u * sz, by + 2 + v * sz, k * sz, t]), C); g.restore(); }
     else for (const [dx, h, a] of GCLUMP.slice(0, 6)) { const bx = x + dx * sz * 0.8, hh = h * sz * 0.6, tx = bx + Math.sin(a) * hh; T.moveTo(bx - 1.6, by + 2); T.lineTo(tx, by + 2 - hh); T.lineTo(bx + 1.6, by + 2); T.closePath(); }
   }
-  pfill(g, T, '#97cf8e', 0.3);
+  pfill(g, T, SB_NEAR_C.grass, 0.3);
   sbTurf(g, r.x0, r.x1, NEAR_TURF, yAt);
 };
 
@@ -2660,23 +2697,27 @@ const LOBE3 = [[0, 0, 1], [0.86, 0.3, 0.7], [-0.78, 0.18, 0.55]];
 function clumpPath(L, dx = 0, dy = 0, k = 1) {
   const P = new Path2D(); for (const [x, y, r, side] of L) for (const [u, v, q] of LOBE3) { const rr = r * q * k, cx = x + (u * side + dx) * r, cy = y + (v + dy) * r; P.moveTo(cx + rr, cy); P.arc(cx, cy, rr, 0, TAU); } return P;
 }
-function sbClumps(g, L, [base, lit], d = 0.8) { const S = clumpPath(L); pfill(g, S, base, d); g.save(); g.clip(S); pfill(g, clumpPath(L, -0.16, -0.26, 0.78), lit, 0.35); g.restore(); }
+function sbClumps(g, L, [base, lit], d = 0.8) { const S = clumpPath(L); pfill(g, S, base, d); g.save(); g.clip(S); pfill(g, clumpPath(L, -0.16, -0.26, 0.78), lit, 0.35); g.restore();
+  if (SART.snow > 0.05) { const C = []; for (const [x, y, r, side] of L) for (const [u, v, q] of LOBE3) C.push([x + u * side * r, y + v * r, r * q, r * q]); snowCaps(g, C, SART.snow); } } /* (winter: snow on their tops, 06d) */
 
 // ---- the oak: the crown's body, then its limbs and trunk as one cut of bark, then a few clumps in front ----
 // [x, y above the oak's ground, r, side]: they sit in the gaps between the limbs (over the trunk's top and in the forks),
 // never over a limb's upper edge, where the birds perch
 const OAK_FRONT = [[3848, -294, 28, 1], [3792, -190, 23, -1], [3902, -204, 24, 1]];
 function sbOak(g) {
-  const gy = OAK.gy, C = OAK_C, cr = OAK.crown;
+  const gy = OAK.gy, C = OAK_C, cr = crownLobes(OAK.crown), bare = SART.leaf < 0.3; /* (the season's leaf: 06d) */
   const lobes = (dx, dy, k, minT) => { const P = new Path2D(); for (const [x, y, r, t] of cr) { if (t < minT) continue; const rr = r * k, cx = x + dx * r, cy = y + dy * r; P.moveTo(cx + rr, cy); P.arc(cx, cy, rr, 0, TAU); } return P; };
   // the crown: its shaded body, and lighter sheets shifted toward the sun, so the lobes run together instead of each
   // carrying its own ring
-  const body = lobes(0, 0, 1, 0); pfill(g, body, C.dk, 1);
+  if (!bare) { const body = lobes(0, 0, 1, 0); pfill(g, body, C.dk, 1);
   g.save(); g.clip(body); pfill(g, lobes(-0.14, -0.22, 0.84, 1), C.mid, 0.5); pfill(g, lobes(-0.24, -0.4, 0.64, 2), C.lit, 0.4); g.restore();
+  if (SART.snow > 0.05) snowCaps(g, cr.map(([x, y, r]) => [x, y, r, r]), SART.snow); }
+  else oakCrownBare(g); /* (winter: the leader's twigs, 06d) */
   // the limbs taper to a rounded tip; their roots go under the trunk, which is cut on top of them
   for (let i = 1; i < OAK.limbs.length; i++) { const l = OAK.limbs[i], [pts, ws0] = subdivPoly(l.pts, l.w, 6), ws = ws0.map((w, j) => Math.max(w, 4.5) * (j === ws0.length - 1 ? 0.9 : 1)), P = new Path2D(), [Lp, Rp] = ribbon(P, pts, ws, true);
     pfill(g, P, PAL.bark, 0.8); const n = pts.length, upL = Lp[n >> 1][1] < Rp[n >> 1][1], up = upL ? Lp : Rp, dn = upL ? Rp : Lp;
-    g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fill(ribbonBand(dn, up, 0.32)); g.fillStyle = PAL.barkLit; g.fill(ribbonBand(up, dn, 0.28)); g.restore(); sbTipTuft(g, l.pts[l.pts.length - 1], l.pts[l.pts.length - 2], 14, C); } /* (each limb ends in a tuft of leaves) */
+    g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fill(ribbonBand(dn, up, 0.32)); g.fillStyle = PAL.barkLit; g.fill(ribbonBand(up, dn, 0.28)); g.restore(); limbTip(g, l, 14, C); } /* (each limb ends in a tuft of leaves; bare, a fork of twigs) */
+  if (SART.snow > 0.05) treeSnow(g, OAK.limbs);
   // the trunk and its roots: one flared sheet, the roots wedges of it spreading over the ground
   const G = x => groundAt(x) + 2.5, T = new Path2D();
   T.moveTo(3835, gy - 276); T.bezierCurveTo(3826, gy - 200, 3813, gy - 112, 3807, gy - 50); T.quadraticCurveTo(3803, gy - 16, 3786, gy - 6);
@@ -2688,7 +2729,7 @@ function sbOak(g) {
   g.fillStyle = PAL.barkLit; g.fill(lit);
   const dk = new Path2D(); dk.moveTo(3849, gy - 290); dk.lineTo(3880, gy - 290); dk.lineTo(3930, gy + 30); dk.lineTo(3830, gy + 30); dk.lineTo(3862, gy - 4); dk.quadraticCurveTo(3849, gy - 24, 3849, gy - 62); dk.bezierCurveTo(3849, gy - 140, 3849, gy - 222, 3849, gy - 290); dk.closePath();
   g.fillStyle = PAL.barkDk; g.fill(dk); g.restore();
-  sbClumps(g, OAK_FRONT.map(([x, y, r, s]) => [x, gy + y, r, s]), [C.mid, C.lit]);
+  if (!bare) sbClumps(g, OAK_FRONT.map(([x, y, r, s]) => [x, gy + y, r * SART.leaf, s]), [C.mid, C.lit]);
 }
 
 // ---- the anthill: three domes of crumbly earth, one on another, an entrance near the top ----
@@ -2730,20 +2771,25 @@ function sbMeadowClumps(g, r) {
 // ---- the far wood: rows of trees one behind another, each tree a crown on a sliver of trunk ----
 // rows, back to front: [crown, lit, trunk, how far below the ground line its trees stand, trees: [x, height, crown r, kind]]
 // (kind 0: a round crown of three lobes; 1: a fir; 2: a tall oval)
+const FAR_C = { c0: '#3e8579', l0: '#56998a', c1: '#4f9787', l1: '#6aab98', c2: '#74bf9d', l2: '#9bd3ad', fir: '#3e8579', firLit: '#56998a' }; // (the season turns it: 06d)
 const FAR_ROWS = [
   ['#3e8579', '#56998a', '#93707a', 30, [[5744, 214, 32, 0], [5800, 250, 26, 1], [5850, 236, 36, 0], [5912, 268, 28, 1], [5966, 262, 40, 0], [6030, 300, 32, 1], [6086, 286, 42, 0], [6150, 316, 30, 1], [6206, 300, 42, 0]]],
   ['#4f9787', '#6aab98', '#a9787a', 14, [[5780, 160, 28, 0], [5830, 186, 24, 2], [5884, 178, 32, 0], [5940, 208, 26, 1], [5998, 196, 34, 0], [6058, 224, 28, 2], [6116, 210, 34, 0], [6178, 236, 30, 1]]],
   ['#74bf9d', '#9bd3ad', '#b38277', 2, [[5866, 104, 24, 0], [5910, 92, 20, 2], [5960, 122, 28, 0], [6018, 110, 24, 1], [6070, 132, 30, 0], [6128, 120, 24, 2], [6182, 140, 30, 0]]]];
 function sbFarWood(g, r) {
-  FAR_ROWS.forEach(([col, lit, tcol, off, trees], ri) => {
-    const T = new Path2D(), Cp = new Path2D(), Lp = new Path2D();
+  FAR_ROWS.forEach(([, , tcol, off, trees], ri) => {
+    const col = FAR_C['c' + ri], lit = FAR_C['l' + ri], split = SART.split > 0.05, snow = SART.snow > 0.05; /* (firs apart from the broadleaves out of summer) */
+    const T = new Path2D(), Cp = new Path2D(), Lp = new Path2D(), Fp = split ? new Path2D() : Cp, Fl = split ? new Path2D() : Lp, Sn = snow ? new Path2D() : null, caps = [];
     trees.forEach(([x, h, R, kind], i) => { if (x + R * 2 < r.x0 || x - R * 2 > r.x1) return; const gy = groundAt(x), base = gy + 4, top = gy - h * 0.88 + off * 0.3, tw = 3 + ri;
       T.moveTo(x - tw, base); T.lineTo(x - tw * 0.6, top + R); T.lineTo(x + tw * 0.6, top + R); T.lineTo(x + tw, base); T.closePath();
-      if (kind === 1) { for (const [P, k, dx, dy] of [[Cp, 1, 0, 0], [Lp, 0.62, -0.18, -0.1]]) for (const [t0, t1, w] of [[0, 0.62, 0.62], [0.3, 1.02, 0.95]]) { const y0 = top + (h * 0.72) * t0, y1 = top + (h * 0.72) * t1, cx = x + dx * R; P.moveTo(cx, y0 + dy * R); P.lineTo(cx + R * w * k, y1); P.lineTo(cx - R * w * k * (P === Lp ? 0.2 : 1), y1); P.closePath(); } }
-      else if (kind === 2) { const cy = top + R * 1.45; Cp.moveTo(x + R * 0.66, cy); Cp.ellipse(x, cy, R * 0.66, R * 1.45, 0, 0, TAU); Lp.moveTo(x - R * 0.16 + R * 0.4, cy - R * 0.4); Lp.ellipse(x - R * 0.16, cy - R * 0.4, R * 0.4, R * 0.95, 0, 0, TAU); }
-      else { const cy = top + R, s = i % 2 ? 1 : -1; for (const [u, v, q] of LOBE3) { const cx = x + u * s * R, yy = cy + v * R, rr = R * q; Cp.moveTo(cx + rr, yy); Cp.arc(cx, yy, rr, 0, TAU); const lx = cx - 0.2 * R, ly = yy - 0.28 * R, lr = rr * 0.72; Lp.moveTo(lx + lr, ly); Lp.arc(lx, ly, lr, 0, TAU); } }
+      if (kind === 1) { for (const [P, k, dx, dy] of [[Fp, 1, 0, 0], [Fl, 0.62, -0.18, -0.1]]) for (const [t0, t1, w] of [[0, 0.62, 0.62], [0.3, 1.02, 0.95]]) { const y0 = top + (h * 0.72) * t0, y1 = top + (h * 0.72) * t1, cx = x + dx * R; P.moveTo(cx, y0 + dy * R); P.lineTo(cx + R * w * k, y1); P.lineTo(cx - R * w * k * (P === Fl ? 0.2 : 1), y1); P.closePath(); }
+        if (Sn) for (const [t0, w] of [[0, 0.62], [0.3, 0.95]]) { const y0 = top + h * 0.72 * t0, d = h * 0.72 * 0.24; Sn.moveTo(x, y0 - 1); Sn.lineTo(x + R * w * 0.36, y0 + d); Sn.lineTo(x, y0 + d * 0.6); Sn.lineTo(x - R * w * 0.36, y0 + d); Sn.closePath(); } } /* (snow on each tier's tip) */
+      else if (kind === 2) { const cy = top + R * 1.45; Cp.moveTo(x + R * 0.66, cy); Cp.ellipse(x, cy, R * 0.66, R * 1.45, 0, 0, TAU); Lp.moveTo(x - R * 0.16 + R * 0.4, cy - R * 0.4); Lp.ellipse(x - R * 0.16, cy - R * 0.4, R * 0.4, R * 0.95, 0, 0, TAU); if (snow) caps.push([x, cy, R * 0.66, R * 1.45]); }
+      else { const cy = top + R, s = i % 2 ? 1 : -1; for (const [u, v, q] of LOBE3) { const cx = x + u * s * R, yy = cy + v * R, rr = R * q; Cp.moveTo(cx + rr, yy); Cp.arc(cx, yy, rr, 0, TAU); const lx = cx - 0.2 * R, ly = yy - 0.28 * R, lr = rr * 0.72; Lp.moveTo(lx + lr, ly); Lp.arc(lx, ly, lr, 0, TAU); if (snow) caps.push([cx, yy, rr, rr]); } }
     });
     pfill(g, T, tcol, 0.5); pfill(g, Cp, col, 0.9); g.save(); g.clip(Cp); pfill(g, Lp, lit, 0.3); g.restore();
+    if (split) { pfill(g, Fp, FAR_C.fir, 0.9); g.save(); g.clip(Fp); pfill(g, Fl, FAR_C.firLit, 0.3); g.restore(); }
+    if (caps.length) snowCaps(g, caps, SART.snow); if (Sn) pfill(g, Sn, SNOW.body, 0.3);
   });
 }
 
@@ -2758,6 +2804,8 @@ function sbStones(g) {
     pfill(g, S, '#ddd0c8', 0.8);
     g.save(); g.clip(S); const C = new Path2D(); pathClosed(C, [[x - vw - 2, t + h * 0.3], [x - vw * 0.7, t + 2.5 + j1], [x - vw * 0.25, t + 0.2], [x + vw * 0.35, t + j2 * 0.4], [x + vw * 0.8, t + 3 + j3], [x + vw + 2, t + h * 0.3 + j1 * 0.5], [x + vw * 0.3, t + h * 0.36], [x - vw * 0.4, t + h * 0.32 + j3 * 0.5]], 0.55);
     pfill(g, C, '#f4eae1', 0.3); g.restore();
+    if (SART.snow > 0.05) { const top = [[x - vw * 0.85, t + 3.5 + j1], [x - vw * 0.7, t + 2.5 + j1], [x - vw * 0.25, t + 0.2], [x + vw * 0.35, t + j2 * 0.4], [x + vw * 0.8, t + 3 + j3], [x + vw * 0.95, t + 4.5 + j3]], k = SART.snow;
+      snowRibbon(g, top, [0, 2.6 * k, 4 * k, 4 * k, 2.6 * k, 0], 0.4, x); } /* (winter: snow on the stepping stones, 06d) */
     // the water in front of its foot, lapping round it
     const yb = t + h * 0.62, B = new Path2D(); B.moveTo(x - vw - 8, wy + 1); B.quadraticCurveTo(x - vw - 3, yb, x - vw + 5, yb); B.lineTo(x + vw - 5, yb); B.quadraticCurveTo(x + vw + 3, yb, x + vw + 9, wy + 1); B.lineTo(x + vw + 9, wy + 12); B.lineTo(x - vw - 8, wy + 12); B.closePath();
     g.fillStyle = '#6dcbc7'; g.fill(B);
@@ -2821,7 +2869,7 @@ function sbWall(g) {
   }
   // the coping: upright stones along the top, their tops the wall's top (where the birds walk)
   for (let x = x0, i = 0; x < x1 - 4; i++) { let w = COPE_W[i % COPE_W.length]; if (x1 - (x + w) < 10) w = x1 - x; const xb = Math.min(x1, x + w - 2.5); slab(x, xb, topAt(x), topAt(xb), cb(xb) - 1, cb(x) - 1, i % 4 === 2 ? '#d7c7c0' : '#ddd0c8'); x += w; }
-  const M = new Path2D(); for (const mx of [3350, 3446, 3528]) { const y = topAt(mx) + 0.5; M.moveTo(mx + 7, y); M.ellipse(mx, y, 7, 3, 0, PI, TAU); M.closePath(); } pfill(g, M, '#8ccf9c', 0.3);
+  const M = new Path2D(); for (const mx of [3350, 3446, 3528]) { const y = topAt(mx) + 0.5; M.moveTo(mx + 7, y); M.ellipse(mx, y, 7, 3, 0, PI, TAU); M.closePath(); } pfill(g, M, PAL.moss, 0.3);
   // ivy: one stem, a filled ribbon tapering as it hangs, leaves on short stalks to either side in turn
   for (const [vx, pts] of IVY) { const y0 = topAt(vx) - 1, P = pts.map(([dx, dy]) => [vx + dx, y0 + dy]), n = P.length;
     const [sp, sw] = subdivPoly(P, P.map((_, i) => lerp(3.6, 1.5, i / (n - 1))), 4), V = new Path2D(); ribbon(V, sp, sw, true);
@@ -2829,6 +2877,332 @@ function sbWall(g) {
     P.forEach(([x, y], i) => { if (!i) return; const side = i % 2 ? 1 : -1, a = side > 0 ? 0.5 : PI - 0.5, sx = x + Math.cos(a) * 5, sy = y + Math.sin(a) * 5;
       ribbon(V, [[x, y], [sx, sy]], [1.6, 1.2], false); leafShape(i % 3 ? La : Lb, sx, sy, 12, 6.2, a + side * 0.35); });
     pfill(g, V, '#5fa58a', 0.35); pfill(g, La, '#4e9a86', 0.35); pfill(g, Lb, '#86c6a4', 0.35); }
+}
+
+// ===== 06d_season_art.js =====
+// ---------- the seasons, in paper: the scenery turns with the year ----------
+// The storybook's summer is the art as it is drawn everywhere else. The other seasons are laid over it here:
+//  - palettes: every table the scenery paints with has a summer value (its own) and, where it changes, a spring, autumn
+//    and winter one. The table in use is the weighted mix of the four (SEASON.w), so across a season's boundary the
+//    meadow turns colour gradually instead of flipping.
+//  - a few numbers the drawing code reads (SART): how much leaf the deciduous trees carry, how much snow lies, how
+//    tall the grass fringe stands, how many flowers are out, where the snowline sits on the mountains.
+//  - snow lying on things: cut card in cream white with a cool lilac shade sheet underneath and the usual crisp paper
+//    shadow, along the top of the ground, the walnut's and the oak's limbs, the props and the background bands.
+// Pure summer leaves every table and every number exactly as authored, so the summer meadow is the summer art.
+// Winter: the walnut and the oak are bare (their limbs, a few twig sprigs and snow along their upper edges show; the
+// perches are the same limbs), deciduous trees are bare branches against a pale frosted crown, firs keep their green
+// under shelves of snow, the berry bush is a dark holly with snow caps (its berries stay red), the grass sleeps under the
+// snow with a few straw tufts poking through, flowers are dry seed heads, the mountains wear snowcaps.
+
+// ---- what the season does to the drawing code (read by 06_scenery, 06b, 06c, 07) ----
+const SART = {
+  snow: 0,      // how much snow lies (0..1)
+  leaf: 1,      // the walnut's and the oak's leaf (1 summer, under 0.3 bare)
+  midLeaf: 1,   // the background trees' crowns (winter: smaller, frosted, with bare branches over them)
+  bare: 0,      // how bare the background trees are (bare branches drawn over their crowns)
+  grassH: 1,    // the height of the grass fringe's teeth (low snow bumps in winter)
+  tufts: 1,     // the share of grass tufts standing
+  dry: 0,       // the share of wildflowers gone to seed
+  turfFl: 1,    // the little turf flowers: 0 none, 1 summer's, 2 spring's many
+  litter: 0,    // fallen leaves on the turf (autumn)
+  bloom: 0,     // more trees in blossom (spring)
+  split: 0,     // firs keep their own green (autumn and winter: they don't turn with the broadleaves)
+  snowline: 999, // the mountains' snowline, in the range's own height units (summer: above every peak)
+  sum: true,    // pure summer: nothing to change anywhere
+};
+const SNOW = { body: '#fbf8f4', shade: '#ddd7ec' };
+
+// ---- colour mixing ----
+const seasHex = c => '#' + c.map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
+// the weighted mix of a key's colour across the seasons (a season with no override keeps the summer colour)
+function seasonCol(sum, O, k, w) {
+  if (w.summer >= 0.999) return sum;
+  const acc = [0, 0, 0]; let tot = 0;
+  for (const n of SEASON_N) { const wn = w[n]; if (wn <= 0) continue; const v = (O[n] && O[n][k] !== undefined) ? O[n][k] : sum; const c = hexToRgb(v); acc[0] += c[0] * wn; acc[1] += c[1] * wn; acc[2] += c[2] * wn; tot += wn; }
+  return seasHex(acc.map(v => v / (tot || 1)));
+}
+// [get target, get its summer values (or null: a snapshot taken the first time), overrides by season]
+const SEAS_T = [];
+function seasonTable(get, sum, O) { SEAS_T.push({ get, sum, O, snap: null }); }
+function seasonApply(w) {
+  for (const t of SEAS_T) {
+    const T = t.get(); if (!T) continue; const O = typeof t.O === 'function' ? t.O(w) : t.O;
+    const S = t.sum ? t.sum() : (t.snap || (t.snap = JSON.parse(JSON.stringify(T))));
+    for (const k in S) { const v = S[k];
+      if (typeof v === 'string') { if (v[0] === '#') T[k] = seasonCol(v, O, k, w); }
+      else if (v && typeof v === 'object') { const O2 = {}; for (const n in O) if (O[n] && O[n][k]) O2[n] = O[n][k]; for (const j in v) if (typeof v[j] === 'string' && v[j][0] === '#') T[k][j] = seasonCol(v[j], O2, j, w); } } /* (one level of nesting: GRASS_C's pairs, SB_TREE_C's palettes) */
+  }
+}
+
+// ---- the palettes ----
+// the storybook's own tables (storyArt sets them from SB_PAL; the season is laid over that)
+seasonTable(() => PAL, () => SB_PAL.PAL, {
+  winter: { grassLit: '#ffffff', grass: '#f8f5f2', grassDk: '#d4cfe2', moss: '#f3f0f3', mossLit: '#ffffff', stone: '#d9cfd4', stoneLit: '#eee8ec', stoneDk: '#b9abb6', barkLit: '#dcae98' },
+  spring: { grassLit: '#e0f3ae', grass: '#b6e08a', grassDk: '#80c18e', moss: '#9bd8a2', mossLit: '#c4eab6' },
+  autumn: { grassLit: '#efe3a6', grass: '#d6d48e', grassDk: '#aab37d', moss: '#b8c68c', mossLit: '#d9dda7' } });
+// (the walnut's and the oak's leaf in winter is never seen whole: coming from autumn it is the last withered leaves while
+// the snow comes, going into spring it is the first buds)
+const budOrWither = (k, wi) => w => ({ spring: SPR_LEAF[k], autumn: AUT_LEAF[k], winter: w.spring > w.autumn ? SPR_LEAF[k] : wi });
+const SPR_LEAF = { c: { dk: '#7cc399', mid: '#9ad5a7', lit: '#bfe5b6', sun: '#dcf1c8', hi: '#eaf6d8' }, b: { dk: '#5ea98a', mid: '#71b796', lit: '#88c7a3' },
+  o: { dk: '#e7a6b2', mid: '#f3c1c5', lit: '#fbdcd7', sun: '#fdeee6', hi: '#fff6f0' } }; /* (the oak in blossom) */
+const AUT_LEAF = { c: { dk: '#d0844b', mid: '#e6a45b', lit: '#f2c473', sun: '#f8db99', hi: '#fbe9bf' }, b: { dk: '#b5683f', mid: '#c57c4b', lit: '#d5955c' },
+  o: { dk: '#bf5c43', mid: '#d97a52', lit: '#eca06a', sun: '#f6c391', hi: '#fbdcb5' } }; /* (summer's oak is already peach: autumn deepens it) */
+seasonTable(() => CANOPY_C, () => SB_PAL.CANOPY_C, budOrWither('c', { dk: '#b47b5e', mid: '#c99873', lit: '#dbb791', sun: '#ead1b2', hi: '#f2e2cc' }));
+seasonTable(() => CANOPY_BACK_C, () => SB_PAL.CANOPY_BACK_C, budOrWither('b', { dk: '#9c6b58', mid: '#ab7c66', lit: '#bb8f78' }));
+seasonTable(() => BUSH_C, () => SB_PAL.BUSH_C, { /* the berry bush: a dark holly in winter, its berries still red */
+  winter: { dk: '#2b6a62', mid: '#3b7f72', lit: '#4f937e', sun: '#66a68b', hi: '#7fb699' },
+  spring: { dk: '#45977f', mid: '#62b390', lit: '#8fd2a3', sun: '#b5e3b6' },
+  autumn: { dk: '#3f857a', mid: '#5f9f86', lit: '#93bb8d', sun: '#c3cf98' } });
+seasonTable(() => EDGE_C, () => SB_PAL.EDGE_C, { /* the wood at the meadow's west end */
+  winter: { dk: '#3a6e70', mid: '#4b8180', lit: '#5d928b', sun: '#76a597' },
+  spring: { dk: '#4b9886', mid: '#66b295', lit: '#8ccaa6', sun: '#b0dcb4' },
+  autumn: { dk: '#a8684c', mid: '#c4875a', lit: '#dda870', sun: '#ecc794' } });
+seasonTable(() => OAK_C, () => SB_OAK_C, budOrWither('o', { dk: '#b0745e', mid: '#c48d73', lit: '#d6a98d', sun: '#e6c6ad', hi: '#f0dccb' }));
+// the background bands
+seasonTable(() => SB_BAND, null, {
+  winter: { mtn: '#cfbfe1', mtnLit: '#e5dbf0', foot: '#c4b0d3', fringe: '#4d8483', ridge: '#b2c2d5', ridgeF: '#a1b4cb', fir: '#3a7470', firLit: '#538f89',
+    tree: '#cbc3da', treeLit: '#ebe7f2', bloom: '#d7cadc', bloomLit: '#f1eaf2', meadowF: '#e7e9f3', meadowM: '#f0eef5', meadowN: '#f8f6f5' },
+  spring: { fringe: '#6aa894', ridge: '#8fc6ac', ridgeF: '#80ba9c', tree: '#62a88e', treeLit: '#8cc7a6', bloom: '#eab0bf', bloomLit: '#f6d3d6', meadowF: '#d3ecb0', meadowM: '#bfe49d', meadowN: '#d9f0a8' },
+  autumn: { foot: '#d1a0b9', fringe: '#7e9b79', ridge: '#a9b98e', ridgeF: '#9aad80', tree: '#df9858', treeLit: '#efbb7a', bloom: '#cc6c5c', bloomLit: '#e6917d', meadowF: '#e4dca4', meadowM: '#d9cf8b', meadowN: '#e8de9f' } });
+// the middle-distance trees: [mint, pink blossom, peach, teal]
+const FROST = { dk: '#c8c0d8', mid: '#dcd7e7', lit: '#eeecf4', sun: '#faf8fb', trunk: '#ad8579' };
+seasonTable(() => SB_TREE_C, null, {
+  winter: [FROST, Object.assign({}, FROST, { dk: '#d2c4d6', mid: '#e4dae6' }), Object.assign({}, FROST, { dk: '#cfc7d6' }), Object.assign({}, FROST, { dk: '#c2c4d8', mid: '#d7d9e7' })],
+  spring: [{ dk: '#79bf92', mid: '#98d2a2', lit: '#bde3b5', sun: '#d6efc8' }, { dk: '#eca8b6', mid: '#f5c1c6', lit: '#fbd8d6', sun: '#fdeae4' },
+    { dk: '#ebd2db', mid: '#f6e3e9', lit: '#fdf2f3', sun: '#fffaf8' }, { dk: '#62a98f', mid: '#7fbe9f', lit: '#a3d4b2', sun: '#c4e6c4' }],
+  autumn: [{ dk: '#dc8954', mid: '#eca466', lit: '#f5c385', sun: '#fadba8' }, { dk: '#cc685c', mid: '#de8476', lit: '#eda593', sun: '#f6c5b0' },
+    { dk: '#deaa50', mid: '#ecc468', lit: '#f6da8c', sun: '#fbe9b4' }, { dk: '#7f9f78', mid: '#99b68b', lit: '#b6cd9f', sun: '#d1e0b8' }] });
+seasonTable(() => SB_NEAR_C, null, { /* the near hedgerow's shrubs, and its grass clumps */
+  winter: { dk: '#6b988f', mid: '#83a99e', lit: '#9fbcb0', sun: '#bfd2c6', grass: '#d9c49a' },
+  spring: { dk: '#6fb894', mid: '#8fcca4', lit: '#b5e0b5', sun: '#d3eec6', grass: '#a6da8f' },
+  autumn: { dk: '#c9935a', mid: '#dcae6e', lit: '#ecca8e', sun: '#f5ddb0', grass: '#d8c27e' } });
+seasonTable(() => SB_FERN, null, { winter: { a: '#c6987a', b: '#ddb894' }, autumn: { a: '#cf8455', b: '#e4a56f' }, spring: { a: '#5fae8f', b: '#9ad6b0' } }); /* bracken dies back rust and straw */
+seasonTable(() => SHRUB_PAL, null, { /* the east meadow's shrubs */
+  winter: [['#3e7b73', '#5a9388'], ['#5c8e86', '#79a69b'], ['#8f849a', '#aca1b6']],
+  spring: [['#5cb48f', '#8bd3a3'], ['#f2c3ce', '#fde6ea'], ['#eda0b4', '#f9cfd8']],
+  autumn: [['#d98c55', '#eeb176'], ['#bab56b', '#d5ce8d'], ['#cd685c', '#e9927f']] });
+seasonTable(() => FAR_C, null, { /* the far wood east: [crown, lit] by row, and its firs */
+  winter: { c0: '#a3aac3', l0: '#c5c9dc', c1: '#bbbfd4', l1: '#dadce8', c2: '#d6d4e4', l2: '#efedf4', fir: '#3b7871', firLit: '#4f8c84' },
+  spring: { c1: '#62ad95', l1: '#86c4a8', c2: '#8ccfa6', l2: '#b2e0bc' },
+  autumn: { c0: '#b46f4e', l0: '#c98a5c', c1: '#d48d56', l1: '#e6ac6c', c2: '#e8b264', l2: '#f4cd85', fir: '#3b7c73', firLit: '#4f8e85' } });
+// the dynamic grass, reeds and flowers (07_dynamic.js, defined after this file: looked up when the season is applied)
+seasonTable(() => GRASS_C, null, {
+  winter: { back: '#eeebf2', front: '#fcfaf7', base: '#f4f1f3', gold: ['#fcfaf7', '#fcfaf7'], tuft: ['#d9bf8e', '#c8a979'], tuftF: ['#ddc59c', '#ccb185'] },
+  spring: { back: '#a5d98f', front: '#88ca8d', base: '#a5d98f', tuft: ['#7cc292', '#62ae8e'], tuftF: ['#88ca8d', '#6cb48d'] },
+  autumn: { back: '#cdc985', front: '#babd79', base: '#cdc985', gold: ['#e9b65e', '#f3cf7a'], tuft: ['#c4a660', '#b39255'], tuftF: ['#c9ad6a', '#b79a5c'] } });
+seasonTable(() => REED_C, null, {
+  winter: { leaf: '#dcc69e', a: '#cdb186', b: '#c0a07a', cat: '#9a6a58' }, autumn: { leaf: '#c4bf7d', a: '#b3ab6b', b: '#a59a62', cat: '#a8664f' },
+  spring: { leaf: '#86cc94', a: '#6cb790', b: '#59a98b' } });
+
+// ---- the season itself ----
+function seasonNumbers(w) {
+  const S = SART, wi = w.winter, sp = w.spring, su = w.summer, au = w.autumn;
+  S.sum = su >= 0.999;
+  S.snow = clamp(wi * 1.4); S.leaf = su + 0.86 * sp + 0.8 * au; S.midLeaf = 1 - 0.24 * wi; S.bare = smoothstep(0.25, 0.8, wi);
+  S.grassH = su + 0.88 * sp + au + 0.42 * wi; S.tufts = 1 - 0.7 * wi; S.dry = wi + 0.45 * au;
+  S.turfFl = su + 2 * sp + 0.4 * au; S.litter = au * (1 - S.snow); S.bloom = sp; S.split = au + wi;
+  S.snowline = su * 999 + sp * 152 + au * 168 + wi * 112; /* (the peaks top out near 186) */
+}
+function seasonArt(repaint) {
+  const w = SEASON.w; seasonNumbers(w);
+  if (!STORY.on) return;
+  seasonApply(w);
+  if (repaint) STORY.repaint();
+}
+{ const S0 = storyArt; storyArt = on => { S0(on); if (on) seasonArt(false); }; } /* (STORY.set repaints after this) */
+SEASON.on(() => seasonArt(STORY.on)); /* at boot (before the storybook is on: numbers only) and whenever the season turns */
+
+// ---- snow: cut card lying along a top edge ----
+// pts: the edge (left to right or right to left), th: the snow's depth at each point. The sheet stands up off the edge
+// by th (a little lumpy), runs half that down over it, and has a cool lilac shade sheet along its underside.
+function snowRibbon(g, pts, th, d = 0.45, seed = 0) {
+  const n = pts.length; if (n < 2) return; let any = 0; for (const t of th) if (t > 0.4) { any = 1; break; } if (!any) return;
+  const U = [], D = [], M = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    let nx = dy, ny = -dx; if (ny > 0) { nx = -nx; ny = -ny; } /* (the normal that points up) */
+    const [x, y] = pts[i], t = th[i], tu = t * (0.88 + 0.16 * Math.sin(x * 0.17 + seed) + 0.08 * Math.sin(x * 0.51 + seed * 2.3));
+    U.push([x + nx * tu, y + ny * tu]); D.push([x - nx * t * 0.5, y - ny * t * 0.5]); M.push([x - nx * t * 0.05, y - ny * t * 0.05]);
+  }
+  const P = new Path2D(); P.moveTo(U[0][0], U[0][1]); for (let i = 1; i < n; i++) P.lineTo(U[i][0], U[i][1]); for (let i = n - 1; i >= 0; i--) P.lineTo(D[i][0], D[i][1]); P.closePath();
+  pfill(g, P, SNOW.body, d);
+  const Q = new Path2D(); Q.moveTo(D[0][0], D[0][1]); for (let i = 1; i < n; i++) Q.lineTo(D[i][0], D[i][1]); for (let i = n - 1; i >= 0; i--) Q.lineTo(M[i][0], M[i][1]); Q.closePath();
+  g.fillStyle = SNOW.shade; g.fill(Q);
+}
+// snow along a top line y = f(x) from x0 to x1, its depth T, tapering off at the ends over e
+function snowAlong(g, x0, x1, f, T, e = 8, step = 4, seed = 0) {
+  const pts = [], th = []; for (let x = x0; ; x += step) { const xx = Math.min(x, x1); pts.push([xx, f(xx)]); th.push(T * smoothstep(0, e, xx - x0) * smoothstep(0, e, x1 - xx)); if (xx >= x1) break; }
+  snowRibbon(g, pts, th, 0.45, seed);
+}
+// snow along the upper edge of a limb ([x, y] centre line, widths): only where it runs flat enough to hold it
+function limbSnow(g, pts0, ws0, T, seed = 0) {
+  const [pts, ws] = pts0.length >= 3 ? subdivPoly(pts0, ws0, 8) : [pts0, ws0], n = pts.length, E = [], th = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    let nx = dy, ny = -dx; if (ny > 0) { nx = -nx; ny = -ny; }
+    const w = ws[i] / 2, u = i / (n - 1); E.push([pts[i][0] + nx * (w - 0.6), pts[i][1] + ny * (w - 0.6)]);
+    th.push(T * smoothstep(0.42, 0.82, -ny) * smoothstep(0.08, 0.2, u) * (1 - smoothstep(0.86, 1, u)) * Math.min(1, ws[i] / 9));
+  }
+  snowRibbon(g, E, th, 0.4, seed);
+}
+// the top of a closed outline, sampled left to right ([x, y] pairs)
+function topContour(pts, n = 14) {
+  let x0 = 1e9, x1 = -1e9; for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); }
+  const out = [];
+  for (let k = 0; k <= n; k++) { const x = lerp(x0 + 1.5, x1 - 1.5, k / n); let y = 1e9;
+    for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; if ((a[0] - x) * (b[0] - x) > 0 || a[0] === b[0]) continue; const t = (x - a[0]) / (b[0] - a[0]); y = Math.min(y, lerp(a[1], b[1], t)); }
+    if (y < 1e9) out.push([x, y]); }
+  return out;
+}
+// snow on a stone: along its top, where the top is flat enough
+function stoneSnow(g, pts, T) {
+  const C = topContour(pts), n = C.length; if (n < 3) return; const th = [];
+  for (let i = 0; i < n; i++) { const a = C[Math.max(0, i - 1)], b = C[Math.min(n - 1, i + 1)], sl = Math.abs((b[1] - a[1]) / ((b[0] - a[0]) || 1)); th.push(T * (1 - smoothstep(0.55, 1.3, sl)) * smoothstep(0, 0.12, i / (n - 1)) * smoothstep(0, 0.12, 1 - i / (n - 1))); }
+  snowRibbon(g, C, th, 0.4, pts[0][0]);
+}
+// snow caps on round crowns: a crescent of snow along the top of every lobe whose top isn't under another lobe
+// (L: [x, y, rx, ry])
+function snowCaps(g, L, k = 1) {
+  const P = new Path2D(); let n = 0;
+  for (let i = 0; i < L.length; i++) { const [x, y, rx, ry] = L[i]; if (rx < 2.5) continue; const tx = x, ty = y - ry * 0.96;
+    let hid = false; for (let j = 0; j < L.length && !hid; j++) { if (j === i) continue; const [x2, y2, rx2, ry2] = L[j]; const u = (tx - x2) / rx2, v = (ty - y2) / ry2; if (u * u + v * v < 0.92) hid = true; }
+    if (hid) continue; const o = ry * (0.12 + 0.22 * k);
+    P.moveTo(x - rx * Math.cos(0.42), y - ry * Math.sin(0.42)); P.ellipse(x, y, rx * 1.01, ry * 1.01, 0, PI + 0.42, TAU - 0.42); P.ellipse(x, y + o, rx * 0.97, ry * 0.97, 0, TAU - 0.5, PI + 0.5, true); P.closePath(); n++; }
+  if (n) pfill(g, P, SNOW.body, 0.3);
+}
+// a twig fork at a bare limb's tip: two or three thin twigs fanning on from its line
+function twigFork(P, tip, prev, w, len, seed = 0) {
+  let dx = tip[0] - prev[0], dy = tip[1] - prev[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+  for (const [a, k] of [[-0.5, 0.95], [0.42, 0.8], [0.02 + (seed % 3 - 1) * 0.1, 0.55]]) {
+    const ca = Math.cos(a), sa = Math.sin(a), ux = dx * ca - dy * sa, uy = dx * sa + dy * ca - 0.18, L = len * k;
+    const m = [tip[0] + ux * L * 0.5, tip[1] + uy * L * 0.5 - 1.5], e = [tip[0] + ux * L, tip[1] + uy * L - 4];
+    taperPath(P, [[tip[0] - dx * 2, tip[1] - dy * 2], m, e], Math.max(1.8, w * 0.75), 0.9);
+  }
+}
+
+// ---- the walnut and the oak: a crown that thins in autumn, smaller in spring, bare in winter ----
+// a crown's lobes as the leaf thins: each of the walnut's pads shrinks toward the point of the limb that holds it (so it
+// stays one clump, on its branch, never floating); the oak's crown, one big mass, loses lobes and the rest shrink a little
+const PAD_AT = new Map();
+function padAnchor(L, limbs = TREE.limbs) {
+  let a = PAD_AT.get(L); if (a) return a; const [cx, cy] = L; let best = 1e9;
+  for (const l of limbs) for (let i = 0; i < l.pts.length - 1; i++) { const [x0, y0] = l.pts[i], [x1, y1] = l.pts[i + 1], dx = x1 - x0, dy = y1 - y0, t = clamp(((cx - x0) * dx + (cy - y0) * dy) / (dx * dx + dy * dy || 1));
+    const x = x0 + dx * t, y = y0 + dy * t, d = Math.hypot(x - cx, y - cy); if (d < best) { best = d; a = [x, y - 6]; } }
+  PAD_AT.set(L, a); return a;
+}
+function crownLobes(L, k = SART.leaf) {
+  if (k >= 0.999) return L;
+  const bud = SEASON.w.spring > SEASON.w.autumn, ke = bud ? k : Math.max(k, 0.72), f = clamp((k - 0.3) / 0.5); /* (leafing out, every clump grows from a bud on its limb; losing its leaf, whole clumps drop, one here, one there, and the rest stay full enough to read as leaf) */
+  const near = (l, limbs) => { const [ax, ay] = padAnchor(l, limbs), [x, y, r, t] = l; return [ax + (x - ax) * ke, ay + (y - ay) * ke, r * ke, t]; };
+  if (L !== OAK.crown) { const i = CANOPY.indexOf(L); if (!bud && i >= 0 && hash1(i * 5.1 + 2) > f * 1.15) return [];
+    const [ax, ay] = padAnchor(L[0]); return L.map(([x, y, r, t]) => [ax + (x - ax) * ke, ay + (y - ay) * ke, r * ke, t]); }
+  if (k >= 0.75) return L; /* (the oak: full through autumn and spring; as winter comes it loses lobes and the rest draw in toward their limbs) */
+  return bud ? L.map(l => near(l, OAK.limbs)) : L.filter((l, i) => hash1(i * 7.3) < f * 1.2).map(l => near(l, OAK.limbs));
+}
+// the tip of a limb: in leaf, a tuft of leaves; bare, a fork of twigs
+function limbTip(g, l, r, C) {
+  const n = l.pts.length, tip = l.pts[n - 1], prev = l.pts[n - 2], k = SART.leaf;
+  if (k >= 0.3) { sbTipTuft(g, tip, prev, k >= 0.999 ? r : r * (0.45 + 0.55 * k), C); return; }
+  const P = new Path2D(); twigFork(P, tip, prev, l.w[n - 1], 26, n); pfill(g, P, PAL.bark, 0.4);
+}
+// the walnut, bare: its twig sprigs as paper (drawn before the limbs, which then cover their roots)
+function walnutTwigs(g) {
+  const P = new Path2D(); TREE.twigs.forEach((t, i) => { const n = t.pts.length; taperPath(P, t.pts, t.w0 * 0.9, 1.6); twigFork(P, t.pts[n - 1], t.pts[n - 2], 1.8, 14, i); }); pfill(g, P, PAL.bark, 0.4);
+}
+// snow along the upper edges of a tree's limbs
+function treeSnow(g, limbs, from = 1) { const T = 6 * SART.snow; if (T < 0.5) return; for (let i = from; i < limbs.length; i++) limbSnow(g, limbs[i].pts, limbs[i].w, T, i * 3.7); }
+// the walnut's front clumps and crown pads: none while bare
+const walnutBare = () => SART.leaf < 0.3;
+
+// ---- the props: snow on their tops ----
+const snowT = k => SART.snow * k;
+{ const S0 = drawStump; drawStump = g => { S0(g); if (!STORY.on || SART.snow < 0.02) return;
+  const s = SCN.stump, x = s.x, rx = s.w / 2, cy = s.top + 2, pts = [], th = [];
+  for (let i = 0; i <= 16; i++) { const a = PI + i / 16 * PI; pts.push([x + Math.cos(a) * rx * 1.02, cy + Math.sin(a) * 6.5]); th.push(snowT(5.5) * Math.pow(Math.sin(i / 16 * PI), 0.5)); }
+  snowRibbon(g, pts, th, 0.45, 3); }; }
+{ const L0 = drawLog; drawLog = g => { L0(g); if (!STORY.on || SART.snow < 0.02) return; const l = SCN.log; snowAlong(g, l.x0 + 8, l.x1 - 2, x => logTop(clamp(x, l.x0 + 14, l.x1 - 6)) + 1, snowT(5), 14, 5, 1); }; }
+{ const P0 = drawPost; drawPost = g => { P0(g); if (!STORY.on || SART.snow < 0.02) return; const x = SCN.post.x, t = SCN.post.top; snowAlong(g, x - 14.5, x + 14.5, () => t - 0.5, snowT(4.5), 5, 2.5, 2); }; }
+{ const W0 = drawWall; drawWall = g => { W0(g); if (!STORY.on || SART.snow < 0.02) return; const W1 = SCN.wall; snowAlong(g, W1.x0 - 2, W1.x1 + 2, x => SURFMAP.wall.top(clamp(x, W1.x0 + 6, W1.x1 - 4)) + 1, snowT(6.5), 10, 4, 4); }; }
+{ const S0 = stone; stone = (g, p, o) => { S0(g, p, o); if (STORY.on && SART.snow > 0.02) stoneSnow(g, p, snowT(4.5)); }; }
+{ const P0 = pebble; pebble = (g, x, rx, ry) => { P0(g, x, rx, ry); if (!STORY.on || SART.snow < 0.02) return; const y = groundAt(x) - ry * 0.45, pts = [], th = [];
+  for (let i = 0; i <= 8; i++) { const a = PI + i / 8 * PI; pts.push([x + Math.cos(a) * rx, y + Math.sin(a) * ry * 0.8]); th.push(snowT(2.2) * Math.sin(i / 8 * PI)); } snowRibbon(g, pts, th, 0.3, x); }; }
+{ const B0 = drawBath; drawBath = g => { B0(g); if (!STORY.on || SART.snow < 0.02) return; const { x, rim } = SCN.bath, k = 1.36;
+  const pts = [[x - 46 * k, rim + 0.5 * k], [x - 44 * k, rim - 1.2 * k], [x + 44 * k, rim - 1.2 * k], [x + 46 * k, rim + 0.5 * k]], P = [], th = [];
+  for (let i = 0; i < pts.length - 1; i++) for (let j = 0; j < 8; j++) { const u = j / 8; P.push([lerp(pts[i][0], pts[i + 1][0], u), lerp(pts[i][1], pts[i + 1][1], u)]); } P.push(pts[3]);
+  P.forEach(([px]) => th.push(snowT(4) * smoothstep(0, 10, px - (x - 46 * k)) * smoothstep(0, 10, x + 46 * k - px))); snowRibbon(g, P, th, 0.4, 5); }; }
+{ const F0 = drawFeederPost; drawFeederPost = g => { F0(g); if (!STORY.on || SART.snow < 0.02) return; const { x, roof } = SCN.feeder, pts = [], th = [];
+  for (let i = 0; i <= 24; i++) { const u = i / 24, px = x - 51 + u * 102, py = roof + 17.5 - (1 - Math.abs(u - 0.5) * 2) * 25.5; pts.push([px, py]); th.push(snowT(5) * smoothstep(0, 0.1, u) * smoothstep(0, 0.1, 1 - u)); }
+  snowRibbon(g, pts, th, 0.45, 6); }; }
+{ const F0 = drawFence; drawFence = g => { F0(g); if (!STORY.on || SART.snow < 0.02) return; const F = SCN.fence;
+  for (const y of [F.top, F.top + 30]) snowAlong(g, F.x0 - 8, F.x1 + 8, () => y + 0.5, snowT(y === F.top ? 4 : 3.2), 6, 5, y);
+  for (const px of F.posts) snowRibbon(g, [[px - 5.5, F.top - 3], [px, F.top - 9], [px + 5.5, F.top - 3]], [snowT(1), snowT(3.2), snowT(1)], 0.35, px); }; }
+{ const A0 = drawAnthill; drawAnthill = g => { A0(g); if (!STORY.on || SART.snow < 0.02) return; const { x, r } = SCN.ants, gy = groundAt(x) + 3, pts = [], th = [];
+  for (let i = 0; i <= 14; i++) { const u = i / 14; /* (the dome's outline: two cubic arcs, as antDome draws it) */
+    const [P0, P1, P2, P3] = u < 0.5 ? [[x - r, gy], [x - r * 0.72, gy - ANT_H * 0.62], [x - r * 0.4, gy - ANT_H], [x, gy - ANT_H]] : [[x, gy - ANT_H], [x + r * 0.42, gy - ANT_H], [x + r * 0.74, gy - ANT_H * 0.6], [x + r, gy]];
+    const s = u < 0.5 ? u * 2 : u * 2 - 1, is = 1 - s;
+    pts.push([is * is * is * P0[0] + 3 * is * is * s * P1[0] + 3 * is * s * s * P2[0] + s * s * s * P3[0], is * is * is * P0[1] + 3 * is * is * s * P1[1] + 3 * is * s * s * P2[1] + s * s * s * P3[1]]);
+    th.push(snowT(4.5) * Math.pow(Math.sin(u * PI), 0.8)); }
+  snowRibbon(g, pts, th, 0.4, 7); }; }
+{ const D0 = drawDust; drawDust = g => { if (STORY.on && SART.snow > 0.55) return; D0(g); }; } /* (a bare patch of sand: under the snow in winter) */
+
+// ---- the sunflowers: dry seed heads in winter (the finches still come for the seed), deeper gold in autumn ----
+const SUNF_MAP = new Map(); let SUNF_KEY = '';
+const SUNF_C = { stalk: '#5fa48a', leafA: '#5aa58b', leafB: '#80c39d', back: '#6aae93', pet: '#f2b944', pet2: '#fbd773', disc: '#9a6450', seed: '#c38a66' };
+const SUNF_O = {
+  winter: { stalk: '#bf9d74', leafA: '#a98262', leafB: '#c7a67e', back: '#a98466', pet: '#b9875e', pet2: '#cfa47a', disc: '#7a4c46', seed: '#9c6c56' },
+  autumn: { stalk: '#8faa78', leafA: '#9aa56c', leafB: '#b6bb82', back: '#93a674', pet: '#eb9e3e', pet2: '#f6c15c', disc: '#8a5446' } };
+function sunfMap() { const key = SEASON.key; if (key === SUNF_KEY) return SUNF_MAP; SUNF_KEY = key; SUNF_MAP.clear();
+  for (const k in SUNF_C) { const v = seasonCol(SUNF_C[k], SUNF_O, k, SEASON.w); if (v !== SUNF_C[k]) SUNF_MAP.set(SUNF_C[k], v); } return SUNF_MAP; }
+// a context that paints the sunflower's colours as the season's
+function recolorCtx(g, map) {
+  if (!g._rc) { const bound = {}; g._rc = { map: null, p: new Proxy(g, {
+    get(t, k) { const v = t[k]; return typeof v === 'function' ? (bound[k] || (bound[k] = v.bind(t))) : v; },
+    set(t, k, v) { if (k === 'fillStyle' && typeof v === 'string') { const m = g._rc.map.get(v); if (m) v = m; } t[k] = v; return true; } }) }; }
+  g._rc.map = map; return g._rc.p;
+}
+{ const D0 = drawSunflower; drawSunflower = (ctx, s, look) => {
+  if (!STORY.on || SART.sum) { D0(ctx, s, look); return; }
+  const m = sunfMap(), dry = SEASON.at('winter') > 0.5;
+  D0(m.size ? recolorCtx(ctx, m) : ctx, s, dry ? [look[0] * 0.8, look[1] === 0 ? 2 : look[1]] : look); /* (gone to seed, the heads droop) */
+  if (SART.snow > 0.05) { const [hx, hy] = sunHead(s), R = 9 * look[0] * (dry ? 0.8 : 1); snowRibbon(ctx, [[hx - R * 0.8, hy - R * 0.25], [hx - R * 0.3, hy - R * 0.62], [hx + R * 0.3, hy - R * 0.62], [hx + R * 0.8, hy - R * 0.25]], [0.5, snowT(3.2), snowT(3.2), 0.5], 0.3, s.x); }
+}; }
+
+// ---- the middle-distance trees through the year ----
+// broadleaves take the season's palette; in winter their crowns are smaller and frosted, with bare branches drawn over
+// them reaching out past the frost. Pines keep their green (and wear shelves of snow in winter).
+const PINE_C = { dk: '#3f7d74', lit: '#5d9a8c' };
+const PINE_SHELF = [[-170, 8, -150], [-148, 16, -124], [-122, 24, -96], [-94, 32, -66], [-64, 38, -36]]; // [apex y, tip x, tip y] of each tier of TREE_MOTIF.pine
+function midTreeSeason(g, m, L, x, base, s, flip, C, back) {
+  const fx = flip ? -s : s;
+  if (m.fir) {
+    const P = SART.split > 0.5 ? (back ? { dk: sbHz(PINE_C.dk, 0.22), lit: sbHz(PINE_C.lit, 0.22), trunk: C.trunk } : Object.assign({ trunk: C.trunk }, PINE_C)) : C;
+    withShadow(g, 0.7, () => motifTree(g, m, x, base, s, flip, P, 0));
+    if (SART.snow > 0.05) { const S = new Path2D(), k = SART.snow;
+      for (const [ya, xt, yt] of PINE_SHELF) { const tx = xt * 0.8, ty = lerp(ya, yt, 0.8); const p = mapPts([[0, ya - 1], [tx, ty], [tx * 0.72, ty + 1.6], [0, ya + 3 + 3 * k], [-tx * 0.72, ty + 1.6], [-tx, ty]], x, base, fx, s); polyPts(S, p); }
+      pfill(g, S, SNOW.body, 0.35); }
+    return;
+  }
+  const lobes = (L || m.lobes).map(([dx, dy, r, t]) => [dx, dy, r * SART.midLeaf, t]);
+  withShadow(g, 0.7, () => motifTree(g, Object.assign({}, m, { lobes }), x, base, s, flip, C, 0));
+  if (SART.bare < 0.2 || !m.trunk) return;
+  // bare branches: from the trunk's fork out to every lobe, each ending in a little fork of twigs past the frost
+  const P = new Path2D(), fy = base - 56 * s, k = SART.bare, src = L || m.lobes;
+  src.forEach(([dx, dy, r], i) => { const ex = x + dx * fx * 1.05, ey = base + (dy - r * 0.35) * s, mx = lerp(x, ex, 0.45), my = lerp(fy, ey, 0.55) + 6 * s;
+    taperPath(P, [[x + (i % 2 ? 2 : -2) * s, fy + 8 * s], [mx, my], [ex, ey]], 4.2 * s, 1.4 * s);
+    const a = Math.atan2(ey - my, ex - mx); for (const da of [-0.55, 0.5]) { const l = (r * 0.55 + 6) * s * k; taperPath(P, [[ex, ey], [ex + Math.cos(a + da) * l, ey + Math.sin(a + da) * l - 2 * s]], 1.6 * s, 0.7); } });
+  pfill(g, P, C.trunk, 0.4);
+}
+
+// ---- the oak, bare: its leader runs on up in two tapering limbs, and sprigs of twigs rise off every limb ----
+const OAK_TOP = [[[3846, -250], [3838, -300], [3826, -338]], [[3852, -252], [3868, -296], [3886, -324]], [[3844, -256], [3850, -300], [3852, -350]]];
+function oakCrownBare(g) {
+  const gy = OAK.gy, P = new Path2D();
+  OAK_TOP.forEach((L, i) => { const pts = L.map(([x, y]) => [x, gy + y]); taperPath(P, pts, i === 2 ? 11 : 13, 3); const n = pts.length; twigFork(P, pts[n - 1], pts[n - 2], 3, 22, i); });
+  OAK.limbs.forEach((l, i) => { if (!i) return; for (const j of [1, 2]) { const a = l.pts[j], b = l.pts[j + 1], dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+    const x0 = lerp(a[0], b[0], 0.5), y0 = lerp(a[1], b[1], 0.5) - l.w[j] * 0.3, vx = ux * 0.55, vy = -0.85, L = 26 + (i + j) % 3 * 6;
+    taperPath(P, [[x0, y0], [x0 + vx * L * 0.5 + ux * 4, y0 + vy * L * 0.5], [x0 + vx * L + ux * 8, y0 + vy * L]], 4.5, 1); } });
+  pfill(g, P, PAL.bark, 0.45);
 }
 
 // ===== 07_dynamic.js =====
@@ -2973,7 +3347,7 @@ function initGrass() {
   tufts(GRASS.front, 260, 520, 8, 12, x => wet(x) || feet(x), true);
   for (const k of ['back', 'front', 'base']) GRASS[k].sort((p, q) => p.x - q.x);
   // little paper flowers on the turf, on short stems: [x, height, colour]
-  GFLOW.length = 0; DETAILS.forEach(([x, d, kind], di) => { if (di % 3 || isWater(x) || isWater(x + 8) || (kind !== 'clov' && kind !== 'seed')) return; GFLOW.push([x, 6 + (d % 5), di % 2]); });
+  GFLOW.length = 0; DETAILS.forEach(([x, d, kind], di) => { if (isWater(x) || isWater(x + 8) || (kind !== 'clov' && kind !== 'seed')) return; GFLOW.push([x, 6 + (d % 5), di % 2, di % 3 ? 1 + hash1(di) : 0]); }); /* (tier 0: summer's; the rest come out in spring, 06d) */
   GFLOW.sort((p, q) => p[0] - q[0]);
 }
 const GFLOW = [];
@@ -2985,11 +3359,12 @@ function tooth(P, xa, ya, xm, ym, xb, yb, k = 0) {
 function blade(P, bx, by, hw, cx, cy, tx, ty) { P.moveTo(bx - hw, by); P.quadraticCurveTo(cx - hw * 0.4, cy, tx, ty); P.quadraticCurveTo(cx + hw * 0.4, cy, bx + hw, by); P.closePath(); }
 function drawGrass(ctx, list, front) {
   const x0 = View.cx - View.hw - 30, x1 = View.cx + View.hw + 30, t = W.t, dt = W.fdt || 0.016, kind = list === GRASS.base ? 'base' : front ? 'front' : 'back';
-  const F = new Path2D(), G = [new Path2D(), new Path2D()], T = [new Path2D(), new Path2D()]; let gold = 0, tf = 0;
+  const F = new Path2D(), G = [new Path2D(), new Path2D()], T = [new Path2D(), new Path2D()], gh = SART.grassH, drift = SART.snow > 0.5; let gold = 0, tf = 0; /* (the season's grass: 06d) */
   let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].x < x0 - 20) lo = m + 1; else hi = m; } // binary search start
   for (let i = lo; i < list.length; i++) {
     const b = list[i]; if (b.x > x1) break;
     if (b.n) { // a tuft that sways and parts
+      if (b.seed > SART.tufts) continue; /* (winter: only a few dry tufts poke through the snow) */
       const by = groundAt(b.x) + 2; let push = 0;
       for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
       b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, dt);
@@ -2999,7 +3374,8 @@ function drawGrass(ctx, list, front) {
         blade(T[j % 2], bx, by, front ? 1.6 : 2, cx, cy, tx, ty); }
       tf++; continue;
     }
-    const xa = b.x - 0.5, xb = b.x + b.w + 0.5, xm = b.x + b.w / 2 + b.lean, ya = groundAt(xa) + b.dy, yb = groundAt(xb) + b.dy, ym = groundAt(xm) - b.h;
+    const xa = b.x - 0.5, xb = b.x + b.w + 0.5, xm = b.x + b.w / 2 + b.lean, ya = groundAt(xa) + b.dy, yb = groundAt(xb) + b.dy, ym = groundAt(xm) - b.h * gh;
+    if (drift) { F.moveTo(xa, ya); F.quadraticCurveTo(xa + 0.5, ym, xm, ym); F.quadraticCurveTo(xb - 0.5, ym, xb, yb); F.closePath(); continue; } /* (winter: soft drifts of snow, not teeth) */
     tooth(F, xa, ya, xm, ym, xb, yb);
     if (b.gold) { tooth(G[b.gold - 1], xa, ya, xm, ym, xb, yb, 0.55); gold++; }
   }
@@ -3011,7 +3387,8 @@ function drawGrass(ctx, list, front) {
 // the little flowers on the turf stand in front of the back fringe: a short stem and five round petals
 function drawTurfFlowers(ctx, x0, x1) {
   const S = new Path2D(), P = [new Path2D(), new Path2D()], C = new Path2D(); let n = 0;
-  for (const [x, h, c] of GFLOW) { if (x < x0 || x > x1) continue; const gy = groundAt(x), y = gy - h; n++;
+  const fl = SART.turfFl; if (fl <= 0.02) return;
+  for (const [x, h, c, tier] of GFLOW) { if (x < x0 || x > x1 || (tier ? tier > fl : fl < 1 && hash1(x) > fl)) continue; const gy = groundAt(x), y = gy - h; n++;
     S.moveTo(x - 0.7, gy + 2); S.lineTo(x - 0.3, y); S.lineTo(x + 0.3, y); S.lineTo(x + 0.7, gy + 2); S.closePath();
     for (let k = 0; k < 5; k++) { const a = k / 5 * TAU - PI / 2, px = x + Math.cos(a) * 2, py = y + Math.sin(a) * 1.7; P[c].moveTo(px + 1.4, py); P[c].arc(px, py, 1.4, 0, TAU); }
     C.moveTo(x + 1, y); C.arc(x, y, 1, 0, TAU); }
@@ -3024,6 +3401,7 @@ const REED_LIST = [[1686, 96, -0.08, 1, 2.2], [1690, 72, 0.05, 0, 1.8], [1695, 1
   [1752, 88, -0.07, 0, 2], [1760, 74, 0.05, 1, 1.9], [1768, 94, -0.03, 0, 2.2], [1776, 62, 0.09, 0, 1.7],
   [2318, 82, 0.06, 0, 1.9], [2324, 108, -0.05, 1, 2.3], [2329, 70, 0.1, 0, 1.8], [2334, 120, -0.02, 1, 2.5], [2339, 90, 0.07, 0, 2], [2343, 64, -0.1, 0, 1.7], [2347, 100, 0.03, 1, 2.2],
   [2351, 76, -0.06, 0, 1.9], [2355, 114, 0.05, 0, 2.4], [2359, 86, -0.08, 1, 2], [2362, 68, 0.04, 0, 1.8]];
+const REED_C = { leaf: '#78bf8c', a: '#5fa58a', b: '#4e9a86', cat: '#c07a6c' }; // (straw in winter: 06d)
 function initReeds() { REED_LIST.forEach(([x, h, lean, cat, w], i) => REEDS.push({ x, h, lean, ph: i * 1.7 % TAU, cat: !!cat, w })); }
 function reedGeom(r) {
   const by = Math.min(groundAt(r.x), W.waterY + 6) + 2; const a = r.lean + windAt(r.x) * 0.22 * (0.7 + 0.3 * Math.sin(W.t * 1.7 + r.ph)) + r.b * 0.5;
@@ -3047,7 +3425,13 @@ function drawReeds(ctx, mirror) {
     if (r.cat) { const kx = lerp(r.x, tx, 0.8), ky = lerp(by, ty, 0.8), ca = a * 0.7 + Math.sin(a * 0.5) * 0.3; Ct.moveTo(kx + Math.cos(ca) * 3.2, ky + Math.sin(ca) * 3.2); Ct.ellipse(kx, ky, 3.2, 10, ca, 0, TAU); }
   }
   if (!any) return;
-  const sb = STORY.on; pfill(ctx, L, sb ? '#78bf8c' : '#4d6a2c', 0.4); pfill(ctx, A[0], sb ? '#5fa58a' : '#5e7333', 0.4); pfill(ctx, A[1], sb ? '#4e9a86' : '#53692e', 0.4); pfill(ctx, Ct, sb ? '#c07a6c' : '#5a3a22', 0.5);
+  const sb = STORY.on; pfill(ctx, L, sb ? REED_C.leaf : '#4d6a2c', 0.4); pfill(ctx, A[0], sb ? REED_C.a : '#5e7333', 0.4); pfill(ctx, A[1], sb ? REED_C.b : '#53692e', 0.4); pfill(ctx, Ct, sb ? REED_C.cat : '#5a3a22', 0.5);
+}
+// a flower gone to seed: a straw stalk and a small brown head (a cap of snow on it in winter)
+function drySeedHead(ctx, St, tx, ty, a, f) {
+  ctx.fillStyle = '#cfb08a'; ctx.fill(St);
+  const H = new Path2D(), r = f.kind === 'daisy' ? 2.4 : 1.9; H.ellipse(tx, ty, r, r * (f.kind === 'butter' ? 1.5 : 1.1), a, 0, TAU); pfill(ctx, H, f.kind === 'violet' ? '#a98270' : '#b48a66', 0.25);
+  if (SART.snow > 0.05) { ctx.fillStyle = SNOW.body; ctx.beginPath(); ctx.ellipse(tx + Math.sin(a) * r * 0.5, ty - Math.cos(a) * r * 0.55, r * 1.2, r * 0.8, a, PI, TAU); ctx.fill(); }
 }
 // wildflowers: [x, stem height, kind 0 daisy / 1 buttercup / 2 violet, lean]
 const FLOWER_LIST = [[1056, 18, 0, 0.05], [1068, 26, 1, -0.1], [1081, 15, 2, 0.08], [1097, 30, 0, -0.04], [1110, 22, 1, 0.12], [1128, 17, 0, -0.08], [1146, 28, 2, 0.02], [1163, 20, 0, 0.1],
@@ -3066,7 +3450,9 @@ function drawFlowers(ctx) {
     let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, W.fdt || 0.016);
     const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0); // load: a small bird clinging to it
     const tx = f.x + Math.sin(a) * f.h, ty = by - Math.cos(a) * f.h;
-    const sb = STORY.on, St = new Path2D(); blade(St, f.x, by, 0.9, f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.fillStyle = sb ? '#5fa58a' : '#5b7a30'; ctx.fill(St); // a tapered paper stem
+    const sb = STORY.on, St = new Path2D(); blade(St, f.x, by, 0.9, f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty);
+    if (sb && SART.dry > 0.02 && hash1(f.x * 0.37) < SART.dry) { drySeedHead(ctx, St, tx, ty, a, f); continue; } /* (gone to seed: the season, 06d) */
+    ctx.fillStyle = sb ? '#5fa58a' : '#5b7a30'; ctx.fill(St); // a tapered paper stem
     if (f.kind === 'daisy') { ctx.fillStyle = sb ? '#fff3ea' : '#f4f1e6'; for (let k = 0; k < 8; k++) { const aa = k / 8 * TAU + f.ph; ctx.beginPath(); ctx.ellipse(tx + Math.cos(aa) * 3, ty + Math.sin(aa) * 1.6, 2.4, 1, aa, 0, TAU); ctx.fill(); } ctx.fillStyle = sb ? '#f2b84b' : '#e8c23a'; ctx.beginPath(); ctx.arc(tx, ty, 1.6, 0, TAU); ctx.fill(); }
     else if (f.kind === 'butter') { ctx.fillStyle = sb ? '#f6a7b8' : '#f2cf2e'; ctx.beginPath(); ctx.ellipse(tx, ty, 3.4, 2.2, a, 0, TAU); ctx.fill(); ctx.fillStyle = sb ? '#fbd3dc' : 'rgba(255,255,220,0.7)'; ctx.beginPath(); ctx.ellipse(tx - 0.8, ty - 0.6, 1.8, 1.1, a, 0, TAU); ctx.fill(); }
     else { ctx.fillStyle = sb ? '#c4a3e6' : '#8a6cc4'; for (let k = 0; k < 5; k++) { const aa = k / 5 * TAU; ctx.beginPath(); ctx.arc(tx + Math.cos(aa) * 1.8, ty + Math.sin(aa) * 1.4, 1.6, 0, TAU); ctx.fill(); } ctx.fillStyle = '#f0e070'; ctx.beginPath(); ctx.arc(tx, ty, 0.8, 0, TAU); ctx.fill(); }

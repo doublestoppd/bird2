@@ -139,7 +139,7 @@ function initGrass() {
   tufts(GRASS.front, 260, 520, 8, 12, x => wet(x) || feet(x), true);
   for (const k of ['back', 'front', 'base']) GRASS[k].sort((p, q) => p.x - q.x);
   // little paper flowers on the turf, on short stems: [x, height, colour]
-  GFLOW.length = 0; DETAILS.forEach(([x, d, kind], di) => { if (di % 3 || isWater(x) || isWater(x + 8) || (kind !== 'clov' && kind !== 'seed')) return; GFLOW.push([x, 6 + (d % 5), di % 2]); });
+  GFLOW.length = 0; DETAILS.forEach(([x, d, kind], di) => { if (isWater(x) || isWater(x + 8) || (kind !== 'clov' && kind !== 'seed')) return; GFLOW.push([x, 6 + (d % 5), di % 2, di % 3 ? 1 + hash1(di) : 0]); }); /* (tier 0: summer's; the rest come out in spring, 06d) */
   GFLOW.sort((p, q) => p[0] - q[0]);
 }
 const GFLOW = [];
@@ -151,11 +151,12 @@ function tooth(P, xa, ya, xm, ym, xb, yb, k = 0) {
 function blade(P, bx, by, hw, cx, cy, tx, ty) { P.moveTo(bx - hw, by); P.quadraticCurveTo(cx - hw * 0.4, cy, tx, ty); P.quadraticCurveTo(cx + hw * 0.4, cy, bx + hw, by); P.closePath(); }
 function drawGrass(ctx, list, front) {
   const x0 = View.cx - View.hw - 30, x1 = View.cx + View.hw + 30, t = W.t, dt = W.fdt || 0.016, kind = list === GRASS.base ? 'base' : front ? 'front' : 'back';
-  const F = new Path2D(), G = [new Path2D(), new Path2D()], T = [new Path2D(), new Path2D()]; let gold = 0, tf = 0;
+  const F = new Path2D(), G = [new Path2D(), new Path2D()], T = [new Path2D(), new Path2D()], gh = SART.grassH, drift = SART.snow > 0.5; let gold = 0, tf = 0; /* (the season's grass: 06d) */
   let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].x < x0 - 20) lo = m + 1; else hi = m; } // binary search start
   for (let i = lo; i < list.length; i++) {
     const b = list[i]; if (b.x > x1) break;
     if (b.n) { // a tuft that sways and parts
+      if (b.seed > SART.tufts) continue; /* (winter: only a few dry tufts poke through the snow) */
       const by = groundAt(b.x) + 2; let push = 0;
       for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
       b.b = damp(b.b, clamp(push, -1.2, 1.2), 10, dt);
@@ -165,7 +166,8 @@ function drawGrass(ctx, list, front) {
         blade(T[j % 2], bx, by, front ? 1.6 : 2, cx, cy, tx, ty); }
       tf++; continue;
     }
-    const xa = b.x - 0.5, xb = b.x + b.w + 0.5, xm = b.x + b.w / 2 + b.lean, ya = groundAt(xa) + b.dy, yb = groundAt(xb) + b.dy, ym = groundAt(xm) - b.h;
+    const xa = b.x - 0.5, xb = b.x + b.w + 0.5, xm = b.x + b.w / 2 + b.lean, ya = groundAt(xa) + b.dy, yb = groundAt(xb) + b.dy, ym = groundAt(xm) - b.h * gh;
+    if (drift) { F.moveTo(xa, ya); F.quadraticCurveTo(xa + 0.5, ym, xm, ym); F.quadraticCurveTo(xb - 0.5, ym, xb, yb); F.closePath(); continue; } /* (winter: soft drifts of snow, not teeth) */
     tooth(F, xa, ya, xm, ym, xb, yb);
     if (b.gold) { tooth(G[b.gold - 1], xa, ya, xm, ym, xb, yb, 0.55); gold++; }
   }
@@ -177,7 +179,8 @@ function drawGrass(ctx, list, front) {
 // the little flowers on the turf stand in front of the back fringe: a short stem and five round petals
 function drawTurfFlowers(ctx, x0, x1) {
   const S = new Path2D(), P = [new Path2D(), new Path2D()], C = new Path2D(); let n = 0;
-  for (const [x, h, c] of GFLOW) { if (x < x0 || x > x1) continue; const gy = groundAt(x), y = gy - h; n++;
+  const fl = SART.turfFl; if (fl <= 0.02) return;
+  for (const [x, h, c, tier] of GFLOW) { if (x < x0 || x > x1 || (tier ? tier > fl : fl < 1 && hash1(x) > fl)) continue; const gy = groundAt(x), y = gy - h; n++;
     S.moveTo(x - 0.7, gy + 2); S.lineTo(x - 0.3, y); S.lineTo(x + 0.3, y); S.lineTo(x + 0.7, gy + 2); S.closePath();
     for (let k = 0; k < 5; k++) { const a = k / 5 * TAU - PI / 2, px = x + Math.cos(a) * 2, py = y + Math.sin(a) * 1.7; P[c].moveTo(px + 1.4, py); P[c].arc(px, py, 1.4, 0, TAU); }
     C.moveTo(x + 1, y); C.arc(x, y, 1, 0, TAU); }
@@ -190,6 +193,7 @@ const REED_LIST = [[1686, 96, -0.08, 1, 2.2], [1690, 72, 0.05, 0, 1.8], [1695, 1
   [1752, 88, -0.07, 0, 2], [1760, 74, 0.05, 1, 1.9], [1768, 94, -0.03, 0, 2.2], [1776, 62, 0.09, 0, 1.7],
   [2318, 82, 0.06, 0, 1.9], [2324, 108, -0.05, 1, 2.3], [2329, 70, 0.1, 0, 1.8], [2334, 120, -0.02, 1, 2.5], [2339, 90, 0.07, 0, 2], [2343, 64, -0.1, 0, 1.7], [2347, 100, 0.03, 1, 2.2],
   [2351, 76, -0.06, 0, 1.9], [2355, 114, 0.05, 0, 2.4], [2359, 86, -0.08, 1, 2], [2362, 68, 0.04, 0, 1.8]];
+const REED_C = { leaf: '#78bf8c', a: '#5fa58a', b: '#4e9a86', cat: '#c07a6c' }; // (straw in winter: 06d)
 function initReeds() { REED_LIST.forEach(([x, h, lean, cat, w], i) => REEDS.push({ x, h, lean, ph: i * 1.7 % TAU, cat: !!cat, w })); }
 function reedGeom(r) {
   const by = Math.min(groundAt(r.x), W.waterY + 6) + 2; const a = r.lean + windAt(r.x) * 0.22 * (0.7 + 0.3 * Math.sin(W.t * 1.7 + r.ph)) + r.b * 0.5;
@@ -213,7 +217,13 @@ function drawReeds(ctx, mirror) {
     if (r.cat) { const kx = lerp(r.x, tx, 0.8), ky = lerp(by, ty, 0.8), ca = a * 0.7 + Math.sin(a * 0.5) * 0.3; Ct.moveTo(kx + Math.cos(ca) * 3.2, ky + Math.sin(ca) * 3.2); Ct.ellipse(kx, ky, 3.2, 10, ca, 0, TAU); }
   }
   if (!any) return;
-  const sb = STORY.on; pfill(ctx, L, sb ? '#78bf8c' : '#4d6a2c', 0.4); pfill(ctx, A[0], sb ? '#5fa58a' : '#5e7333', 0.4); pfill(ctx, A[1], sb ? '#4e9a86' : '#53692e', 0.4); pfill(ctx, Ct, sb ? '#c07a6c' : '#5a3a22', 0.5);
+  const sb = STORY.on; pfill(ctx, L, sb ? REED_C.leaf : '#4d6a2c', 0.4); pfill(ctx, A[0], sb ? REED_C.a : '#5e7333', 0.4); pfill(ctx, A[1], sb ? REED_C.b : '#53692e', 0.4); pfill(ctx, Ct, sb ? REED_C.cat : '#5a3a22', 0.5);
+}
+// a flower gone to seed: a straw stalk and a small brown head (a cap of snow on it in winter)
+function drySeedHead(ctx, St, tx, ty, a, f) {
+  ctx.fillStyle = '#cfb08a'; ctx.fill(St);
+  const H = new Path2D(), r = f.kind === 'daisy' ? 2.4 : 1.9; H.ellipse(tx, ty, r, r * (f.kind === 'butter' ? 1.5 : 1.1), a, 0, TAU); pfill(ctx, H, f.kind === 'violet' ? '#a98270' : '#b48a66', 0.25);
+  if (SART.snow > 0.05) { ctx.fillStyle = SNOW.body; ctx.beginPath(); ctx.ellipse(tx + Math.sin(a) * r * 0.5, ty - Math.cos(a) * r * 0.55, r * 1.2, r * 0.8, a, PI, TAU); ctx.fill(); }
 }
 // wildflowers: [x, stem height, kind 0 daisy / 1 buttercup / 2 violet, lean]
 const FLOWER_LIST = [[1056, 18, 0, 0.05], [1068, 26, 1, -0.1], [1081, 15, 2, 0.08], [1097, 30, 0, -0.04], [1110, 22, 1, 0.12], [1128, 17, 0, -0.08], [1146, 28, 2, 0.02], [1163, 20, 0, 0.1],
@@ -232,7 +242,9 @@ function drawFlowers(ctx) {
     let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, W.fdt || 0.016);
     const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0); // load: a small bird clinging to it
     const tx = f.x + Math.sin(a) * f.h, ty = by - Math.cos(a) * f.h;
-    const sb = STORY.on, St = new Path2D(); blade(St, f.x, by, 0.9, f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.fillStyle = sb ? '#5fa58a' : '#5b7a30'; ctx.fill(St); // a tapered paper stem
+    const sb = STORY.on, St = new Path2D(); blade(St, f.x, by, 0.9, f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty);
+    if (sb && SART.dry > 0.02 && hash1(f.x * 0.37) < SART.dry) { drySeedHead(ctx, St, tx, ty, a, f); continue; } /* (gone to seed: the season, 06d) */
+    ctx.fillStyle = sb ? '#5fa58a' : '#5b7a30'; ctx.fill(St); // a tapered paper stem
     if (f.kind === 'daisy') { ctx.fillStyle = sb ? '#fff3ea' : '#f4f1e6'; for (let k = 0; k < 8; k++) { const aa = k / 8 * TAU + f.ph; ctx.beginPath(); ctx.ellipse(tx + Math.cos(aa) * 3, ty + Math.sin(aa) * 1.6, 2.4, 1, aa, 0, TAU); ctx.fill(); } ctx.fillStyle = sb ? '#f2b84b' : '#e8c23a'; ctx.beginPath(); ctx.arc(tx, ty, 1.6, 0, TAU); ctx.fill(); }
     else if (f.kind === 'butter') { ctx.fillStyle = sb ? '#f6a7b8' : '#f2cf2e'; ctx.beginPath(); ctx.ellipse(tx, ty, 3.4, 2.2, a, 0, TAU); ctx.fill(); ctx.fillStyle = sb ? '#fbd3dc' : 'rgba(255,255,220,0.7)'; ctx.beginPath(); ctx.ellipse(tx - 0.8, ty - 0.6, 1.8, 1.1, a, 0, TAU); ctx.fill(); }
     else { ctx.fillStyle = sb ? '#c4a3e6' : '#8a6cc4'; for (let k = 0; k < 5; k++) { const aa = k / 5 * TAU; ctx.beginPath(); ctx.arc(tx + Math.cos(aa) * 1.8, ty + Math.sin(aa) * 1.4, 1.6, 0, TAU); ctx.fill(); } ctx.fillStyle = '#f0e070'; ctx.beginPath(); ctx.arc(tx, ty, 0.8, 0, TAU); ctx.fill(); }
