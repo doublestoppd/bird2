@@ -40,7 +40,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 @media (hover:hover) and (pointer:fine){#edgeT,#edgeB{display:none}}
 #edgeT,#edgeB{position:fixed;left:0;right:0;height:3px;pointer-events:auto;touch-action:none;z-index:5}
 #edgeT{top:0;background:#fcf1e2}
-#edgeB{bottom:0;background:#fdf5e8}
+#edgeB{bottom:0;background:#fcf1e2}
 #dbg{position:fixed;left:6px;top:6px;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe;background:rgba(0,0,0,.45);padding:6px 8px;white-space:pre;pointer-events:none;display:none;z-index:3}
 </style>
 </head>
@@ -3129,80 +3129,34 @@ function makePaperCloud(puffs, night, tint, q = 1) { // q: the scale it is cut a
 }
 // ---------- the book: the scene seen through a pop-up page ----------
 // Three sheets of card frame the window, each cut wider than the one behind, so their edges step inward like the layered
-// arch of a pop-up page; the window's top rises into a shallow arch, and the front sheet's edge is boldly scalloped.
-// Standing on the page at the two lower corners are side flats (a little cloud-crowned tree at the left, ferns and
-// foxgloves at the right), and along the bottom lies the open book: a stack of page edges curving down into the gutter,
-// on the cover board. The book is in the room's light, not the scene's, so it is drawn after the day's light.
+// arch of a pop-up page. The window's top rises into a shallow arch; its foot runs straight across; the front sheet's
+// edge is scalloped along both. The book is in the room's light, not the scene's, so it is drawn after the day's light.
 const BOOK = { c: null, key: '' };
-const BOOK_EDGE = { top: '#fcf1e2', bot: '#fdf5e8' }; // the front card and the pages: the browser's bars take these colours
-function bookMetrics() { const v = View, u = Math.min(v.sw, v.sh); return { u, t: clamp(u * 0.016, 6, 12), pb: clamp(u * 0.07, 24, 50), ah: clamp(v.sh * 0.035, 10, 34) }; }
+const BOOK_EDGE = { top: '#fcf1e2', bot: '#fcf1e2' }; // the front card, top and bottom: the browser's bars take these colours
+function bookMetrics() { const v = View, u = Math.min(v.sw, v.sh), t = clamp(u * 0.016, 6, 12); return { u, t, pb: t * 3 + 8, ah: clamp(v.sh * 0.035, 10, 34) }; }
 function drawBookFrame(ctx) {
   const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr), key = w + 'x' + h;
   if (BOOK.key !== key) {
     BOOK.key = key; if (!BOOK.c || BOOK.c.width !== w || BOOK.c.height !== h) BOOK.c = makeCanvas(w, h);
-    const g = BOOK.c.getContext('2d'), d = v.dpr, SW = v.sw, SH = v.sh, { u, t, pb, ah } = bookMetrics(), rt = clamp(u * 0.09, 24, 60);
+    const g = BOOK.c.getContext('2d'), d = v.dpr, SW = v.sw, SH = v.sh, { u, t, ah } = bookMetrics(), rt = clamp(u * 0.09, 24, 60);
     g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, SW, SH);
-    const SHC = 'rgba(90,58,100,0.24)';
     const sheet = (inset, col, scallop) => {
-      const x0 = inset, x1 = SW - inset, y0 = inset, ys = y0 + ah, y1 = SH - pb * 0.5, r = rt + inset * 0.4, P = new Path2D(), cx = SW / 2;
+      const x0 = inset, x1 = SW - inset, y0 = inset, ys = y0 + ah, yb = SH - inset, r = rt + inset * 0.4, P = new Path2D(), cx = SW / 2;
       const top = x => { const k = (x - cx) / (cx - x0); return ys - (ys - y0) * Math.cos(clamp(k, -1, 1) * PI / 2); }; /* the arch: high in the middle, down at the shoulders */
+      const a0 = x0 + r, a1 = x1 - r, n = Math.max(4, Math.round((a1 - a0) / 19)), bw = (a1 - a0) / n; /* round lobes, the same size on every screen */
       P.rect(-20, -20, SW + 40, SH + 40);
-      P.moveTo(x0, y1); P.lineTo(x0, ys + r); P.quadraticCurveTo(x0, ys, x0 + r, top(x0 + r));
-      const a0 = x0 + r, a1 = x1 - r;
-      if (scallop) { const n = Math.max(4, Math.round((a1 - a0) / 19)), bw = (a1 - a0) / n; /* round lobes, the same size on every screen */
-        for (let i = 0; i < n; i++) { const xa = a0 + i * bw, xb = xa + bw, xm = (xa + xb) / 2, ya = top(xa), yb = top(xb); P.lineTo(xa, ya); P.ellipse(xm, (ya + yb) / 2, bw / 2, bw * 0.38, Math.atan2(yb - ya, bw), PI, 0, true); } }
+      P.moveTo(x0, yb - r); P.lineTo(x0, ys + r); P.quadraticCurveTo(x0, ys, a0, top(a0));
+      if (scallop) for (let i = 0; i < n; i++) { const xa = a0 + i * bw, xb = xa + bw, ya = top(xa), yb2 = top(xb); P.lineTo(xa, ya); P.ellipse((xa + xb) / 2, (ya + yb2) / 2, bw / 2, bw * 0.38, Math.atan2(yb2 - ya, bw), PI, 0, true); }
       else for (let x = a0; x <= a1; x += 8) P.lineTo(x, top(x));
-      P.lineTo(a1, top(a1)); P.quadraticCurveTo(x1, ys, x1, ys + r); P.lineTo(x1, y1); P.closePath();
-      g.save(); g.shadowColor = SHC; g.shadowBlur = 0; g.shadowOffsetX = 2 * d; g.shadowOffsetY = 4 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
+      P.lineTo(a1, top(a1)); P.quadraticCurveTo(x1, ys, x1, ys + r); P.lineTo(x1, yb - r); P.quadraticCurveTo(x1, yb, a1, yb);
+      if (scallop) for (let i = n - 1; i >= 0; i--) { const xb = a0 + (i + 1) * bw, xa = a0 + i * bw; P.lineTo(xb, yb); P.ellipse((xa + xb) / 2, yb, bw / 2, bw * 0.38, 0, 0, PI, true); } /* along the foot, the lobes rise into the window */
+      else P.lineTo(a0, yb);
+      P.lineTo(a0, yb); P.quadraticCurveTo(x0, yb, x0, yb - r); P.closePath();
+      g.save(); g.shadowColor = 'rgba(90,58,100,0.24)'; g.shadowBlur = 0; g.shadowOffsetX = 2 * d; g.shadowOffsetY = 4 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
     };
     sheet(t * 3, '#eeaeb2'); sheet(t * 2, '#f6c9b0'); sheet(t, BOOK_EDGE.top, true);
-    // side flats, standing on the page in the two lower corners
-    const fl = (P, col) => { g.save(); g.shadowColor = SHC; g.shadowBlur = 0; g.shadowOffsetX = 2.5 * d; g.shadowOffsetY = 4 * d; g.fillStyle = col; g.fill(P); g.restore(); };
-    const disc = (P, x, y, r) => { P.moveTo(x + r, y); P.arc(x, y, r, 0, TAU); };
-    const base = SH - pb * 0.62, k = clamp(u / 560, 0.62, 1.25);
-    { const x = t * 2.2, tr = new Path2D(); tr.moveTo(x - 4 * k, base); tr.lineTo(x + 3 * k, base - 92 * k); tr.lineTo(x + 11 * k, base - 92 * k); tr.lineTo(x + 14 * k, base); tr.closePath(); fl(tr, '#c98f7e');
-      const c1 = new Path2D(); disc(c1, x - 6 * k, base - 104 * k, 40 * k); disc(c1, x + 28 * k, base - 92 * k, 30 * k); disc(c1, x + 10 * k, base - 138 * k, 30 * k); disc(c1, x - 20 * k, base - 76 * k, 22 * k); fl(c1, '#3e8579');
-      const c2 = new Path2D(); disc(c2, x - 8 * k, base - 112 * k, 30 * k); disc(c2, x + 24 * k, base - 98 * k, 22 * k); disc(c2, x + 6 * k, base - 142 * k, 21 * k); fl(c2, '#5fb795');
-      const c3 = new Path2D(); disc(c3, x - 12 * k, base - 120 * k, 15 * k); disc(c3, x + 2 * k, base - 148 * k, 10 * k); fl(c3, '#89d1a5'); }
-    { const x = SW - t * 2.2, fern = (sx, sy, len, ang, col) => { const P = new Path2D(), ex = sx + Math.cos(ang) * len, ey = sy + Math.sin(ang) * len, nx = -Math.sin(ang), ny = Math.cos(ang);
-        P.moveTo(sx - nx * 4 * k, sy - ny * 4 * k); const n = 6; for (let i = 1; i <= n; i++) { const f = i / n, px = sx + (ex - sx) * f, py = sy + (ey - sy) * f, wd = (1 - f * 0.85) * 13 * k; P.quadraticCurveTo(px - nx * wd * 1.6, py - ny * wd * 1.6, px - nx * 1.5, py - ny * 1.5); }
-        P.lineTo(ex, ey); for (let i = n; i >= 1; i--) { const f = i / n, px = sx + (ex - sx) * f, py = sy + (ey - sy) * f, wd = (1 - f * 0.85) * 13 * k; P.quadraticCurveTo(px + nx * wd * 1.6, py + ny * wd * 1.6, px + nx * 1.5, py + ny * 1.5); }
-        P.closePath(); fl(P, col); };
-      const stem = new Path2D(); stem.moveTo(x - 30 * k, base); stem.lineTo(x - 27 * k, base - 118 * k); stem.lineTo(x - 23 * k, base - 118 * k); stem.lineTo(x - 22 * k, base); stem.closePath(); fl(stem, '#4e9a86');
-      const bells = new Path2D(); for (let i = 0; i < 6; i++) { const by = base - 60 * k - i * 11 * k, side = i % 2 ? 1 : -1, bx = x - 25 * k + side * 7 * k, br = (7.5 - i * 0.7) * k; bells.moveTo(bx + br, by); bells.ellipse(bx, by, br, br * 1.25, side * 0.4, 0, TAU); } fl(bells, '#f2a9b8');
-      fern(x + 4 * k, base, 96 * k, -PI * 0.62, '#4e9a86'); fern(x - 2 * k, base, 70 * k, -PI * 0.78, '#86c6a4'); fern(x + 10 * k, base, 64 * k, -PI * 0.52, '#86c6a4'); }
-    // the open pages: a stack of leaves curving down into the gutter, on the cover board
-    const cx = SW / 2, yTop = (x, lift) => { const kk = Math.abs(x - cx) / cx; return SH - lift * (0.55 + 0.45 * Math.sin(PI * Math.min(1, kk) * 0.9 + 0.1)) + Math.max(0, 0.05 - kk) * lift * 3; };
-    const leaf = (lift, col, dy) => { const P = new Path2D(); P.moveTo(-10, SH + 10); for (let x = -10; x <= SW + 10; x += 6) P.lineTo(x, yTop(x, lift) + dy); P.lineTo(SW + 10, SH + 10); P.closePath();
-      g.save(); g.shadowColor = SHC; g.shadowBlur = 0; g.shadowOffsetY = -2.5 * d; g.fillStyle = col; g.fill(P); g.restore(); };
-    leaf(pb * 0.55, '#c98f8a', pb * 0.35); /* the cover board's lip */
-    leaf(pb, '#f3e2cf', 9); leaf(pb, '#f7e9d8', 6); leaf(pb, '#faefe1', 3); leaf(pb, BOOK_EDGE.bot, 0);
-    const gut = new Path2D(); gut.moveTo(cx - pb * 0.07, SH + 2); gut.lineTo(cx, yTop(cx, pb) + 2); gut.lineTo(cx + pb * 0.07, SH + 2); gut.closePath(); g.fillStyle = 'rgba(201,143,138,0.3)'; g.fill(gut); /* the gutter: a soft fold */
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(BOOK.c, 0, 0);
-}
-// ---------- the foreground flat: a hedge of cut grass standing on the page, in front of everything ----------
-// A strip of scalloped card along the bottom, between the scene and the pages. It is nearer than anything in the world,
-// so it slides past faster than the ground (parallax 1.3) as the camera moves: the plainest "it stands up out of the book"
-// cue. It is a screen-sized piece of the book (it doesn't grow as you move in), cut once into a strip and tiled.
-const HEDGE = { c: null, key: '', P: 0 };
-function drawHedge(ctx) {
-  const v = View, { u, pb } = bookMetrics(), d = v.dpr, H = Math.round(clamp(v.sh * 0.075, 30, 64)), P = Math.round(u * 1.6), key = [P, H, d].join(',');
-  if (HEDGE.key !== key) {
-    HEDGE.key = key; HEDGE.P = P; const c = HEDGE.c && HEDGE.c.width === Math.ceil(P * d) && HEDGE.c.height === Math.ceil((H + 10) * d) ? HEDGE.c : makeCanvas(Math.ceil(P * d), Math.ceil((H + 10) * d)); HEDGE.c = c;
-    const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, P, H + 10); const R = mulberry32(31), k = H / 40;
-    const band = (col, top, rmin, rmax, dy) => { const Q = new Path2D(); Q.moveTo(-60, H + 10); let x = -60; while (x < P + 60) { const r = (rmin + R() * (rmax - rmin)) * k, y = top + R() * 6 * k; Q.lineTo(x, y + r); Q.arc(x + r, y + r, r, PI, TAU); x += r * 2; } Q.lineTo(P + 60, H + 10); Q.closePath();
-      g.save(); g.shadowColor = 'rgba(90,58,100,0.24)'; g.shadowBlur = 0; g.shadowOffsetX = 1.5 * d; g.shadowOffsetY = -2 * d; g.fillStyle = col; /* tiled: draw it three times so the joins match */
-      for (const ox of [-P, 0, P]) { g.save(); g.translate(ox, dy); g.fill(Q); g.restore(); } g.restore(); };
-    band('#6fb48c', 4 * k, 7, 12, 0); band('#93cd92', 15 * k, 6, 10, 0);
-    const tips = new Path2D(), dais = new Path2D(), eyes = new Path2D();
-    for (let i = 0; i < 9; i++) { const x = R() * P, y = 20 * k + R() * 6 * k, r = (3 + R() * 2) * k; tips.moveTo(x - r, y + r * 2); tips.lineTo(x, y - r * 1.2); tips.lineTo(x + r, y + r * 2); tips.closePath(); }
-    for (let i = 0; i < 6; i++) { const x = 20 + R() * (P - 40), y = 24 * k + R() * 8 * k, r = 3.6 * k; for (let j = 0; j < 5; j++) { const a = j / 5 * TAU; dais.moveTo(x + Math.cos(a) * r * 1.7 + r * 0.7, y + Math.sin(a) * r * 1.7); dais.arc(x + Math.cos(a) * r * 1.7, y + Math.sin(a) * r * 1.7, r * 0.7, 0, TAU); } eyes.moveTo(x + r * 0.8, y); eyes.arc(x, y, r * 0.8, 0, TAU); }
-    g.fillStyle = '#e8cf8a'; g.fill(tips); g.save(); g.shadowColor = 'rgba(90,58,100,0.2)'; g.shadowBlur = 0; g.shadowOffsetY = 1.5 * d; g.fillStyle = '#fffaf0'; g.fill(dais); g.restore(); g.fillStyle = '#f2c46d'; g.fill(eyes);
-  }
-  const y0 = v.sh - pb * 0.62 - H, off = (((-v.cx * v.z * 1.3) % P) + P) % P, D = v.dpr;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  for (let x = off - P; x < v.sw; x += P) ctx.drawImage(HEDGE.c, Math.round(x * D), Math.round(y0 * D));
 }
 
 // ===== 08_objects.js =====
@@ -8604,7 +8558,6 @@ function render() {
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx, 'front');
   M('fol');
-  if (STORY.on && !SK.hedge) drawHedge(ctx); /* the book's foreground flat, nearer than anything in the world */
   Hand.draw(S); if (Hand.holding) drawObj(SP, Hand.holding);
   M('hand');
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }

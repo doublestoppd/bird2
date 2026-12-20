@@ -428,7 +428,6 @@ function render() {
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx, 'front');
   M('fol');
-  if (STORY.on && !SK.hedge) drawHedge(ctx); /* the book's foreground flat, nearer than anything in the world */
   Hand.draw(S); if (Hand.holding) drawObj(SP, Hand.holding);
   M('hand');
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
