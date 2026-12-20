@@ -150,15 +150,15 @@ const OAK = { x: 3832, limbs: [], perches: [] };
   OAK.crown = [[3660, gy - 168, 40, 1], [3720, gy - 210, 55, 1], [3800, gy - 252, 62, 2], [3882, gy - 262, 64, 2], [3962, gy - 214, 56, 2], [4022, gy - 172, 40, 1], [3760, gy - 302, 52, 2],
     [3852, gy - 334, 58, 3], [3932, gy - 302, 50, 3], [3702, gy - 258, 40, 1], [3992, gy - 256, 40, 2], [3812, gy - 190, 46, 1], [3902, gy - 186, 44, 1]];
 })();
-SCN.ants = { x: 4382, r: 28 };                                            // an anthill: anting
-SCN.bath = { x: 4622, rim: 1040, rx: 34 };                                // a stone birdbath: drinking and bathing
-SCN.feeder = { x: 4902, tray: 1004, roof: 960 };                          // a seed feeder on a post
-SCN.sunflowers = [[5128, 168, 0.04], [5162, 204, -0.05], [5200, 186, 0.07], [5236, 222, -0.03], [5274, 176, 0.05], [5312, 196, -0.06]]; // [x, height, lean]
+SCN.ants = { x: 4382, r: 35 };                                            // an anthill: anting
+SCN.bath = { x: 4622, rim: 1024, rx: 42 };                                // a stone birdbath: drinking and bathing
+SCN.feeder = { x: 4902, tray: 967, roof: 905 };                           // a seed feeder on a post
+SCN.sunflowers = [[5128, 126, 0.05], [5162, 152, -0.06], [5200, 136, 0.08], [5236, 160, -0.04], [5274, 118, 0.06], [5312, 144, -0.07]]; // [x, height, lean]
 SCN.dust = { x0: 5446, x1: 5536 };                                        // a dry, bare patch: dust baths
 SCN.fence = { x0: 5626, x1: 5904, posts: [5632, 5712, 5792, 5872, 5898], top: 1030 };
-addSurf(new Surface('bath', [[SCN.bath.x - 34, 1041.5], [SCN.bath.x - 26, 1039.5], [SCN.bath.x + 26, 1039.5], [SCN.bath.x + 34, 1041.5]], 'stone'));
-addSurf(new Surface('feeder', [[SCN.feeder.x - 27, SCN.feeder.tray], [SCN.feeder.x + 27, SCN.feeder.tray]], 'wood', 'branch', 3));
-addSurf(new Surface('roof', [[SCN.feeder.x - 32, SCN.feeder.roof + 10], [SCN.feeder.x, SCN.feeder.roof - 4], [SCN.feeder.x + 32, SCN.feeder.roof + 10]], 'wood', 'branch', 3));
+addSurf(new Surface('bath', [[SCN.bath.x - 42, SCN.bath.rim + 1.5], [SCN.bath.x - 32, SCN.bath.rim - 0.5], [SCN.bath.x + 32, SCN.bath.rim - 0.5], [SCN.bath.x + 42, SCN.bath.rim + 1.5]], 'stone'));
+addSurf(new Surface('feeder', [[SCN.feeder.x - 38, SCN.feeder.tray], [SCN.feeder.x + 38, SCN.feeder.tray]], 'wood', 'branch', 3));
+addSurf(new Surface('roof', [[SCN.feeder.x - 45, SCN.feeder.roof + 14], [SCN.feeder.x, SCN.feeder.roof - 8], [SCN.feeder.x + 45, SCN.feeder.roof + 14]], 'wood', 'branch', 3));
 addSurf(new Surface('fence', [[SCN.fence.x0, SCN.fence.top + 1], [lerp(SCN.fence.x0, SCN.fence.x1, 0.5), SCN.fence.top], [SCN.fence.x1, SCN.fence.top + 1]], 'wood', 'branch', 3));
 
 // find the support directly below (x,y): one-way platforms + ground

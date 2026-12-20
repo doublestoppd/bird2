@@ -66,10 +66,12 @@ class TileLayer {
         if (fb && (settling || (tileBudget <= 0 && performance.now() - View.t0 > 5))) { e = fb; tilePending = true; } else { tileBudget--; e = this.add(tx, ty, res); } /* a stand-in (resampled) only while a zoom settles or the frame has no time left: a sharp cut as soon as there is */
       }
       e.last = v.frame;
-      const X0 = Math.round((ox + tx * T * z) * d), Y0 = Math.round((oy + ty * T * z) * d);
+      const X0 = Math.round((ox + tx * T * z) * d), Y0 = Math.round((oy + ty * T * z) * d), X1 = Math.round((ox + (tx + 1) * T * z) * d), Y1 = Math.round((oy + (ty + 1) * T * z) * d);
       const c = e.c, mp = c.mp, n = c.px;
-      if (e.r === res && exactScale) { const cw = Math.min(n, Math.round((ox + (tx + 1) * T * z) * d) - X0), ch = Math.min(n, Math.round((oy + (ty + 1) * T * z) * d) - Y0); ctx.drawImage(c, mp, mp, cw, ch, X0, Y0, cw, ch); } // a plain copy, up to where the next tile starts (an overlap would draw a shadow's edge twice: a dark hairline at every seam)
-      else { const X1 = Math.round((ox + (tx + 1) * T * z) * d), s = (X1 - X0) / (T * e.r); ctx.drawImage(c, mp, mp, n, n, X0, Y0, n * s, n * s); }
+      /* each tile fills exactly the pixels up to where the next begins: overlapping by a pixel drew a part-transparent
+         pixel (a shadow, a cut edge) twice there, a dark hairline down every tile seam */
+      if (e.r === res && exactScale) { const w = Math.min(n, X1 - X0), h = Math.min(n, Y1 - Y0); ctx.drawImage(c, mp, mp, w, h, X0, Y0, w, h); } // a plain copy
+      else { const k = T * e.r; ctx.drawImage(c, mp, mp, k, k, X0, Y0, X1 - X0, Y1 - Y0); }
     }
   }
   prefetch(margin) { // warm one nearby tile per call (not while a zoom is settling)

@@ -845,15 +845,15 @@ const OAK = { x: 3832, limbs: [], perches: [] };
   OAK.crown = [[3660, gy - 168, 40, 1], [3720, gy - 210, 55, 1], [3800, gy - 252, 62, 2], [3882, gy - 262, 64, 2], [3962, gy - 214, 56, 2], [4022, gy - 172, 40, 1], [3760, gy - 302, 52, 2],
     [3852, gy - 334, 58, 3], [3932, gy - 302, 50, 3], [3702, gy - 258, 40, 1], [3992, gy - 256, 40, 2], [3812, gy - 190, 46, 1], [3902, gy - 186, 44, 1]];
 })();
-SCN.ants = { x: 4382, r: 28 };                                            // an anthill: anting
-SCN.bath = { x: 4622, rim: 1040, rx: 34 };                                // a stone birdbath: drinking and bathing
-SCN.feeder = { x: 4902, tray: 1004, roof: 960 };                          // a seed feeder on a post
-SCN.sunflowers = [[5128, 168, 0.04], [5162, 204, -0.05], [5200, 186, 0.07], [5236, 222, -0.03], [5274, 176, 0.05], [5312, 196, -0.06]]; // [x, height, lean]
+SCN.ants = { x: 4382, r: 35 };                                            // an anthill: anting
+SCN.bath = { x: 4622, rim: 1024, rx: 42 };                                // a stone birdbath: drinking and bathing
+SCN.feeder = { x: 4902, tray: 967, roof: 905 };                           // a seed feeder on a post
+SCN.sunflowers = [[5128, 126, 0.05], [5162, 152, -0.06], [5200, 136, 0.08], [5236, 160, -0.04], [5274, 118, 0.06], [5312, 144, -0.07]]; // [x, height, lean]
 SCN.dust = { x0: 5446, x1: 5536 };                                        // a dry, bare patch: dust baths
 SCN.fence = { x0: 5626, x1: 5904, posts: [5632, 5712, 5792, 5872, 5898], top: 1030 };
-addSurf(new Surface('bath', [[SCN.bath.x - 34, 1041.5], [SCN.bath.x - 26, 1039.5], [SCN.bath.x + 26, 1039.5], [SCN.bath.x + 34, 1041.5]], 'stone'));
-addSurf(new Surface('feeder', [[SCN.feeder.x - 27, SCN.feeder.tray], [SCN.feeder.x + 27, SCN.feeder.tray]], 'wood', 'branch', 3));
-addSurf(new Surface('roof', [[SCN.feeder.x - 32, SCN.feeder.roof + 10], [SCN.feeder.x, SCN.feeder.roof - 4], [SCN.feeder.x + 32, SCN.feeder.roof + 10]], 'wood', 'branch', 3));
+addSurf(new Surface('bath', [[SCN.bath.x - 42, SCN.bath.rim + 1.5], [SCN.bath.x - 32, SCN.bath.rim - 0.5], [SCN.bath.x + 32, SCN.bath.rim - 0.5], [SCN.bath.x + 42, SCN.bath.rim + 1.5]], 'stone'));
+addSurf(new Surface('feeder', [[SCN.feeder.x - 38, SCN.feeder.tray], [SCN.feeder.x + 38, SCN.feeder.tray]], 'wood', 'branch', 3));
+addSurf(new Surface('roof', [[SCN.feeder.x - 45, SCN.feeder.roof + 14], [SCN.feeder.x, SCN.feeder.roof - 8], [SCN.feeder.x + 45, SCN.feeder.roof + 14]], 'wood', 'branch', 3));
 addSurf(new Surface('fence', [[SCN.fence.x0, SCN.fence.top + 1], [lerp(SCN.fence.x0, SCN.fence.x1, 0.5), SCN.fence.top], [SCN.fence.x1, SCN.fence.top + 1]], 'wood', 'branch', 3));
 
 // find the support directly below (x,y): one-way platforms + ground
@@ -984,10 +984,12 @@ class TileLayer {
         if (fb && (settling || (tileBudget <= 0 && performance.now() - View.t0 > 5))) { e = fb; tilePending = true; } else { tileBudget--; e = this.add(tx, ty, res); } /* a stand-in (resampled) only while a zoom settles or the frame has no time left: a sharp cut as soon as there is */
       }
       e.last = v.frame;
-      const X0 = Math.round((ox + tx * T * z) * d), Y0 = Math.round((oy + ty * T * z) * d);
+      const X0 = Math.round((ox + tx * T * z) * d), Y0 = Math.round((oy + ty * T * z) * d), X1 = Math.round((ox + (tx + 1) * T * z) * d), Y1 = Math.round((oy + (ty + 1) * T * z) * d);
       const c = e.c, mp = c.mp, n = c.px;
-      if (e.r === res && exactScale) { const cw = Math.min(n, Math.round((ox + (tx + 1) * T * z) * d) - X0), ch = Math.min(n, Math.round((oy + (ty + 1) * T * z) * d) - Y0); ctx.drawImage(c, mp, mp, cw, ch, X0, Y0, cw, ch); } // a plain copy, up to where the next tile starts (an overlap would draw a shadow's edge twice: a dark hairline at every seam)
-      else { const X1 = Math.round((ox + (tx + 1) * T * z) * d), s = (X1 - X0) / (T * e.r); ctx.drawImage(c, mp, mp, n, n, X0, Y0, n * s, n * s); }
+      /* each tile fills exactly the pixels up to where the next begins: overlapping by a pixel drew a part-transparent
+         pixel (a shadow, a cut edge) twice there, a dark hairline down every tile seam */
+      if (e.r === res && exactScale) { const w = Math.min(n, X1 - X0), h = Math.min(n, Y1 - Y0); ctx.drawImage(c, mp, mp, w, h, X0, Y0, w, h); } // a plain copy
+      else { const k = T * e.r; ctx.drawImage(c, mp, mp, k, k, X0, Y0, X1 - X0, Y1 - Y0); }
     }
   }
   prefetch(margin) { // warm one nearby tile per call (not while a zoom is settling)
@@ -2351,6 +2353,7 @@ BG.near.storyFn = function (g, r) {
 // Past the old wall the land climbs a grassy knoll crowned by a broad oak, then runs down into a long meadow with things
 // for the animals to use: an anthill, a stone birdbath, a seed feeder on a post, a row of tall sunflowers, a bare dusty
 // patch and a split-rail fence, before rising into the far wood. Stepping stones cross the pond, so the squirrel can come.
+// Shrubs stand in twos and threes between the places the animals use, so the long meadow is never bare.
 // Static pieces are drawn into the cached layers (the oak, anthill and dust into the main layer; the stones, birdbath,
 // feeder and fence among the props); the parts that change (water in the bath, seed on the tray, the sunflowers, the
 // ants) are drawn each frame.
@@ -2367,25 +2370,27 @@ FOREST_RUINS.push(['chapel', 3150, 1.4, 0]);
 MIDT.push(['oakB', 3560, 1, 0, 1], ['pop', 3700, 1.05, 0, 1], ['oakA', 3790, 1.1, 1, 0], ['shrub', 3870, 0.85, 0, 0], ['oakC', 4030, 0.95, 0, 1], ['pine', 4150, 1, 0, 1],
   ['oakA', 4270, 1, 0, 0], ['shrub', 4340, 0.8, 1, 0], ['oakB', 4490, 1.05, 1, 1], ['oakC', 4640, 1, 0, 0]);
 MIDT.sort((a, b) => b[4] - a[4]);
-NEART.push([4420, 's', 24, 1], [4560, 'g', 1], [4700, 's', 28, 0], [4860, 'g', 0.9], [5000, 's', 20, 2], [5140, 'g', 1.1], [5300, 's', 26, 1], [5460, 'g', 1], [5600, 's', 22, 0], [5760, 'g', 1.2]);
+// the near hedgerow out east: shrubs in uneven groups of two and three, with grass between, never in step
+NEART.push([4352, 's', 30, 2], [4384, 's', 18, 0], [4470, 'g', 1.1], [4566, 's', 22, 1], [4668, 'g', 0.85], [4752, 's', 34, 0], [4790, 's', 21, 2], [4818, 's', 15, 1], [4900, 'g', 1.2],
+  [4990, 's', 26, 1], [5070, 'g', 0.9], [5150, 's', 31, 2], [5186, 's', 19, 0], [5300, 'g', 1.1], [5410, 's', 24, 1], [5520, 'g', 1], [5640, 's', 28, 0], [5676, 's', 17, 2], [5800, 'g', 1.2]);
 BG.ridge.b[2] = 3400; BG.forest.b[2] = 4300; BG.mid.b[2] = 5000; BG.near.b[2] = 6300;
 // ground detail, ferns and wildflowers out east
-FERNS.push([3700, 56], [3760, 44], [3950, 60], [4012, 48], [5936, 62], [5992, 50], [6060, 58]);
+FERNS.push([3700, 56], [3760, 44], [3950, 60], [4012, 48], [4470, 46], [4734, 54], [5598, 50], [5936, 62], [5992, 50], [6060, 58]);
 DETAILS.push([3880, 12, 'clov'], [3990, 8, 'peb'], [4120, 18, 'clov'], [4240, 10, 'seed'], [4470, 14, 'clov'], [4540, 6, 'peb'], [4760, 20, 'clov'], [4830, 9, 'seed'],
   [5020, 16, 'clov'], [5090, 7, 'peb'], [5380, 12, 'clov'], [5580, 18, 'seed'], [5680, 8, 'clov'], [5850, 14, 'peb'], [5960, 10, 'clov']);
 BURIED.push([3900, 90, 3], [4200, 140, 4], [4560, 70, 3], [4880, 160, 5], [5150, 100, 3.5], [5480, 60, 3], [5760, 150, 4.5], [6000, 90, 3]);
 PATCHES.push([4000, 60, 90, 14, 1], [4500, 120, 130, 24, 0], [5000, 40, 90, 12, 1], [5600, 140, 140, 26, 0]);
 // the old right-hand wood moves to the new far end; the knoll it stood on is open grass now, under the oak
 EDGES[1] = EDGES[1].map(([x, y, r, t]) => [x + 2420, y + 6, r, t]);
-drawEdges = function (g, r) { if (r.x0 < 480) leafMass(g, EDGES[0], EDGE_C, { n: 11, leaf: 11 }); if (r.x1 > 5800) leafMass(g, EDGES[1], EDGE_C, { n: 11, leaf: 11 }); };
-MAIN.b[2] = W.w; MAIN.boxes[1][2] = W.w; MAIN.boxes[2] = [3560, 560, 4110, 1500]; MAIN.boxes.push([5790, 560, W.w, 1500]);
+drawEdges = function (g, r) { if (r.x0 < 480) leafMass(g, EDGES[0], EDGE_C, { n: 11, leaf: 11 }); if (r.x1 > 5720) { if (STORY.on) sbFarWood(g, r); else leafMass(g, EDGES[1], EDGE_C, { n: 11, leaf: 11 }); } };
+MAIN.b[2] = W.w; MAIN.boxes[1][2] = W.w; MAIN.boxes[2] = [3560, 560, 4110, 1500]; MAIN.boxes.push([5720, 560, W.w, 1500]);
 
 // ---- the oak ----
 const OAK_C = { dk: '#2b3c1d', mid: '#405a28', lit: '#5e7b32', sun: '#88993f', hi: '#aaad55' };
 const SB_OAK_C = { dk: '#d2825d', mid: '#e9a271', lit: '#f6c98f', sun: '#fbdcaa', hi: '#fde9c6' }; // the storybook's oak is in autumn peach
 const OAK_C0 = Object.assign({}, OAK_C);
 { const S0 = storyArt; storyArt = on => { S0(on); Object.assign(OAK_C, on ? SB_OAK_C : OAK_C0); }; }
-function drawOak(g) {
+function drawOak(g) { if (STORY.on) return sbOak(g);
   leafMass(g, OAK.crown, OAK_C, { n: 10, leaf: 9 });
   OAK.limbs.forEach((l, i) => barkFill(g, l.pts, l.w, i + 5, i ? 1 : 0.3));
   // a few clumps in front of the limbs, so the crown wraps round them rather than sitting behind
@@ -2393,7 +2398,7 @@ function drawOak(g) {
   for (const [pts, ws] of [[[[3818, OAK.gy + 4], [3790, OAK.gy + 12], [3764, OAK.gy + 16]], [24, 12, 4]], [[[3840, OAK.gy + 4], [3872, OAK.gy + 12], [3900, OAK.gy + 18]], [24, 12, 4]]]) barkFill(g, pts, ws, 2, 0.5);
 }
 // ---- the anthill and the dusty patch ----
-function drawAnthill(g) {
+function drawAnthill(g) { if (STORY.on) return sbAnthill(g);
   const { x, r } = SCN.ants, gy = groundAt(x) + 2, P = new Path2D();
   P.moveTo(x - r, gy + 2); P.bezierCurveTo(x - r * 0.6, gy - 6, x - r * 0.35, gy - 15, x, gy - 16); P.bezierCurveTo(x + r * 0.35, gy - 15, x + r * 0.6, gy - 6, x + r, gy + 2); P.closePath();
   if (STORY.on) { pfill(g, P, '#d8a37e', 0.6); g.save(); g.clip(P); g.fillStyle = '#e9bd94'; g.beginPath(); g.ellipse(x - 4, gy - 13, r * 0.55, 6, 0, 0, TAU); g.fill(); g.restore(); }
@@ -2401,7 +2406,7 @@ function drawAnthill(g) {
     g.save(); g.clip(P); g.strokeStyle = 'rgba(40,26,14,0.45)'; g.lineWidth = 0.7; for (let i = 0; i < 26; i++) { const a = x - r + (i * 7.3) % (r * 2), b = gy - 2 - ((i * 5.1) % 13); g.beginPath(); g.moveTo(a, b); g.lineTo(a + 3 * Math.cos(i), b + 2 * Math.sin(i)); g.stroke(); } g.restore(); }
   g.fillStyle = STORY.on ? '#8a5a62' : '#23170d'; g.beginPath(); g.ellipse(x + 2, gy - 15, 3, 1.4, 0, 0, TAU); g.fill();
 }
-function drawDust(g) {
+function drawDust(g) { if (STORY.on) return sbDust(g);
   const { x0, x1 } = SCN.dust, P = new Path2D(); P.moveTo(x0, groundAt(x0) + 1);
   for (let x = x0; x <= x1; x += 4) P.lineTo(x, groundAt(x) - 0.5 - Math.sin((x - x0) / (x1 - x0) * PI) * 1.2);
   for (let x = x1; x >= x0; x -= 4) P.lineTo(x, groundAt(x) + 5 + Math.sin((x - x0) / (x1 - x0) * PI) * 2);
@@ -2410,23 +2415,24 @@ function drawDust(g) {
 }
 { const D0 = MAIN.drawFn; MAIN.drawFn = function (g, r) { D0.call(this, g, r);
   if (r.x1 > 3560 && r.x0 < 4110) drawOak(g);
-  if (r.x1 > SCN.ants.x - 40 && r.x0 < SCN.ants.x + 40) drawAnthill(g);
-  if (r.x1 > SCN.dust.x0 - 10 && r.x0 < SCN.dust.x1 + 10) drawDust(g);
+  if (r.x1 > SCN.ants.x - 50 && r.x0 < SCN.ants.x + 50) drawAnthill(g);
+  if (r.x1 > SCN.dust.x0 - 34 && r.x0 < SCN.dust.x1 + 36) drawDust(g);
+  if (STORY.on) sbMeadowClumps(g, r);
 }; }
 
 // ---- stepping stones, the birdbath, the feeder, the fence (props) ----
-function drawStones(g) {
+function drawStones(g) { if (STORY.on) return sbStones(g);
   for (const [x, t, w] of STONES) stone(g, [[x - w - 2, 1162], [x - w, t + 6], [x - w * 0.6, t + 1], [x, t - 0.5], [x + w * 0.6, t + 1], [x + w, t + 6], [x + w + 2, 1162]],
     { litFace: [[x - w * 0.6, t + 1], [x, t - 0.5], [x + w * 0.6, t + 1], [x + w * 0.2, t + 4], [x - w * 0.4, t + 4]], moss: [[x - w * 0.3, t + 1, 5, 1.6]] });
 }
-function drawBath(g) {
+function drawBath(g) { if (STORY.on) return sbBath(g);
   const { x, rim } = SCN.bath, gy = groundAt(x) + 2;
   // pedestal: a stone column, flared at the foot and under the bowl
   stone(g, [[x - 20, gy], [x - 14, gy - 8], [x - 9, gy - 20], [x - 8, rim + 30], [x - 13, rim + 14], [x + 13, rim + 14], [x + 8, rim + 30], [x + 9, gy - 20], [x + 14, gy - 8], [x + 20, gy]], { t: 0.5, litFace: [[x + 2, rim + 16], [x + 10, rim + 16], [x + 7, rim + 30], [x + 7, gy - 20], [x + 2, gy - 20]] });
   // the bowl: a shallow dish, its rim the surface the birds stand on
   stone(g, [[x - 36, rim + 1], [x - 30, rim - 1], [x + 30, rim - 1], [x + 36, rim + 1], [x + 26, rim + 12], [x + 14, rim + 16], [x - 14, rim + 16], [x - 26, rim + 12]], { t: 0.6, litFace: [[x - 30, rim - 1], [x + 30, rim - 1], [x + 24, rim + 4], [x - 24, rim + 4]] });
 }
-function drawFeederPost(g) {
+function drawFeederPost(g) { if (STORY.on) return sbFeeder(g);
   const { x, tray, roof } = SCN.feeder, gy = groundAt(x) + 2;
   const wood = (x0, y0, x1, y1, col, lit) => { const P = new Path2D(); P.rect(x0, y0, x1 - x0, y1 - y0); if (STORY.on) pfill(g, P, col, 0.5); else { g.fillStyle = col; g.fill(P); } if (lit) { g.fillStyle = lit; g.fillRect(x0 + (x1 - x0) * 0.6, y0, (x1 - x0) * 0.4, y1 - y0); } };
   const C = STORY.on ? ['#c99a84', '#e6b9a0', '#b98572', '#f0c9b0'] : ['#6b5640', '#8f7658', '#5a4634', '#9c8466'];
@@ -2437,7 +2443,7 @@ function drawFeederPost(g) {
   if (STORY.on) pfill(g, R, '#e98a88', 0.6); else { g.fillStyle = '#7a4a34'; g.fill(R); }
   g.strokeStyle = STORY.on ? '#f6b6ad' : '#9a6a4e'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x - 32, roof + 12.5); g.lineTo(x, roof - 3.5); g.lineTo(x + 32, roof + 12.5); g.stroke();
 }
-function drawFence(g) {
+function drawFence(g) { if (STORY.on) return sbFence(g);
   const F = SCN.fence, C = STORY.on ? ['#d2a58c', '#ecc4a8', '#b98572'] : ['#7d6a55', '#a08a6e', '#5b4b3b'];
   const plank = (P, col) => { if (STORY.on) pfill(g, P, col, 0.6); else { g.fillStyle = col; g.fill(P); } };
   for (const px of F.posts) { const gy = groundAt(px) + 3, P = new Path2D(); P.moveTo(px - 5, gy); P.lineTo(px - 5, F.top - 3); P.lineTo(px, F.top - 8); P.lineTo(px + 5, F.top - 3); P.lineTo(px + 5, gy); P.closePath(); plank(P, C[2]);
@@ -2445,30 +2451,212 @@ function drawFence(g) {
   for (const [y, h] of [[F.top, 7], [F.top + 30, 6]]) { const P = new Path2D(); P.rect(F.x0 - 6, y, F.x1 - F.x0 + 12, h); plank(P, C[0]); g.fillStyle = C[1]; g.fillRect(F.x0 - 6, y, F.x1 - F.x0 + 12, 2); }
 }
 { const D0 = PROPS.drawFn; PROPS.drawFn = function (g, r) { D0.call(this, g, r);
-  if (r.x1 > 1740 && r.x0 < 2320) drawStones(g);
-  if (r.x1 > SCN.bath.x - 50 && r.x0 < SCN.bath.x + 50) drawBath(g);
-  if (r.x1 > SCN.feeder.x - 45 && r.x0 < SCN.feeder.x + 45) drawFeederPost(g);
+  if (r.x1 > 1720 && r.x0 < 2340) drawStones(g);
+  if (r.x1 > SCN.bath.x - 60 && r.x0 < SCN.bath.x + 60) drawBath(g);
+  if (r.x1 > SCN.feeder.x - 60 && r.x0 < SCN.feeder.x + 60) drawFeederPost(g);
   if (r.x1 > SCN.fence.x0 - 20 && r.x0 < SCN.fence.x1 + 20) drawFence(g);
 }; }
-PROPS.b[2] = W.w; PROPS.boxes.push([4580, 1020, 4670, 1110], [4860, 940, 4945, 1110], [5610, 1010, 5920, 1110]);
-PROP_FEET.push([4600, 4644], [4895, 4909], ...SCN.fence.posts.map(x => [x - 6, x + 6]));
+PROPS.b[2] = W.w; PROPS.boxes.push([4560, 1000, 4690, 1110], [4835, 880, 4970, 1110], [5610, 1010, 5920, 1110]);
+PROP_FEET.push([4594, 4650], [4894, 4910], ...SCN.fence.posts.map(x => [x - 6, x + 6]));
 
-// ---- the dry-stone wall, in the storybook: fewer, bigger stones (rows of the authored widths taken two by two), ivy as leaves ----
-function sbWall(g) {
-  const W0 = SCN.wall, topAt = x => SURFMAP.wall.top(clamp(x, W0.x0 + 6, W0.x1 - 4));
-  for (let ri = 0; ri < WALL_ROWS.length; ri += 2) {
-    const row = WALL_ROWS[ri], ws = []; for (let i = 0; i < row.length; i += 2) ws.push(row[i] + (row[i + 1] || 0) + 2);
-    let x = W0.x0 + ((ri / 2) % 2) * 22;
-    ws.forEach((w, i) => { if (x >= W0.x1) return; const xm = Math.min(W0.x1, x + w), yt = topAt((x + xm) / 2) + ri * 19, gy = groundAt((x + xm) / 2);
-      if (yt > gy - 4) { x = xm + 3; return; } const h = Math.min(37, gy + 2 - yt);
-      stone(g, [[x + 2, yt + 3], [x + w * 0.3, yt + 0.5], [xm - w * 0.3, yt + 1], [xm - 1, yt + 3], [xm, yt + h - 2], [xm - 3, yt + h], [x + 3, yt + h], [x, yt + h - 3]], { t: 0.7, moss: ri === 0 && i % 2 === 0 ? [[x + w * 0.45, yt + 2.5, 6, 2]] : null });
-      x = xm + 3; });
-  }
-  for (const [x0, pts] of IVY) { const y0 = topAt(x0), L = new Path2D(), D = new Path2D();
-    pts.forEach(([dx, dy], i) => { if (!i) return; leafShape(i % 2 ? L : D, x0 + dx, y0 + dy, 8, 4, i % 2 ? 0.5 + i * 0.3 : PI - 0.5 - i * 0.2); });
-    pfill(g, D, '#4e9a86', 0.3); pfill(g, L, '#86c6a4', 0.3); }
-}
 { const W0 = drawWall; drawWall = g => STORY.on ? sbWall(g) : W0(g); }
+
+// ---------- the east, as cut card ----------
+// Everything here is drawn as flat sheets: one colour per sheet, a second, lighter sheet where the light falls (from the
+// upper left), and the crisp paper shadow pfill gives each. No outlines, no gradients, no dots.
+
+// a sheet along a polyline, ws its widths; with round set, its tip is rounded off. Returns the two edges.
+function ribbon(P, pts, ws, round) {
+  const n = pts.length, Lp = [], Rp = [];
+  for (let i = 0; i < n; i++) { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    const w = ws[i] / 2; Lp.push([pts[i][0] - dy * w, pts[i][1] + dx * w]); Rp.push([pts[i][0] + dy * w, pts[i][1] - dx * w]); }
+  P.moveTo(Lp[0][0], Lp[0][1]); for (let i = 1; i < n; i++) P.lineTo(Lp[i][0], Lp[i][1]);
+  if (round) { const [ex, ey] = pts[n - 1], aL = Math.atan2(Lp[n - 1][1] - ey, Lp[n - 1][0] - ex); P.arc(ex, ey, ws[n - 1] / 2, aL, aL - PI, true); }
+  for (let i = n - 1; i >= 0; i--) P.lineTo(Rp[i][0], Rp[i][1]); P.closePath(); return [Lp, Rp];
+}
+// a strip of a ribbon between edge A and the way k toward edge B (for a lit or a shaded side)
+function ribbonBand(A, B, k) { const q = new Path2D(); A.forEach((p, i) => i ? q.lineTo(p[0], p[1]) : q.moveTo(p[0], p[1])); for (let i = A.length - 1; i >= 0; i--) q.lineTo(lerp(A[i][0], B[i][0], k), lerp(A[i][1], B[i][1], k)); q.closePath(); return q; }
+// a polygon with its corners rounded (a slab of stone, a plank)
+function roundPoly(P, pts, rad) {
+  const n = pts.length, m = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], s = m(pts[n - 1], pts[0]); P.moveTo(s[0], s[1]);
+  for (let i = 0; i < n; i++) { const c = pts[i], d = pts[(i + 1) % n]; P.arcTo(c[0], c[1], d[0], d[1], rad); } P.closePath(); return P;
+}
+// a leafy clump: one sheet of three lobes, a big one and two smaller ones set unevenly to either side (side: which way
+// the bigger of the two goes), with a lighter sheet over its sunny upper left
+const LOBE3 = [[0, 0, 1], [0.86, 0.3, 0.7], [-0.78, 0.18, 0.55]];
+function clumpPath(L, dx = 0, dy = 0, k = 1) {
+  const P = new Path2D(); for (const [x, y, r, side] of L) for (const [u, v, q] of LOBE3) { const rr = r * q * k, cx = x + (u * side + dx) * r, cy = y + (v + dy) * r; P.moveTo(cx + rr, cy); P.arc(cx, cy, rr, 0, TAU); } return P;
+}
+function sbClumps(g, L, [base, lit], d = 0.8) { const S = clumpPath(L); pfill(g, S, base, d); g.save(); g.clip(S); pfill(g, clumpPath(L, -0.16, -0.26, 0.78), lit, 0.35); g.restore(); }
+
+// ---- the oak: the crown's body, then its limbs and trunk as one cut of bark, then a few clumps in front ----
+// [x, y above the oak's ground, r, side]: they sit in the gaps between the limbs (over the trunk's top and in the forks),
+// never over a limb's upper edge, where the birds perch
+const OAK_FRONT = [[3848, -294, 28, 1], [3792, -190, 23, -1], [3902, -204, 24, 1]];
+function sbOak(g) {
+  const gy = OAK.gy, C = OAK_C, cr = OAK.crown;
+  const lobes = (dx, dy, k, minT) => { const P = new Path2D(); for (const [x, y, r, t] of cr) { if (t < minT) continue; const rr = r * k, cx = x + dx * r, cy = y + dy * r; P.moveTo(cx + rr, cy); P.arc(cx, cy, rr, 0, TAU); } return P; };
+  // the crown: its shaded body, and lighter sheets shifted toward the sun, so the lobes run together instead of each
+  // carrying its own ring
+  const body = lobes(0, 0, 1, 0); pfill(g, body, C.dk, 1);
+  g.save(); g.clip(body); pfill(g, lobes(-0.14, -0.22, 0.84, 1), C.mid, 0.5); pfill(g, lobes(-0.24, -0.4, 0.64, 2), C.lit, 0.4); g.restore();
+  // the limbs taper to a rounded tip; their roots go under the trunk, which is cut on top of them
+  for (let i = 1; i < OAK.limbs.length; i++) { const l = OAK.limbs[i], [pts, ws0] = subdivPoly(l.pts, l.w, 6), ws = ws0.map((w, j) => Math.max(w, 4.5) * (j === ws0.length - 1 ? 0.9 : 1)), P = new Path2D(), [Lp, Rp] = ribbon(P, pts, ws, true);
+    pfill(g, P, PAL.bark, 0.8); const n = pts.length, upL = Lp[n >> 1][1] < Rp[n >> 1][1], up = upL ? Lp : Rp, dn = upL ? Rp : Lp;
+    g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fill(ribbonBand(dn, up, 0.32)); g.fillStyle = PAL.barkLit; g.fill(ribbonBand(up, dn, 0.28)); g.restore(); }
+  // the trunk and its roots: one flared sheet, the roots wedges of it spreading over the ground
+  const G = x => groundAt(x) + 2.5, T = new Path2D();
+  T.moveTo(3835, gy - 276); T.bezierCurveTo(3826, gy - 200, 3813, gy - 112, 3807, gy - 50); T.quadraticCurveTo(3803, gy - 16, 3786, gy - 6);
+  T.quadraticCurveTo(3770, G(3770) - 4, 3748, G(3748)); T.lineTo(3790, G(3790) + 1); T.lineTo(3800, G(3800) + 1); T.quadraticCurveTo(3812, G(3812) + 10, 3828, G(3828) + 2);
+  T.lineTo(3866, G(3866) + 1); T.lineTo(3912, G(3912)); T.quadraticCurveTo(3884, gy - 3, 3868, gy - 14); T.quadraticCurveTo(3858, gy - 28, 3858, gy - 62);
+  T.bezierCurveTo(3858, gy - 140, 3858, gy - 222, 3856, gy - 276); T.quadraticCurveTo(3846, gy - 284, 3835, gy - 276); T.closePath();
+  pfill(g, T, PAL.bark, 1); g.save(); g.clip(T);
+  const lit = new Path2D(); lit.moveTo(3820, gy - 290); lit.lineTo(3846, gy - 290); lit.bezierCurveTo(3836, gy - 200, 3823, gy - 112, 3818, gy - 50); lit.quadraticCurveTo(3814, gy - 14, 3790, gy + 2); lit.lineTo(3740, gy + 30); lit.lineTo(3740, gy - 290); lit.closePath();
+  g.fillStyle = PAL.barkLit; g.fill(lit);
+  const dk = new Path2D(); dk.moveTo(3849, gy - 290); dk.lineTo(3880, gy - 290); dk.lineTo(3930, gy + 30); dk.lineTo(3830, gy + 30); dk.lineTo(3862, gy - 4); dk.quadraticCurveTo(3849, gy - 24, 3849, gy - 62); dk.bezierCurveTo(3849, gy - 140, 3849, gy - 222, 3849, gy - 290); dk.closePath();
+  g.fillStyle = PAL.barkDk; g.fill(dk); g.restore();
+  sbClumps(g, OAK_FRONT.map(([x, y, r, s]) => [x, gy + y, r, s]), [C.mid, C.lit]);
+}
+
+// ---- the anthill: three domes of crumbly earth, one on another, an entrance near the top ----
+const ANT_H = 26;
+function antDome(x, w, h, y0) { const P = new Path2D(); P.moveTo(x - w, y0); P.bezierCurveTo(x - w * 0.72, y0 - h * 0.62, x - w * 0.4, y0 - h, x, y0 - h); P.bezierCurveTo(x + w * 0.42, y0 - h, x + w * 0.74, y0 - h * 0.6, x + w, y0); P.closePath(); return P; }
+function sbAnthill(g) {
+  const { x, r } = SCN.ants, gy = groundAt(x) + 3;
+  pfill(g, antDome(x, r, ANT_H, gy), '#d39a76', 0.8);
+  pfill(g, antDome(x - 4, r * 0.7, ANT_H * 0.74, gy), '#e2b089', 0.5);
+  pfill(g, antDome(x - 7, r * 0.4, ANT_H * 0.42, gy), '#efc89e', 0.35);
+  const H = new Path2D(); H.ellipse(x + 3, gy - ANT_H + 3.5, 4.6, 2.3, 0, 0, TAU); H.moveTo(x - r * 0.52 + 2.6, gy - 8); H.ellipse(x - r * 0.52, gy - 8, 2.6, 1.7, 0, 0, TAU);
+  g.fillStyle = '#8a5a62'; g.fill(H);
+}
+
+// ---- the dusty patch: a scraped hollow of pale sand, kicked up into a heap at either end ----
+function sbDust(g) {
+  const { x0, x1 } = SCN.dust, a = x0 - 22, b = x1 + 24, L = b - a, P = new Path2D(), Q = new Path2D();
+  const heap = (u, c, w, h) => h * Math.exp(-Math.pow((u - c) / w, 2));
+  const top = x => { const u = (x - a) / L; return groundAt(x) + 2.5 - heap(u, 0.13, 0.085, 9) - heap(u, 0.86, 0.09, 7.5) - heap(u, 0.5, 0.06, 1.5) - Math.sin(u * 37) * 0.7; };
+  const bot = x => { const u = (x - a) / L; return groundAt(x) + 7 + Math.sin(u * PI) * 4 + Math.sin(u * 17 + 1) * 1.4; };
+  P.moveTo(a, groundAt(a) + 3); for (let x = a + 3; x <= b; x += 3) P.lineTo(x, top(x)); for (let x = b; x >= a; x -= 4) P.lineTo(x, bot(x)); P.closePath();
+  pfill(g, P, '#dcab78', 0.7);
+  // the paler, freshly scraped sand of the hollow, and the sunny faces of the two heaps
+  const c0 = a + L * 0.19, c1 = a + L * 0.8; Q.moveTo(c0, top(c0) + 2); for (let x = c0; x <= c1; x += 3) Q.lineTo(x, top(x) + 2); for (let x = c1; x >= c0; x -= 4) { const u = (x - c0) / (c1 - c0); Q.lineTo(x, groundAt(x) + 3.5 + Math.sin(u * PI) * 3.5); } Q.closePath();
+  for (const [c, w] of [[0.13, 0.07], [0.86, 0.07]]) { const xa = a + (c - w) * L, xc = a + c * L; Q.moveTo(xa, top(xa) + 1); for (let x = xa; x <= xc; x += 2) Q.lineTo(x, top(x) + 1.2); Q.lineTo(xc - 2, top(xc) + 5); Q.closePath(); }
+  g.save(); g.clip(P); pfill(g, Q, '#f3d6a6', 0.3); g.restore();
+}
+
+// ---- the meadow's clumps: shrubs in twos and threes between the places the animals use ----
+// [x, r, side, colours]
+const EAST_SHRUBS = [[4262, 34, 1, 0], [4306, 20, -1, 1], [4520, 22, -1, 2], [4766, 30, 1, 1], [4808, 19, -1, 0], [5030, 30, 1, 2], [5070, 18, -1, 0], [5372, 28, -1, 0],
+  [5396, 17, 1, 1], [5584, 18, 1, 2], [5752, 32, 1, 1], [5842, 22, -1, 0]];
+const SHRUB_PAL = [['#4ea78f', '#76c79d'], ['#69b598', '#98d0a9'], ['#e7a0a8', '#f7cfc6']];
+function sbMeadowClumps(g, r) {
+  for (let k = 0; k < 3; k++) { const L = EAST_SHRUBS.filter(([x, rr, s, c]) => c === k && x + rr * 2 > r.x0 && x - rr * 2 < r.x1).map(([x, rr, s]) => [x, groundAt(x) - rr * 0.5, rr, s]); if (!L.length) continue;
+    g.save(); const C = new Path2D(); for (const [x, y, rr] of L) C.rect(x - rr * 2, y - rr * 2, rr * 4, groundAt(x) + 3 - y + rr * 2); g.clip(C); sbClumps(g, L, SHRUB_PAL[k], 0.8); g.restore(); }
+}
+
+// ---- the far wood: rows of trees one behind another, each tree a crown on a sliver of trunk ----
+// rows, back to front: [crown, lit, trunk, how far below the ground line its trees stand, trees: [x, height, crown r, kind]]
+// (kind 0: a round crown of three lobes; 1: a fir; 2: a tall oval)
+const FAR_ROWS = [
+  ['#3e8579', '#56998a', '#93707a', 30, [[5744, 214, 32, 0], [5800, 250, 26, 1], [5850, 236, 36, 0], [5912, 268, 28, 1], [5966, 262, 40, 0], [6030, 300, 32, 1], [6086, 286, 42, 0], [6150, 316, 30, 1], [6206, 300, 42, 0]]],
+  ['#4f9787', '#6aab98', '#a9787a', 14, [[5780, 160, 28, 0], [5830, 186, 24, 2], [5884, 178, 32, 0], [5940, 208, 26, 1], [5998, 196, 34, 0], [6058, 224, 28, 2], [6116, 210, 34, 0], [6178, 236, 30, 1]]],
+  ['#74bf9d', '#9bd3ad', '#b38277', 2, [[5866, 104, 24, 0], [5910, 92, 20, 2], [5960, 122, 28, 0], [6018, 110, 24, 1], [6070, 132, 30, 0], [6128, 120, 24, 2], [6182, 140, 30, 0]]]];
+function sbFarWood(g, r) {
+  FAR_ROWS.forEach(([col, lit, tcol, off, trees], ri) => {
+    const T = new Path2D(), Cp = new Path2D(), Lp = new Path2D();
+    trees.forEach(([x, h, R, kind], i) => { if (x + R * 2 < r.x0 || x - R * 2 > r.x1) return; const gy = groundAt(x), base = gy + 4, top = gy - h * 0.88 + off * 0.3, tw = 3 + ri;
+      T.moveTo(x - tw, base); T.lineTo(x - tw * 0.6, top + R); T.lineTo(x + tw * 0.6, top + R); T.lineTo(x + tw, base); T.closePath();
+      if (kind === 1) { for (const [P, k, dx, dy] of [[Cp, 1, 0, 0], [Lp, 0.62, -0.18, -0.1]]) for (const [t0, t1, w] of [[0, 0.62, 0.62], [0.3, 1.02, 0.95]]) { const y0 = top + (h * 0.72) * t0, y1 = top + (h * 0.72) * t1, cx = x + dx * R; P.moveTo(cx, y0 + dy * R); P.lineTo(cx + R * w * k, y1); P.lineTo(cx - R * w * k * (P === Lp ? 0.2 : 1), y1); P.closePath(); } }
+      else if (kind === 2) { const cy = top + R * 1.45; Cp.moveTo(x + R * 0.66, cy); Cp.ellipse(x, cy, R * 0.66, R * 1.45, 0, 0, TAU); Lp.moveTo(x - R * 0.16 + R * 0.4, cy - R * 0.4); Lp.ellipse(x - R * 0.16, cy - R * 0.4, R * 0.4, R * 0.95, 0, 0, TAU); }
+      else { const cy = top + R, s = i % 2 ? 1 : -1; for (const [u, v, q] of LOBE3) { const cx = x + u * s * R, yy = cy + v * R, rr = R * q; Cp.moveTo(cx + rr, yy); Cp.arc(cx, yy, rr, 0, TAU); const lx = cx - 0.2 * R, ly = yy - 0.28 * R, lr = rr * 0.72; Lp.moveTo(lx + lr, ly); Lp.arc(lx, ly, lr, 0, TAU); } }
+    });
+    pfill(g, T, tcol, 0.5); pfill(g, Cp, col, 0.9); g.save(); g.clip(Cp); pfill(g, Lp, lit, 0.3); g.restore();
+  });
+}
+
+// ---- stepping stones: each its own size and shape, a pale cap on a darker body, standing in the water ----
+// [half width as drawn (never less than the stone's footing), jitter of its top] for each of STONES
+const STONE_LOOK = [[24, [1.5, -0.5, 1]], [21, [-0.5, 1, -1]], [29, [1, 0, 1.5]], [23, [0, 1.5, -0.5]], [27, [1.5, -1, 0.5]]];
+function sbStones(g) {
+  const wy = W.waterY;
+  STONES.forEach(([x, t, w], i) => {
+    const [vw, [j1, j2, j3]] = STONE_LOOK[i] || [w, [0, 0, 0]], h = wy - t;
+    const S = new Path2D(); pathClosed(S, [[x - vw - 3, wy + 10], [x - vw - 1, t + h * 0.5], [x - vw * 0.7, t + 2.5 + j1], [x - vw * 0.25, t + 0.2], [x + vw * 0.35, t + j2 * 0.4], [x + vw * 0.8, t + 3 + j3], [x + vw + 1, t + h * 0.55], [x + vw + 4, wy + 10]], 0.55);
+    pfill(g, S, '#ddd0c8', 0.8);
+    g.save(); g.clip(S); const C = new Path2D(); pathClosed(C, [[x - vw - 2, t + h * 0.3], [x - vw * 0.7, t + 2.5 + j1], [x - vw * 0.25, t + 0.2], [x + vw * 0.35, t + j2 * 0.4], [x + vw * 0.8, t + 3 + j3], [x + vw + 2, t + h * 0.3 + j1 * 0.5], [x + vw * 0.3, t + h * 0.36], [x - vw * 0.4, t + h * 0.32 + j3 * 0.5]], 0.55);
+    pfill(g, C, '#f4eae1', 0.3); g.restore();
+    // the water in front of its foot, lapping round it
+    const yb = t + h * 0.62, B = new Path2D(); B.moveTo(x - vw - 8, wy + 1); B.quadraticCurveTo(x - vw - 3, yb, x - vw + 5, yb); B.lineTo(x + vw - 5, yb); B.quadraticCurveTo(x + vw + 3, yb, x + vw + 9, wy + 1); B.lineTo(x + vw + 9, wy + 12); B.lineTo(x - vw - 8, wy + 12); B.closePath();
+    g.fillStyle = '#6dcbc7'; g.fill(B);
+    const Lb = new Path2D(); Lb.moveTo(x - vw - 5.5, wy - 1); Lb.quadraticCurveTo(x - vw - 2, yb, x - vw + 5, yb); Lb.lineTo(x + vw - 5, yb); Lb.quadraticCurveTo(x + vw + 2, yb, x + vw + 6.5, wy - 1); Lb.lineTo(x + vw + 5, wy - 1); Lb.quadraticCurveTo(x + vw + 1.5, yb + 1.1, x + vw - 5, yb + 1.1); Lb.lineTo(x - vw + 5, yb + 1.1); Lb.quadraticCurveTo(x - vw - 1.5, yb + 1.1, x - vw - 4, wy - 1); Lb.closePath();
+    g.fillStyle = '#bfe8e2'; g.fill(Lb);
+  });
+}
+
+// ---- the birdbath: a stone dish on a waisted pillar, each a flat sheet, lit down its left and shaded on its right ----
+function sbBath(g) {
+  const { x, rim } = SCN.bath, gy = groundAt(x) + 3;
+  const P = new Path2D(); pathClosed(P, [[x - 27, gy], [x - 19, gy - 10], [x - 12, gy - 26], [x - 11, rim + 40], [x - 18, rim + 19], [x + 18, rim + 19], [x + 11, rim + 40], [x + 12, gy - 26], [x + 19, gy - 10], [x + 27, gy]], 0.35);
+  pfill(g, P, '#ddd0c8', 0.8); g.save(); g.clip(P); g.fillStyle = '#f4eae1'; g.fillRect(x - 30, rim, 15, gy - rim + 4); g.fillStyle = '#bfaaa9'; g.fillRect(x + 6, rim, 26, gy - rim + 4); g.restore();
+  const D = new Path2D(); pathClosed(D, [[x - 46, rim + 0.5], [x - 43, rim - 1.5], [x + 43, rim - 1.5], [x + 46, rim + 0.5], [x + 33, rim + 14], [x + 17, rim + 20], [x - 17, rim + 20], [x - 33, rim + 14]], 0.3);
+  pfill(g, D, '#ddd0c8', 0.8); g.save(); g.clip(D); g.fillStyle = '#f4eae1'; g.fillRect(x - 50, rim - 4, 100, 7.5); g.fillStyle = '#bfaaa9'; g.fillRect(x - 50, rim + 14.5, 100, 8); g.restore();
+}
+// ---- the seed feeder: a tray on a post under a pitched roof ----
+function sbFeeder(g) {
+  const { x, tray, roof } = SCN.feeder, gy = groundAt(x) + 3, B = '#c99a84', BL = '#e6b9a0', BD = '#b98572';
+  const box = (x0, y0, x1, y1, col, d = 0.5) => { const P = new Path2D(); roundPoly(P, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], Math.min(1.5, (x1 - x0) / 3)); pfill(g, P, col, d); };
+  box(x - 6, tray + 10, x + 6, gy, B, 0.7); g.fillStyle = BL; g.fillRect(x - 6, tray + 12, 4.5, gy - tray - 12);
+  const K = new Path2D(); for (const s of [-1, 1]) { K.moveTo(x + s * 5, tray + 10); K.lineTo(x + s * 22, tray + 10); K.lineTo(x + s * 5, tray + 27); K.closePath(); } pfill(g, K, BD, 0.4);
+  const Gb = new Path2D(); Gb.moveTo(x - 33, roof + 17); Gb.lineTo(x, roof - 1); Gb.lineTo(x + 33, roof + 17); Gb.closePath(); pfill(g, Gb, '#f0c9b0', 0.3);
+  box(x - 34, roof + 14, x - 29.5, tray, BD, 0.4); box(x + 29.5, roof + 14, x + 34, tray, BD, 0.4);
+  box(x - 40, tray, x + 40, tray + 11, B, 0.6); g.fillStyle = BL; g.fillRect(x - 38.5, tray + 0.5, 77, 3.2);
+  box(x - 43, tray - 5, x - 36, tray + 11, BD, 0.5); box(x + 36, tray - 5, x + 43, tray + 11, BD, 0.5);
+  const R = new Path2D(); R.moveTo(x - 51, roof + 17.5); R.lineTo(x, roof - 8); R.lineTo(x + 51, roof + 17.5); R.lineTo(x + 51, roof + 24); R.lineTo(x, roof - 1.5); R.lineTo(x - 51, roof + 24); R.closePath(); pfill(g, R, '#e98a88', 0.7);
+  const RL = new Path2D(); RL.moveTo(x - 49, roof + 17.5); RL.lineTo(x, roof - 7); RL.lineTo(x + 49, roof + 17.5); RL.lineTo(x + 47, roof + 19.6); RL.lineTo(x, roof - 3.6); RL.lineTo(x - 47, roof + 19.6); RL.closePath(); g.fillStyle = '#f6b6ad'; g.fill(RL);
+}
+
+// ---- the fence: two rails, the posts standing in front of them, a peg through each joint ----
+function sbFence(g) {
+  const F = SCN.fence, C = ['#d2a58c', '#ecc4a8', '#b98572', '#dcaa90'];
+  for (const [y, h] of [[F.top, 7], [F.top + 30, 6]]) { const P = new Path2D(); roundPoly(P, [[F.x0 - 8, y], [F.x1 + 8, y], [F.x1 + 8, y + h], [F.x0 - 8, y + h]], 2); pfill(g, P, C[0], 0.6); g.fillStyle = C[1]; g.fillRect(F.x0 - 7, y + 0.5, F.x1 - F.x0 + 14, 2); }
+  const P = new Path2D(), L = new Path2D(), K = new Path2D();
+  for (const px of F.posts) { const gy = groundAt(px) + 3; P.moveTo(px - 5.5, gy); P.lineTo(px - 5.5, F.top - 3); P.lineTo(px, F.top - 9); P.lineTo(px + 5.5, F.top - 3); P.lineTo(px + 5.5, gy); P.closePath();
+    L.moveTo(px - 5.5, F.top - 3); L.lineTo(px, F.top - 9); L.lineTo(px - 2, F.top - 3); L.lineTo(px - 2, gy); L.lineTo(px - 5.5, gy); L.closePath();
+    for (const y of [F.top + 3.5, F.top + 33]) { K.moveTo(px + 1.8, y); K.arc(px, y, 1.8, 0, TAU); } }
+  pfill(g, P, C[2], 0.7); g.fillStyle = C[3]; g.fill(L); g.fillStyle = '#9b6f6c'; g.fill(K);
+}
+
+// ---- the dry-stone wall: a backing card in the wall's shape (so every joint reads as a joint), courses of straight
+// slabs of different lengths over it, a row of upright coping stones along the top, and ivy down its face ----
+const WALL_W = [74, 96, 58, 104, 66, 88, 52, 110, 70, 62, 92, 80, 56, 100, 84];
+const COPE_W = [18, 23, 15, 21, 25, 16, 20, 17, 24, 19, 22];
+function sbWall(g) {
+  const W0 = SCN.wall, x0 = W0.x0 - 3, x1 = W0.x1 + 3, topAt = x => SURFMAP.wall.top(clamp(x, W0.x0 + 6, W0.x1 - 4)), gb = x => groundAt(x) + 3, cb = x => topAt(x) + 17;
+  const BK = new Path2D(); BK.moveTo(x0, gb(x0)); for (let x = x0; x <= x1; x += 4) BK.lineTo(x, topAt(x) + 3); BK.lineTo(x1, topAt(x1) + 3); for (let x = x1; x >= x0; x -= 4) BK.lineTo(x, gb(x)); BK.closePath();
+  pfill(g, BK, '#bfaaa9', 1);
+  const slab = (xa, xb, ya, yb, yc, yd, tone) => { // corners: top-left, top-right, bottom-right, bottom-left
+    if (Math.max(yd - ya, yc - yb) < 7) return; yd = Math.max(yd, ya + 2); yc = Math.max(yc, yb + 2); const P = new Path2D(); roundPoly(P, [[xa, ya], [xb, yb], [xb, yc], [xa, yd]], 2.6); pfill(g, P, tone, 0.6);
+    g.save(); g.clip(P); const k = Math.min(4.5, (yd - ya) * 0.22); g.fillStyle = '#f4eae1'; g.beginPath(); g.moveTo(xa, ya - 2); g.lineTo(xb, yb - 2); g.lineTo(xb, yb + k); g.lineTo(xa, ya + k); g.fill();
+    const f = Math.min(5, (yd - ya) * 0.2); g.fillStyle = '#bfaaa9'; g.beginPath(); g.moveTo(xa, yd - f); g.lineTo(xb, yc - f); g.lineTo(xb, yc + 2); g.lineTo(xa, yd + 2); g.fill(); g.restore(); };
+  // the courses: level, laid from the foot up and cut off by the ground; the top one runs up under the coping, and a
+  // course the coping leaves no room for is left out. Each is drawn after the one above, so it lies over it
+  const H = 30, yB = 1112, N = 5, bot = (k, x) => Math.min(yB - k * H, gb(x)) - 1.5, top = (k, x) => { const t = yB - (k + 1) * H; return (t - cb(x) - 1 < 10 ? cb(x) + 1 : t) + 1.5; };
+  for (let r = N - 1; r >= 0; r--) { let x = x0 + [0, 34, 14, 48, 26][r], wi = r * 4;
+    const lay = (xa, xb, tone) => slab(xa, xb, top(r, xa), top(r, xb), bot(r, xb), bot(r, xa), tone);
+    if (x - 3 - x0 > 8) lay(x0, x - 3, '#ddd0c8');
+    while (x < x1 - 4) { let w = WALL_W[wi++ % WALL_W.length]; if (x1 - (x + w) < 34) w = x1 - x; lay(x, Math.min(x1, x + w - 3), (wi + r) % 3 ? '#ddd0c8' : '#d7c7c0'); x += w; }
+  }
+  // the coping: upright stones along the top, their tops the wall's top (where the birds walk)
+  for (let x = x0, i = 0; x < x1 - 4; i++) { let w = COPE_W[i % COPE_W.length]; if (x1 - (x + w) < 10) w = x1 - x; const xb = Math.min(x1, x + w - 2.5); slab(x, xb, topAt(x), topAt(xb), cb(xb) - 1, cb(x) - 1, i % 4 === 2 ? '#d7c7c0' : '#ddd0c8'); x += w; }
+  const M = new Path2D(); for (const mx of [3350, 3446, 3528]) { const y = topAt(mx) + 0.5; M.moveTo(mx + 7, y); M.ellipse(mx, y, 7, 3, 0, PI, TAU); M.closePath(); } pfill(g, M, '#8ccf9c', 0.3);
+  // ivy: one stem, a filled ribbon tapering as it hangs, leaves on short stalks to either side in turn
+  for (const [vx, pts] of IVY) { const y0 = topAt(vx) - 1, P = pts.map(([dx, dy]) => [vx + dx, y0 + dy]), n = P.length;
+    const [sp, sw] = subdivPoly(P, P.map((_, i) => lerp(3.6, 1.5, i / (n - 1))), 4), V = new Path2D(); ribbon(V, sp, sw, true);
+    const La = new Path2D(), Lb = new Path2D();
+    P.forEach(([x, y], i) => { if (!i) return; const side = i % 2 ? 1 : -1, a = side > 0 ? 0.5 : PI - 0.5, sx = x + Math.cos(a) * 5, sy = y + Math.sin(a) * 5;
+      ribbon(V, [[x, y], [sx, sy]], [1.6, 1.2], false); leafShape(i % 3 ? La : Lb, sx, sy, 12, 6.2, a + side * 0.35); });
+    pfill(g, V, '#5fa58a', 0.35); pfill(g, La, '#4e9a86', 0.35); pfill(g, Lb, '#86c6a4', 0.35); }
+}
 
 // ===== 07_dynamic.js =====
 // ---------- dynamic scenery: sky, water, grass, foliage, particles, grading ----------
@@ -8010,7 +8198,7 @@ OBJDEF.acorn = { r: 4.6, food: 0.24, edible: true, bounce: 0.3, fric: 0.6, float
 FLOWER_LIST.push([4250, 22, 0, 0.05], [4290, 18, 1, -0.08], [4460, 26, 2, 0.06], [4512, 20, 0, -0.04], [4730, 24, 1, 0.1], [4772, 17, 0, -0.06], [5002, 28, 0, 0.04],
   [5042, 19, 2, -0.1], [5384, 23, 1, 0.07], [5592, 21, 0, -0.05], [5962, 26, 2, 0.08]);
 MEADOWS.push([4230, 4340], [4430, 4570], [4680, 4850], [4960, 5090], [5350, 5440], [5560, 5615]);
-{ const I0 = initGrass; initGrass = function () { I0(); const bare = x => x > SCN.dust.x0 + 4 && x < SCN.dust.x1 - 4 || Math.abs(x - SCN.ants.x) < 22; for (const k of ['back', 'front', 'base']) GRASS[k] = GRASS[k].filter(b => !bare(b.x)); }; }
+{ const I0 = initGrass; initGrass = function () { I0(); const bare = x => x > SCN.dust.x0 - 12 && x < SCN.dust.x1 + 14 || Math.abs(x - SCN.ants.x) < SCN.ants.r * 0.75; for (const k of ['back', 'front', 'base']) GRASS[k] = GRASS[k].filter(b => !bare(b.x)); }; }
 
 // ---- state ----
 const EAST = {
@@ -8019,7 +8207,7 @@ const EAST = {
   sun: SCN.sunflowers.map(([x, h, lean], i) => ({ x, h, lean, ph: i * 1.31, b: 0, load: 0, stiff: 0.3, seeds: 16, max: 16, sun: true })),
   acornT: 25, regrowT: 0,
 };
-const bathWaterY = () => SCN.bath.rim + 5.5 - EAST.bath.level * 3;
+const bathWaterY = () => SCN.bath.rim + 6.5 - EAST.bath.level * 3.5;
 const feederBusy = () => SQ && SQ.visible && SQ.loc && SQ.loc.k === 's' && SQ.loc.s === SURFMAP.feeder;
 function eastUpdate(dt) {
   const B = EAST.bath, F = EAST.feeder;
@@ -8037,30 +8225,49 @@ function sunHead(s) { return flowerHead(s); }
 function drawEast(ctx) {
   const v = View; if (v.cx + v.hw < 3600) return;
   // ants over the anthill
-  if (W.night < 0.5 && onScreen(SCN.ants.x, groundAt(SCN.ants.x), 60)) { const { x, r } = SCN.ants, gy = groundAt(x) + 2; ctx.fillStyle = '#5b3a44';
-    for (let i = 0; i < 14; i++) { const u = (W.t * (0.05 + (i % 4) * 0.012) + i * 0.137) % 1, px = x - r + u * 2 * r * (i % 2 ? 1 : -1) + (i % 2 ? 0 : 2 * r), k = (px - x) / r, py = gy - 16 * Math.max(0, 1 - k * k) * 0.95 + 0.5;
+  if (W.night < 0.5 && onScreen(SCN.ants.x, groundAt(SCN.ants.x), 60)) { const { x, r } = SCN.ants, gy = groundAt(x) + 3; ctx.fillStyle = '#5b3a44';
+    for (let i = 0; i < 14; i++) { const u = (W.t * (0.05 + (i % 4) * 0.012) + i * 0.137) % 1, px = x - r + u * 2 * r * (i % 2 ? 1 : -1) + (i % 2 ? 0 : 2 * r), k = (px - x) / r, py = gy + 1 - ANT_H * Math.pow(Math.max(0, 1 - k * k), 0.75) * 0.97;
       ctx.beginPath(); ctx.ellipse(px, py, 1.3, 0.8, 0, 0, TAU); ctx.fill(); } }
   // water in the birdbath
-  const B = EAST.bath; if (B.level > 0.03 && onScreen(SCN.bath.x, SCN.bath.rim, 60)) { const { x } = SCN.bath, y = bathWaterY(), w = 22 + B.level * 6;
-    ctx.fillStyle = '#7ccfcb'; ctx.beginPath(); ctx.ellipse(x, y + 1.5, w, 3.2 + B.level, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#c4ece4'; ctx.beginPath(); ctx.ellipse(x - 4, y + 0.4, w * 0.6, 1.1, 0, 0, TAU); ctx.fill();
-    if (B.ripT > 0) { ctx.strokeStyle = `rgba(240,252,250,${Math.min(1, B.ripT)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(x + Math.sin(W.t * 3) * 6, y + 1, (1.2 - B.ripT) * 16 + 3, 1.6, 0, 0, TAU); ctx.stroke(); } }
+  const B = EAST.bath; if (B.level > 0.03 && onScreen(SCN.bath.x, SCN.bath.rim, 60)) { const { x } = SCN.bath, y = bathWaterY(), w = 28 + B.level * 7;
+    ctx.fillStyle = '#7ccfcb'; ctx.beginPath(); ctx.ellipse(x, y + 1.5, w, 3.6 + B.level * 1.2, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c4ece4'; ctx.beginPath(); ctx.ellipse(x - 5, y + 0.4, w * 0.6, 1.3, 0, 0, TAU); ctx.fill();
+    if (B.ripT > 0) { ctx.strokeStyle = `rgba(240,252,250,${Math.min(1, B.ripT)})`; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.ellipse(x + Math.sin(W.t * 3) * 6, y + 1, (1.2 - B.ripT) * 16 + 3, 1.6, 0, 0, TAU); ctx.stroke(); } }
   // seed on the feeder's tray
   const F = EAST.feeder; if (F.seeds > 0 && onScreen(SCN.feeder.x, SCN.feeder.tray, 60)) { const { x, tray } = SCN.feeder, n = Math.ceil(F.seeds * 1.4);
-    for (let i = 0; i < n; i++) { const u = (i * 0.618) % 1, sx = x - 22 + u * 44, h = Math.max(0, 1 - Math.abs(u - 0.5) * 2) * Math.min(5, F.seeds / 5), sy = tray - 0.8 - ((i * 0.381) % 1) * h;
-      ctx.fillStyle = i % 3 ? '#e9c98f' : '#a77b5c'; ctx.beginPath(); ctx.ellipse(sx, sy, 1.3, 0.8, (i % 5) * 0.6, 0, TAU); ctx.fill(); } }
+    for (let i = 0; i < n; i++) { const u = (i * 0.618) % 1, sx = x - 30 + u * 60, h = Math.max(0, 1 - Math.abs(u - 0.5) * 2) * Math.min(7, F.seeds / 4), sy = tray - 1 - ((i * 0.381) % 1) * h;
+      ctx.fillStyle = i % 3 ? '#e9c98f' : '#a77b5c'; ctx.beginPath(); ctx.ellipse(sx, sy, 1.7, 1.05, (i % 5) * 0.6, 0, TAU); ctx.fill(); } }
   // sunflowers
-  for (const s of EAST.sun) { if (!onScreen(s.x, groundAt(s.x) - s.h * 0.5, s.h + 40)) continue;
+  for (let i = 0; i < EAST.sun.length; i++) { const s = EAST.sun[i]; if (!onScreen(s.x, groundAt(s.x) - s.h * 0.5, s.h + 40)) continue;
     let push = 0; for (const p of pushers) { const dx = s.x - p.x; if (Math.abs(dx) < p.r && p.y > groundAt(s.x) - s.h - 20) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } s.b = damp(s.b, clamp(push * 0.3, -0.4, 0.4), 6, W.fdt || 0.016);
-    const by = groundAt(s.x) + 2, [hx, hy] = sunHead(s), mx = (s.x + hx) / 2 - (hy - by) * 0.04, my = (by + hy) / 2, a = Math.atan2(hx - s.x, by - hy);
-    ctx.strokeStyle = '#5fa48a'; ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(s.x, by); ctx.quadraticCurveTo(mx, my, hx, hy); ctx.stroke();
-    ctx.fillStyle = '#79bd98'; for (const [t, sd] of [[0.35, -1], [0.55, 1]]) { const lx = lerp(s.x, hx, t), ly = lerp(by, hy, t); ctx.beginPath(); leafShape(ctx, lx, ly, 20, 7, -PI / 2 + sd * 1.1 + a); ctx.fill(); }
-    ctx.save(); ctx.translate(hx, hy); ctx.rotate(a * 0.6 + 0.15);
-    ctx.fillStyle = '#f5c04a'; for (let i = 0; i < 14; i++) { const t = i / 14 * TAU; ctx.beginPath(); ctx.ellipse(Math.cos(t) * 12, Math.sin(t) * 10, 6, 2.6, t, 0, TAU); ctx.fill(); }
-    ctx.fillStyle = '#fbd773'; for (let i = 0; i < 14; i += 2) { const t = (i + 0.5) / 14 * TAU; ctx.beginPath(); ctx.ellipse(Math.cos(t) * 11, Math.sin(t) * 9, 5, 2, t, 0, TAU); ctx.fill(); }
-    ctx.fillStyle = '#9a6450'; ctx.beginPath(); ctx.ellipse(0, 0, 9, 8, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#c99068'; const n = Math.round(s.seeds / s.max * 10); for (let i = 0; i < n; i++) { const t = i * 2.4; ctx.beginPath(); ctx.arc(Math.cos(t) * (1 + i * 0.6), Math.sin(t) * (1 + i * 0.55), 0.9, 0, TAU); ctx.fill(); }
-    ctx.restore(); }
+    drawSunflower(ctx, s, SUN_LOOK[i % SUN_LOOK.length]);
+  }
+}
+// how each sunflower is cut: [size of its head, how it faces: 0 full on, 1 or -1 turned three-quarters right or left, 2 nodding over]
+const SUN_LOOK = [[1, 0], [1.15, 1], [0.85, 0], [1.2, 2], [0.9, -1], [1.05, 0]];
+// a sunflower in card: a stalk that tapers as it climbs, broad leaves on stalks of their own, a ring of pointed petals
+// round a flat seed disc (its paler middle shrinks as the seed is taken); turned or nodding heads show the green back
+function drawSunflower(ctx, s, [sc, view]) {
+  const by = groundAt(s.x) + 2, [hx, hy] = sunHead(s), a = Math.atan2(hx - s.x, by - hy), dir = view === -1 ? -1 : 1;
+  const rot = view === 2 ? a * 0.5 + 1.45 : a * 0.6 + (view ? 0.12 * view : 0.15), sq = view === 2 ? 0.42 : view ? 0.56 : 1, R = 9 * sc;
+  // where the stalk meets the head: the middle of the head, or (turned or nodding) the green back of it
+  const cr = Math.cos(rot), sr = Math.sin(rot), lx = view ? -dir * R * 1.05 : 0, ax = hx + lx * cr, ay = hy + lx * sr;
+  const c1 = view === 2 ? [(s.x + hx) / 2 - dir * 18 * sc, by - (by - hy) * 0.92] : [s.x + (hx - s.x) * 0.15, by - (by - hy) * 0.45], c2 = view === 2 ? [ax - dir * 16 * sc, ay - 40 * sc] : [ax - (hx - s.x) * 0.1, ay + (by - hy) * 0.2];
+  const pts = [], ws = []; for (let k = 0; k <= 16; k++) { const t = k / 16, u = 1 - t; pts.push([u * u * u * s.x + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * ax, u * u * u * by + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * ay]); ws.push(lerp(5.6, 2.6, t) * sc); }
+  const St = new Path2D(); ribbon(St, pts, ws, true);
+  const L1 = new Path2D(), L2 = new Path2D();
+  for (const [t, side, lk] of view === 2 ? [[0.26, -1, 1], [0.44, 1, 0.92]] : [[0.3, -1, 1], [0.5, 1, 0.92], [0.68, -1, 0.7]]) { const j = Math.round(t * 16), p = pts[j], q = pts[j + 1], up = Math.atan2(q[1] - p[1], q[0] - p[0]);
+    const pa = up + side * 1.05, ex = p[0] + Math.cos(pa) * 7 * sc, ey = p[1] + Math.sin(pa) * 7 * sc; ribbon(St, [p, [ex, ey]], [2.2 * sc, 1.4 * sc], false);
+    leafShape(side < 0 ? L1 : L2, ex, ey, 25 * sc * lk, 10.5 * sc * lk, pa + side * 1.05); }
+  pfill(ctx, St, '#5fa48a', 0.35); pfill(ctx, L1, '#5aa58b', 0.35); pfill(ctx, L2, '#80c39d', 0.35);
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(rot);
+  if (view) { const K = new Path2D(), cx = -dir * R * 0.8; K.ellipse(cx, 0, R * 0.62, R * 1.1, 0, 0, TAU); for (let k = 0; k < 4; k++) { const aa = PI * (dir > 0 ? 1 : 0) + (k - 1.5) * 0.62; leafShape(K, cx, 0, R * 1.2, R * 0.38, aa); } pfill(ctx, K, '#6aae93', 0.4); ctx.translate(dir * R * 0.12, 0); }
+  ctx.scale(sq, 1);
+  const P1 = new Path2D(), P2 = new Path2D(); for (let k = 0; k < 12; k++) { const t = k / 12 * TAU; leafShape(P1, Math.cos(t) * R * 0.55, Math.sin(t) * R * 0.55, R * 1.3, R * 0.36, t); leafShape(P2, Math.cos(t + 0.26) * R * 0.5, Math.sin(t + 0.26) * R * 0.5, R * 0.95, R * 0.3, t + 0.26); }
+  pfill(ctx, P1, '#f2b944', 0.4); ctx.fillStyle = '#fbd773'; ctx.fill(P2);
+  const D = new Path2D(); D.arc(0, 0, R * 0.82, 0, TAU); pfill(ctx, D, '#9a6450', 0.3);
+  const f = s.seeds / s.max; if (f > 0.05) { ctx.fillStyle = '#c38a66'; ctx.beginPath(); ctx.arc(-R * 0.1, -R * 0.1, R * (0.2 + 0.42 * f), 0, TAU); ctx.fill(); }
+  ctx.restore();
 }
 
 // ---- where things are, for everyone ----
