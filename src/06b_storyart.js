@@ -150,7 +150,7 @@ BG.hills.storyFn = function (g, r) {
   pfill(g, P, '#d0b0dc');
   g.save(); g.clip(P); g.fillStyle = '#e8d2ec'; for (const f of MTN_FACETS) { const q = new Path2D(); pathClosed(q, f.map(([x, h]) => [x, B - h * 0.92]), 0.6); g.fill(q); } g.restore();
   const front = smooth(MTN_FRONT, 1).map(([x, h]) => [x, B + 8 - h]); const F = new Path2D(); F.moveTo(-1800, 1800); F.lineTo(-1800, front[0][1]); pathOpen(F, front, 1, false); F.lineTo(2150, front[front.length - 1][1]); F.lineTo(2150, 1800); F.closePath();
-  pfill(g, F, '#f0bcc6');
+  pfill(g, F, '#cf9fc4'); /* the foothills: a deeper rose-mauve, so they read as land, not as the sky's pink band */
 };
 BG.ridge.storyFn = function (g, r) {
   const B = baseY(0.15), hb = x => knotY(RIDGE_BACK, x);
