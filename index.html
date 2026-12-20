@@ -1834,7 +1834,7 @@ const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 40, 
     const limbs = TREE.limbs;
     for (let i = 1; i < limbs.length; i++) { const l = limbs[i];
       if (STORY.on && !l.perch && i > 1) { barkFill(g, l.pts.slice(0, -1), l.w.slice(0, -2).concat([3]), i, 1); continue; } // the leader (no perch) ends inside the crown, not poking past it
-      barkFill(g, l.pts, l.w, i, 1); }
+      barkFill(g, l.pts, l.w, i, 1); if (STORY.on) sbTipTuft(g, l.pts[l.pts.length - 1], l.pts[l.pts.length - 2], 15, CANOPY_C); } /* (a tuft of leaves at each branch's end) */
     if (!STORY.on) for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); } // (the storybook has no bare twigs)
     drawTrunk(g); g.restore();
   } });
@@ -2139,6 +2139,14 @@ function sbLeafMass(g, L, C, o = {}) {
   pfill(g, blobs(L, 0, 0, 1, 0, sq), C.dk, 1);
   pfill(g, blobs(L, -0.03, -0.12, 0.92, 1, sq), C.mid, 0.6);
   pfill(g, blobs(L, -0.08, -0.26, 0.72, 2, sq), C.lit, 0.45);
+}
+// ---- a tuft of leaves at the very end of a branch, so no limb just stops: a few small paper lobes gathered round its
+// tip, leaning the way the branch grows (tip: [x, y], prev: the point before it, r: the tuft's size, C: the leaf palette)
+function sbTipTuft(g, tip, prev, r, C) {
+  let dx = tip[0] - prev[0], dy = tip[1] - prev[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; const nx = -dy, ny = dx, up = ny < 0 ? 1 : -1;
+  const at = (a, b, k) => [tip[0] + dx * a * r + nx * up * b * r, tip[1] + dy * a * r + ny * up * b * r - k * r];
+  const L = [[...at(0.35, 0.25, 0.1), r, 2], [...at(-0.25, 0.55, 0), r * 0.72, 1], [...at(0.1, -0.5, -0.05), r * 0.66, 1], [...at(0.85, -0.1, -0.05), r * 0.55, 0], [...at(-0.6, -0.1, 0.05), r * 0.5, 0]];
+  sbLeafMass(g, L, C);
 }
 // ---- bark: one flat sheet, a lit strip along its upper edge and a shaded strip beneath ----
 function sbBark(g, pts, ws) {
@@ -2535,7 +2543,7 @@ function sbOak(g) {
   // the limbs taper to a rounded tip; their roots go under the trunk, which is cut on top of them
   for (let i = 1; i < OAK.limbs.length; i++) { const l = OAK.limbs[i], [pts, ws0] = subdivPoly(l.pts, l.w, 6), ws = ws0.map((w, j) => Math.max(w, 4.5) * (j === ws0.length - 1 ? 0.9 : 1)), P = new Path2D(), [Lp, Rp] = ribbon(P, pts, ws, true);
     pfill(g, P, PAL.bark, 0.8); const n = pts.length, upL = Lp[n >> 1][1] < Rp[n >> 1][1], up = upL ? Lp : Rp, dn = upL ? Rp : Lp;
-    g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fill(ribbonBand(dn, up, 0.32)); g.fillStyle = PAL.barkLit; g.fill(ribbonBand(up, dn, 0.28)); g.restore(); }
+    g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fill(ribbonBand(dn, up, 0.32)); g.fillStyle = PAL.barkLit; g.fill(ribbonBand(up, dn, 0.28)); g.restore(); sbTipTuft(g, l.pts[l.pts.length - 1], l.pts[l.pts.length - 2], 14, C); } /* (each limb ends in a tuft of leaves) */
   // the trunk and its roots: one flared sheet, the roots wedges of it spreading over the ground
   const G = x => groundAt(x) + 2.5, T = new Path2D();
   T.moveTo(3835, gy - 276); T.bezierCurveTo(3826, gy - 200, 3813, gy - 112, 3807, gy - 50); T.quadraticCurveTo(3803, gy - 16, 3786, gy - 6);
