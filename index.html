@@ -9837,6 +9837,40 @@ function drawFish(ctx) { // ctx: the world, printed in the animals' paper colour
   }
 }
 
+// ===== 15m_world_mind.js =====
+// ---------- the shared life of the meadow: signals, relationships, local knowledge ----------
+// A small common layer the animals' minds use, so that what one does can change what the others do, without any
+// scripted encounters. Three parts:
+//  SIG: things animals put into the world that others may notice: alarm calls (with what they were about), food found,
+//       a fight, a song, a hunt, a splash... Each signal has a place, a strength that fades over a few seconds, and who
+//       gave it. Anyone can ask what has been heard near a point recently (SIG.near) and react as its own nature says.
+//  REL: what each individual thinks of each other one (and of kinds: 'hand', 'owl', 'squirrel', 'goldcap', ...):
+//       familiarity, liking (-1..1), fear (0..1), and a small log of what happened between them. Built up from what
+//       actually happens; saved for the main animals.
+//  KNOW: places that have proven good or bad for something (food, water, danger, a good perch), learnt first-hand or
+//       by watching another succeed or come to grief there; fading over time unless refreshed.
+const SIG = { list: [], t: 0,
+  emit(kind, x, y, from, o = {}) { if (!(isFinite(x) && isFinite(y))) return; this.list.push({ kind, x, y, from, t: W.t, s: o.s == null ? 1 : o.s, about: o.about || null, life: o.life || 6, data: o.data || null }); if (this.list.length > 80) this.list.shift(); },
+  near(x, y, r, kinds, since = 6) { const out = []; for (const g of this.list) { if (W.t - g.t > Math.min(since, g.life)) continue; if (kinds && !kinds.includes(g.kind)) continue; if (Math.abs(g.x - x) > r || Math.abs(g.y - y) > r) continue; out.push(g); } return out; },
+  update() { this.list = this.list.filter(g => W.t - g.t < g.life); },
+};
+const relKey = a => typeof a === 'string' ? a : a && (a.relId || (a.relId = (a.kind || a.role || 'x') + ':' + (a.uid || a.id || (a.uid = ++REL.n))));
+const REL = { m: {}, n: 0,
+  get(a, b) { const k = relKey(a) + '>' + relKey(b); return this.m[k] || (this.m[k] = { fam: 0, like: 0, fear: 0, log: [] }); },
+  add(a, b, d = {}, note) { const r = this.get(a, b); if (d.fam) r.fam = clamp(r.fam + d.fam); if (d.like) r.like = clamp(r.like + d.like, -1, 1); if (d.fear) r.fear = clamp(r.fear + d.fear);
+    if (note) { r.log.push([Math.round(W.t), note]); if (r.log.length > 8) r.log.shift(); } return r; },
+  decay(dt) { const k = Math.exp(-dt / 900); for (const r of Object.values(this.m)) { r.fear *= k; r.like *= Math.pow(k, 0.3); } },
+};
+const KNOW = { m: {},
+  // owner: who knows it; what: 'food', 'water', 'danger', 'perch', ...; v: how good (+) or bad (-) it turned out
+  note(owner, what, x, y, v, how = 'self') { const k = relKey(owner), L = this.m[k] || (this.m[k] = []); let e = L.find(e => e.what === what && Math.abs(e.x - x) < 60 && Math.abs(e.y - y) < 60);
+    if (!e) { e = { what, x, y, v: 0, t: W.t, how }; L.push(e); if (L.length > 40) L.shift(); } e.v = clamp(e.v * 0.6 + v * 0.6, -1, 1); e.t = W.t; e.how = how; return e; },
+  best(owner, what, nearX, maxD = 1e9) { const L = this.m[relKey(owner)] || []; let b = null, bs = 0; for (const e of L) { if (e.what !== what || Math.abs(e.x - nearX) > maxD) continue; const s = e.v * Math.exp(-(W.t - e.t) / 1200) / (1 + Math.abs(e.x - nearX) / 900); if (s > bs) { bs = s; b = e; } } return b; },
+  // a watcher sees another do well or badly at a place: it learns too, a little less surely
+  watch(watcher, actor, what, x, y, v) { if (watcher === actor) return; this.note(watcher, what, x, y, v * 0.6, 'seen'); },
+};
+function worldMindUpdate(dt) { SIG.update(); REL.decay(dt); }
+
 // ===== 16_main.js =====
 // ---------- main: setup, input, camera, persistence, loop ----------
 const canvas = document.getElementById('c');
@@ -10428,6 +10462,7 @@ function step(dt) {
   }
   famUpdate(dt); Visits.update(dt); eastUpdate(dt); Bees.update(dt); /* (15j) */
   fishUpdate(dt); /* (15l_fish.js) */
+  worldMindUpdate(dt); /* signals, relationships, local knowledge (15m_world_mind.js) */
   owlUpdate(dt); /* the owl, by night (15i_owl.js) */
   Thoughts.update(dt); /* thought bubbles (src/15k_thoughts.js) */
   // the squirrel deals with whichever bird is nearest it (it sticks with one unless another comes much closer)
@@ -10684,7 +10719,7 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { SIG, REL, KNOW, FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
 
