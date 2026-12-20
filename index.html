@@ -34,6 +34,14 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 #edgeT,#edgeB{position:fixed;left:0;right:0;height:3px;pointer-events:auto;touch-action:none;z-index:5}
 #edgeT{top:0;background:#5f9bd8}
 #edgeB{bottom:0;background:#2a3a1a}
+#wc{pointer-events:none}
+#wcb{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;
+  background:rgba(8,14,18,.3);color:rgba(235,240,230,.6);cursor:pointer;z-index:2;transition:color .6s ease,background .6s ease}
+#wcb.on{color:rgba(250,236,200,.92);background:rgba(8,14,18,.42)}
+#wcb svg{width:18px;height:18px}
+#wcl{position:fixed;right:calc(max(12px,env(safe-area-inset-right)) + 42px);top:calc(max(12px,env(safe-area-inset-top)) + 8px);color:rgba(240,236,224,.9);font-family:Georgia,serif;font-style:italic;font-size:13px;letter-spacing:.04em;
+  text-shadow:0 1px 5px rgba(0,0,0,.6);pointer-events:none;opacity:0;transition:opacity .5s ease;z-index:2;white-space:nowrap}
+#wcl.on{opacity:1}
 #dbg{position:fixed;left:6px;top:6px;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe;background:rgba(0,0,0,.45);padding:6px 8px;white-space:pre;pointer-events:none;display:none;z-index:3}
 </style>
 </head>
@@ -42,6 +50,8 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-ac
 <div id="note"></div>
 <div id="dbg"></div>
 <div id="edgeT"></div><div id="edgeB"></div>
+<div id="wcl"></div>
+<div id="wcb" role="button" aria-label="Look" title="Painted look (w)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5l6 6-8.2 8.2a2.5 2.5 0 0 1-3.5 0l-2.5-2.5a2.5 2.5 0 0 1 0-3.5z"/><path d="M7.6 14.8c-1.6.3-2.9 1.6-3.1 3.6-.1 1-.6 1.8-1.5 2.1 2.4.9 6.3.4 7.2-2.6"/></svg></div>
 <div id="snd" role="button" aria-label="Tap for sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" fill-opacity=".25"/><path d="M17 9l5 6M22 9l-5 6"/></svg>tap for sound</div>
 <div id="intro">
   <h1>AZURINE</h1>
@@ -821,12 +831,18 @@ class TileLayer {
     for (const b of this.boxes) if (b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0) return false; return true;
   }
   render(tx, ty, res) {
-    const T = this.T, px = Math.round(T * res), c = makeCanvas(px, px), g = c.getContext('2d');
-    g.scale(px / T, px / T); g.translate(-tx * T, -ty * T + this.yoff);
-    const rect = { x0: tx * T - 2, x1: (tx + 1) * T + 2, y0: ty * T - this.yoff - 2, y1: (ty + 1) * T - this.yoff + 2 };
-    g.beginPath(); g.rect(rect.x0 + 2, rect.y0 + 2, T, T); g.clip();
-    this.drawFn(g, rect);
+    const T = this.T, px = Math.round(T * res), k = px / T, c = makeCanvas(px, px), g = c.getContext('2d');
+    this.drawInto(g, tx, ty, k, 0);
+    // the storybook look: the tile is a piece of printed card (fibres, a pale cut edge, a shadow on what's behind)
+    if (STORY.on) storyCut(c, k, (sg, m) => this.drawInto(sg, tx, ty, k, m), tx * T, ty * T - this.yoff, this.cut);
     return c;
+  }
+  drawInto(g, tx, ty, k, m) { // the tile's content, with a margin of m world units all round (for the cut-out's edges)
+    const T = this.T; g.setTransform(k, 0, 0, k, m * k, m * k); g.translate(-tx * T, -ty * T + this.yoff);
+    const rect = { x0: tx * T - 2 - m, x1: (tx + 1) * T + 2 + m, y0: ty * T - this.yoff - 2 - m, y1: (ty + 1) * T - this.yoff + 2 + m };
+    g.beginPath(); g.rect(rect.x0 + 2, rect.y0 + 2, T + 2 * m, T + 2 * m); g.clip();
+    const fn = STORY.on && this.storyFn ? this.storyFn : this.drawFn; // the storybook has its own art for some layers
+    fn.call(this, STORY.on ? storyCtx(g) : PAINT.on ? paintCtx(g) : g, rect); // printed, or with brushwork, by look
   }
   draw(ctx, scale = 1) {
     const v = View, p = this.p, T = this.T, z = v.z, d = v.dpr * scale;
@@ -883,6 +899,264 @@ function worldXform(ctx, p = 1) {
 const toScreen = (x, y) => [(x - View.cx) * View.z + View.sw / 2, (y - View.cy) * View.z + View.sh / 2];
 const toWorld = (sx, sy) => [(sx - View.sw / 2) / View.z + View.cx, (sy - View.sh / 2) / View.z + View.cy];
 function onScreen(x, y, m = 80) { const [sx, sy] = toScreen(x, y); return sx > -m && sx < View.sw + m && sy > -m && sy < View.sh + m; }
+
+// ===== 05b_paint.js =====
+// ---------- painted at the source: brushwork added as the scenery is drawn ----------
+// When the 'painted' look is on, the cached scenery tiles (and, more lightly, the animals) are drawn through a thin
+// wrapper around the canvas. It follows each shape as it is built, and after the shape is filled it lays brush strokes
+// inside it (clipped to the shape, running along it, in nearby shades of its own colour) and a broken dry-brush edge
+// around it. The marks are part of the drawing, at full resolution, so the result is crisp, not blurred. Tiles are drawn
+// once and cached, so it costs almost nothing per frame. Strokes are seeded from the shape's own bounds, so a shape cut
+// across two tiles gets the same strokes on both sides of the seam.
+const PAINT = {
+  on: false,
+  set(on) {
+    if (on === this.on) return; this.on = on;
+    // everything cached is redrawn with (or without) brushwork
+    for (const L of [MAIN, PROPS, LIMBS, BG.hills, BG.ridge, BG.forest, BG.mid, BG.near]) if (L) L.flush();
+    if (typeof CROWN !== 'undefined' && CROWN.cache) { for (const e of CROWN.cache.values()) e.c.width = e.c.height = 0; CROWN.cache.clear(); CROWN.px = 0; }
+    if (typeof FSPR !== 'undefined') { FSPR.length = 0; initFoliageSprites(); }
+    if (typeof BGC !== 'undefined') BGC.key = '';
+  },
+};
+function parseCol(s) {
+  if (s[0] === '#') { const n = parseInt(s.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255, 1]; }
+  const m = s.match(/[\d.]+/g); return m ? [+m[0], +m[1], +m[2], m[3] === undefined ? 1 : +m[3]] : null;
+}
+const colStr = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+function shiftCol(c, k, warm) { // k > 0 lighter, k < 0 darker; warm nudges the hue a little
+  const t = k > 0 ? [255, 250, 236] : [18, 14, 26], a = Math.abs(k);
+  return [c[0] + (t[0] - c[0]) * a + warm * 14, c[1] + (t[1] - c[1]) * a + warm * 4, c[2] + (t[2] - c[2]) * a - warm * 12];
+}
+const bbHash = bb => ((Math.round(bb[0]) * 73856093) ^ (Math.round(bb[1]) * 19349663) ^ (Math.round(bb[2]) * 83492791) ^ (Math.round(bb[3]) * 4256249)) >>> 0;
+// wrap a 2D context; opt.anim: a moving animal (fewer, smaller strokes, seeded by draw order so they move with it)
+function paintCtx(g, opt = {}) {
+  let path = new Path2D(), bb = [1e9, 1e9, -1e9, -1e9], nFill = 0;
+  const grow = (x, y) => { if (x < bb[0]) bb[0] = x; if (y < bb[1]) bb[1] = y; if (x > bb[2]) bb[2] = x; if (y > bb[3]) bb[3] = y; };
+  const own = {
+    beginPath() { path = new Path2D(); bb = [1e9, 1e9, -1e9, -1e9]; g.beginPath(); },
+    moveTo(x, y) { path.moveTo(x, y); grow(x, y); g.moveTo(x, y); },
+    lineTo(x, y) { path.lineTo(x, y); grow(x, y); g.lineTo(x, y); },
+    quadraticCurveTo(a, b, x, y) { path.quadraticCurveTo(a, b, x, y); grow(a, b); grow(x, y); g.quadraticCurveTo(a, b, x, y); },
+    bezierCurveTo(a, b, c, d, x, y) { path.bezierCurveTo(a, b, c, d, x, y); grow(a, b); grow(c, d); grow(x, y); g.bezierCurveTo(a, b, c, d, x, y); },
+    arc(x, y, r, a0, a1, ccw) { path.arc(x, y, r, a0, a1, ccw); grow(x - r, y - r); grow(x + r, y + r); g.arc(x, y, r, a0, a1, ccw); },
+    arcTo(a, b, c, d, r) { path.arcTo(a, b, c, d, r); grow(a, b); grow(c, d); g.arcTo(a, b, c, d, r); },
+    ellipse(x, y, rx, ry, rot, a0, a1, ccw) { path.ellipse(x, y, rx, ry, rot, a0, a1, ccw); const m = Math.max(rx, ry); grow(x - m, y - m); grow(x + m, y + m); g.ellipse(x, y, rx, ry, rot, a0, a1, ccw); },
+    rect(x, y, w, h) { path.rect(x, y, w, h); grow(x, y); grow(x + w, y + h); g.rect(x, y, w, h); },
+    closePath() { path.closePath(); g.closePath(); },
+    fill(a, b) {
+      if (a && typeof a === 'object') { g.fill(a, b); brush(g, a, null, b, nFill++, opt); } // a reusable path: no bounds to read, so paint across the canvas, clipped to it
+      else { a ? g.fill(a) : g.fill(); brush(g, path, bb, a, nFill++, opt); }
+    },
+  };
+  const bound = {};
+  return new Proxy(g, {
+    get(t, k) { if (Object.prototype.hasOwnProperty.call(own, k)) return own[k]; const v = t[k]; return typeof v === 'function' ? (bound[k] || (bound[k] = v.bind(t))) : v; },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+}
+function brush(g, path, bb, rule, idx, opt) {
+  const m = g.getTransform(), sc = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1; // device pixels per drawing unit
+  if (!bb) { // the whole canvas, in drawing units
+    const inv = m.inverse(), W = g.canvas.width, H = g.canvas.height, pts = [[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => [inv.a * x + inv.c * y + inv.e, inv.b * x + inv.d * y + inv.f]);
+    bb = [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))];
+  }
+  const w = bb[2] - bb[0], h = bb[3] - bb[1]; if (!(w > 0 && h > 0)) return;
+  const area = w * h * sc * sc; if (area < (opt.anim ? 1400 : 300)) return; // too small to carry brush marks
+  const fs = g.fillStyle, solid = typeof fs === 'string' ? parseCol(fs) : null; if (solid && solid[3] < 0.05) return;
+  const R = mulberry32(opt.anim ? idx * 7919 + 17 : bbHash(bb) + idx * 0);
+  const ga = g.globalAlpha, bw = (opt.anim ? 3 : 5) / sc, small = Math.min(w, h) * sc;
+  // strokes run along the shape: its long axis, or a direction of its own
+  const ang = (w > h * 1.5 ? 0 : h > w * 1.5 ? PI / 2 : R() * PI) + (R() - 0.5) * 0.5;
+  const n = Math.min(opt.anim ? 18 : 240, Math.round(area / (opt.anim ? 700 : 260)));
+  g.save(); g.clip(path, rule === 'evenodd' ? 'evenodd' : 'nonzero'); g.lineCap = 'round'; g.setLineDash([]);
+  for (let i = 0; i < n; i++) {
+    const x = bb[0] + R() * w, y = bb[1] + R() * h, L = Math.min(bw * (4 + R() * 7), Math.max(w, h)), a = ang + (R() - 0.5) * 0.55, bend = (R() - 0.5) * L * 0.35;
+    const k = (R() - 0.5) * (solid ? 0.55 : 1), warm = (R() - 0.5) * 1.6;
+    if (solid) { g.strokeStyle = colStr(shiftCol(solid, k, warm)); g.globalAlpha = ga * solid[3] * (0.45 + R() * 0.4); }
+    else { g.strokeStyle = k > 0 ? 'rgb(255,247,228)' : 'rgb(24,18,12)'; g.globalAlpha = ga * (0.13 + R() * 0.15); }
+    const dx = Math.cos(a) * L / 2, dy = Math.sin(a) * L / 2, s = new Path2D();
+    s.moveTo(x - dx, y - dy); s.quadraticCurveTo(x - Math.sin(a) * bend, y + Math.cos(a) * bend, x + dx, y + dy);
+    g.lineWidth = bw * (0.55 + R() * 0.9); g.stroke(s);
+    if (!opt.anim && R() < 0.5) { g.lineWidth = bw * 0.22; g.globalAlpha *= 0.8; const o = bw * 0.45, s2 = new Path2D(); s2.moveTo(x - dx - Math.sin(a) * o, y - dy + Math.cos(a) * o); s2.lineTo(x + dx - Math.sin(a) * o, y + dy + Math.cos(a) * o); g.stroke(s2); } // a bristle line
+  }
+  // a dry-brush edge: the outline, broken, a shade darker than the paint inside
+  if (small > (opt.anim ? 14 : 8)) {
+    g.globalAlpha = ga * (solid ? solid[3] : 1) * 0.55; g.strokeStyle = solid ? colStr(shiftCol(solid, -0.32, 0)) : 'rgb(28,20,12)';
+    g.lineWidth = (opt.anim ? 1.4 : 2.2) / sc; g.setLineDash([(5 + R() * 9) / sc, (2 + R() * 5) / sc, (2 + R() * 4) / sc, (1 + R() * 3) / sc]); g.stroke(path);
+  }
+  g.restore();
+}
+
+// ===== 05c_story.js =====
+// ---------- the storybook look: a pop-up book made of printed card ----------
+// Three things turn the scene into a pop-up book:
+//  1. printed, not airbrushed: every gradient is printed as two to five flat tones with crisp edges between them (like
+//     screen-printed ink), and soft glows and hazes (gradients that fade to nothing) are simply left out.
+//  2. cut-out card: each cached piece of scenery (the distant hills, the forest, the meadow, the tree, the rocks, the
+//     clouds) is a printed card with a fibre texture, a pale cut edge catching the light, and a soft shadow on whatever
+//     stands behind it, so the layers read as paper standing at different depths.
+//  3. paper puppets: the animals are drawn the same way, each with a pale cut edge all round and a shadow on the page.
+// Atmospherics that read as glossy and generic (floating motes, sunbeams, haze bands, vignette, film grain) are dropped:
+// in a pop-up book, depth comes from paper and shadow.
+const STORY = {
+  on: false,
+  set(on) {
+    if (on === this.on) return; this.on = on;
+    if (typeof storyArt === 'function') storyArt(on); // the storybook's own palette and building blocks
+    for (const L of [MAIN, PROPS, LIMBS, BG.hills, BG.ridge, BG.forest, BG.mid, BG.near]) if (L) L.flush();
+    if (typeof CROWN !== 'undefined' && CROWN.cache) { for (const e of CROWN.cache.values()) e.c.width = e.c.height = 0; CROWN.cache.clear(); CROWN.px = 0; }
+    if (typeof FSPR !== 'undefined') { FSPR.length = 0; initFoliageSprites(); }
+    if (typeof rebuildClouds === 'function') rebuildClouds();
+    if (typeof BGC !== 'undefined') BGC.key = '';
+    if (typeof SBSKY !== 'undefined') SBSKY.key = '';
+  },
+};
+// ---- 1. printing: gradients become flat tones ----
+class PrintGrad {
+  constructor(kind, a, pastel) { this.kind = kind; this.a = a; this.stops = []; this.ok = true; this.pastel = pastel; }
+  addColorStop(o, c) { if (this.pastel && typeof c === 'string') c = pastelStr(c); const p = typeof c === 'string' ? parseCol(c) : null; if (!p) this.ok = false; this.stops.push([o, p, c]); }
+  at(t) { const S = this.stops; if (!S.length) return [0, 0, 0, 0]; if (S.length > 1 && !this.sorted) { S.sort((a, b) => a[0] - b[0]); this.sorted = true; }
+    if (t <= S[0][0]) return S[0][1]; for (let i = 1; i < S.length; i++) if (t <= S[i][0]) { const [o0, c0] = S[i - 1], [o1, c1] = S[i], u = (t - o0) / ((o1 - o0) || 1); return [c0[0] + (c1[0] - c0[0]) * u, c0[1] + (c1[1] - c0[1]) * u, c0[2] + (c1[2] - c0[2]) * u, c0[3] + (c1[3] - c0[3]) * u]; }
+    return S[S.length - 1][1]; }
+  // a glow or a haze: fades to (almost) nothing across its length
+  get fades() { let lo = 1, hi = 0; for (const s of this.stops) { lo = Math.min(lo, s[1][3]); hi = Math.max(hi, s[1][3]); } return lo < 0.06 && hi - lo > 0.04; }
+}
+const pcol = c => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${+c[3].toFixed(3)})`;
+// fill a region (a path, or the canvas inside the current clip) with the gradient printed as n flat bands
+function printBands(g, grad, region, rule, n) {
+  const BIG = 1e5;
+  g.save(); if (region) g.clip(region, rule === 'evenodd' ? 'evenodd' : 'nonzero');
+  if (grad.kind === 'lin') {
+    const [x0, y0, x1, y1] = grad.a, dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, nx = -dy / L * BIG, ny = dx / L * BIG;
+    for (let k = 0; k < n; k++) {
+      const t0 = k === 0 ? -BIG / L : k / n, t1 = k === n - 1 ? BIG / L : (k + 1) / n, tm = (k + 0.5) / n;
+      const a = [x0 + dx * t0, y0 + dy * t0], b = [x0 + dx * t1, y0 + dy * t1], p = new Path2D();
+      p.moveTo(a[0] + nx, a[1] + ny); p.lineTo(b[0] + nx, b[1] + ny); p.lineTo(b[0] - nx, b[1] - ny); p.lineTo(a[0] - nx, a[1] - ny); p.closePath();
+      g.fillStyle = pcol(grad.at(tm)); g.fill(p);
+    }
+  } else {
+    const [x0, y0, r0, x1, y1, r1] = grad.a; const p = new Path2D(); p.rect(-BIG, -BIG, BIG * 2, BIG * 2);
+    g.fillStyle = pcol(grad.at(0.82)); g.fill(p);
+    for (const [t, ti] of [[0.62, 0.45], [0.3, 0.14]]) { const q = new Path2D(); q.arc(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, Math.max(0, r0 + (r1 - r0) * t), 0, TAU); g.fillStyle = pcol(grad.at(ti)); g.fill(q); }
+  }
+  g.restore();
+}
+// the animals' colours, as paper: lifted toward cream, and the near-blacks softened to a deep plum-indigo
+const PASTEL = new Map();
+function pastelStr(s) {
+  let v = PASTEL.get(s); if (v !== undefined) return v;
+  let c = s[0] === '#' && s.length === 4 ? parseCol('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : parseCol(s);
+  if (!c || c.some(x => !isFinite(x))) v = s;
+  else { c = [lerp(c[0], 255, 0.24), lerp(c[1], 246, 0.24), lerp(c[2], 238, 0.24), c[3]]; const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    if (l < 96) { const k = (96 - l) / 96 * 0.55; c = [lerp(c[0], 80, k), lerp(c[1], 64, k), lerp(c[2], 106, k), c[3]]; } v = pcol(c); }
+  if (PASTEL.size > 6000) PASTEL.clear(); PASTEL.set(s, v); return v;
+}
+// wrap a 2D context so whatever is drawn through it comes out printed (o.pastel: in the animals' paper colours too)
+function storyCtx(g, o) {
+  let path = new Path2D(), fillG = null, strokeG = null; const pa = !!(o && o.pastel);
+  const own = {
+    createLinearGradient(x0, y0, x1, y1) { return new PrintGrad('lin', [x0, y0, x1, y1], pa); },
+    createRadialGradient(x0, y0, r0, x1, y1, r1) { return new PrintGrad('rad', [x0, y0, r0, x1, y1, r1], pa); },
+    beginPath() { path = new Path2D(); g.beginPath(); },
+    moveTo(x, y) { path.moveTo(x, y); g.moveTo(x, y); }, lineTo(x, y) { path.lineTo(x, y); g.lineTo(x, y); },
+    quadraticCurveTo(a, b, x, y) { path.quadraticCurveTo(a, b, x, y); g.quadraticCurveTo(a, b, x, y); },
+    bezierCurveTo(a, b, c, d, x, y) { path.bezierCurveTo(a, b, c, d, x, y); g.bezierCurveTo(a, b, c, d, x, y); },
+    arc(x, y, r, a0, a1, ccw) { path.arc(x, y, r, a0, a1, ccw); g.arc(x, y, r, a0, a1, ccw); },
+    arcTo(a, b, c, d, r) { path.arcTo(a, b, c, d, r); g.arcTo(a, b, c, d, r); },
+    ellipse(x, y, rx, ry, rot, a0, a1, ccw) { path.ellipse(x, y, rx, ry, rot, a0, a1, ccw); g.ellipse(x, y, rx, ry, rot, a0, a1, ccw); },
+    rect(x, y, w, h) { path.rect(x, y, w, h); g.rect(x, y, w, h); }, closePath() { path.closePath(); g.closePath(); },
+    fill(a, b) {
+      const G = fillG; if (!G) { if (a && typeof a === 'object') g.fill(a, b); else if (a) g.fill(a); else g.fill(); return; }
+      if (G.fades) return; // glows and hazes are left out
+      const region = a && typeof a === 'object' ? a : path, rule = a && typeof a === 'object' ? b : a;
+      printBands(g, G, region, rule, 3);
+    },
+    fillRect(x, y, w, h) {
+      const G = fillG; if (!G) { g.fillRect(x, y, w, h); return; }
+      if (G.fades) return; const r = new Path2D(); r.rect(x, y, w, h); printBands(g, G, r, 'nonzero', Math.abs(w * h) > 2e5 ? 5 : 3);
+    },
+  };
+  const bound = {};
+  return new Proxy(g, {
+    get(t, k) { if (k === 'fillStyle') return fillG || t.fillStyle; if (k === 'strokeStyle') return strokeG || t.strokeStyle;
+      if (Object.prototype.hasOwnProperty.call(own, k)) return own[k]; const v = t[k]; return typeof v === 'function' ? (bound[k] || (bound[k] = v.bind(t))) : v; },
+    set(t, k, v) {
+      if (pa && typeof v === 'string' && (k === 'fillStyle' || k === 'strokeStyle')) v = pastelStr(v);
+      if (k === 'fillStyle') { if (v instanceof PrintGrad) { if (v.ok) { fillG = v; t.fillStyle = pcol(v.at(0.5)); } else { fillG = null; t.fillStyle = v.stops.length ? v.stops[0][2] : '#000'; } } else { fillG = null; t.fillStyle = v; } return true; }
+      if (k === 'strokeStyle') { if (v instanceof PrintGrad) { strokeG = v; t.strokeStyle = v.ok ? pcol(v.at(0.5)) : '#000'; } else { strokeG = null; t.strokeStyle = v; } return true; }
+      t[k] = v; return true;
+    },
+  });
+}
+// ---- 2. card: paper fibres, a pale cut edge, a soft shadow on the layer behind ----
+// Every sheet of card casts a soft, warm shadow round its edge onto whatever stands behind it: that halo is what makes
+// stacked layers read as paper at different depths. pfill fills a shape as such a sheet; the shadow scales with the
+// current transform, so it looks the same at any zoom and in any cached tile.
+const SB_SHADOW = 'rgba(104,64,88,0.3)';
+const PF = { off: false }; // off while a piece's bare silhouette is drawn (its shadow comes later, from storyCut)
+function shadowOn(g, d = 1, col = SB_SHADOW) {
+  if (PF.off) return; const m = g.getTransform(), k = Math.hypot(m.a, m.b) || 1;
+  g.shadowColor = col; g.shadowBlur = 7 * k * d; g.shadowOffsetX = 0.6 * k * d; g.shadowOffsetY = 2.2 * k * d;
+}
+function pfill(g, P, col, d = 1, rule) { g.save(); shadowOn(g, d); g.fillStyle = col; if (rule) g.fill(P, rule); else g.fill(P); g.restore(); }
+function withShadow(g, d, fn) { g.save(); shadowOn(g, d); fn(); g.restore(); }
+let FIBRE = null;
+function fibrePattern(g) { // a sheet of card: fine, faint mottling and a few fibres, light and dark
+  if (!FIBRE) {
+    const N = 256, c = makeCanvas(N, N), x = c.getContext('2d'), im = x.createImageData(N, N), R = mulberry32(77);
+    for (let i = 0; i < N * N; i++) { const v = R() - 0.5; const lt = v > 0; im.data[i * 4] = lt ? 255 : 90; im.data[i * 4 + 1] = lt ? 250 : 60; im.data[i * 4 + 2] = lt ? 240 : 70; im.data[i * 4 + 3] = Math.abs(v) * 22; }
+    x.putImageData(im, 0, 0);
+    for (let i = 0; i < 110; i++) { const a = R() * TAU, l = 3 + R() * 9, px = R() * N, py = R() * N; x.strokeStyle = R() < 0.5 ? 'rgba(255,250,240,0.14)' : 'rgba(110,70,80,0.08)'; x.lineWidth = 0.6; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(a + 0.6) * l * 0.5, py + Math.sin(a + 0.6) * l * 0.5, px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke(); }
+    FIBRE = c;
+  }
+  return g.createPattern(FIBRE, 'repeat');
+}
+const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(96,58,84,0.32)', blur: 9, sx: 0.8, sy: 2.6, margin: 22 };
+const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', blur: 7, sy: 2.2, sh: 'rgba(60,70,80,0.3)', margin: 18 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.28)', blur: 10, sy: 4, margin: 22 };
+// c: a printed piece already drawn; k: canvas px per world unit; drawM(g, m) draws the same piece again with a margin
+// of m world units all round; (wx, wy): the piece's world origin, so the fibres stay put across tiles
+function storyCut(c, k, drawM, wx, wy, cut = CUT) {
+  const g = c.getContext('2d'), W = c.width, H = c.height, mp = Math.round(cut.margin * k);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+  // fibres on the printed surface
+  g.globalCompositeOperation = 'source-atop'; const pat = fibrePattern(g), fs = Math.max(0.6, k * 0.8);
+  g.translate(-wx * k % (256 * fs), -wy * k % (256 * fs)); g.scale(fs, fs); g.fillStyle = pat; g.fillRect(0, 0, W / fs + 512, H / fs + 512);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  // the piece's bare silhouette (no shadows of its own), with a margin so edges near the tile border come out right
+  const s = makeCanvas(W + mp * 2, H + mp * 2), sg = s.getContext('2d'); PF.off = true; try { drawM(sg, cut.margin); } finally { PF.off = false; }
+  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-in';
+  // the cut edge: a pale line where the card's top edge catches the light
+  sg.fillStyle = cut.rim; sg.fillRect(0, 0, s.width, s.height);
+  g.globalCompositeOperation = 'destination-over'; g.drawImage(s, -mp, -mp - Math.max(0.75, cut.rimW * k));
+  // and its soft shadow on what stands behind (drawn far off and thrown back, so only the shadow lands)
+  sg.fillStyle = '#000'; sg.fillRect(0, 0, s.width, s.height);
+  const OFF = W + H + mp * 4 + 200; g.shadowColor = cut.sh; g.shadowBlur = cut.blur * k; g.shadowOffsetX = cut.sx * k + OFF; g.shadowOffsetY = cut.sy * k;
+  g.drawImage(s, -mp - OFF, -mp);
+  g.restore(); s.width = s.height = 0;
+}
+// ---- 3. puppets: an animal drawn off the page, then set on it with a cut edge and a shadow ----
+const PUP = { c: null, s: null }, PUP_O = { pastel: true };
+// pieces of a puppet cut as separate sheets (a wing over the body, the head over the neck) cast a soft shadow on the
+// sheet beneath: paperSh(g, d) before such a fill, paperSh(g, 0) after
+function paperSh(g, d) { if (!STORY.on) return; if (d) shadowOn(g, d, 'rgba(70,46,80,0.3)'); else { g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetX = g.shadowOffsetY = 0; } }
+function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
+  const v = View, k = v.z * v.dpr, W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
+  if (W < 4 || H < 4 || W > 2400 || H > 2400) { fn(storyCtx(ctx, PUP_O)); return; }
+  if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { PUP.c = makeCanvas(Math.max(W, PUP.c ? PUP.c.width : 0), Math.max(H, PUP.c ? PUP.c.height : 0)); PUP.s = makeCanvas(PUP.c.width, PUP.c.height); }
+  const c = PUP.c, g = c.getContext('2d'), s = PUP.s, sg = s.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W + 2, H + 2);
+  g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O));
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = fibrePattern(g); g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0);
+  sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
+  const X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * v.dpr * Math.min(1.6, v.z));
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const ga = ctx.globalAlpha;
+  for (const [a, b] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, -r * 1.3], [0, r * 1.3]]) ctx.drawImage(s, 0, 0, W, H, X + a, Y + b, W, H); // the cut edge
+  const zk = v.dpr * Math.min(1.6, v.z); ctx.shadowColor = 'rgba(84,52,76,0.34)'; ctx.shadowOffsetX = 1.5 * zk; ctx.shadowOffsetY = 4 * zk; ctx.shadowBlur = 7 * zk;
+  ctx.globalAlpha = ga; ctx.drawImage(c, 0, 0, W, H, X, Y, W, H);
+  ctx.restore();
+}
 
 // ===== 06_scenery.js =====
 // ---------- static scenery: a hand-authored vector illustration ----------
@@ -1179,7 +1453,7 @@ function ruin(g, k, x, y, s, C) {
     g.fill('evenodd');
     if (d.lit) { g.fillStyle = C.lit; g.beginPath(); polyPts(g, P(d.lit)); g.fill(); }
     if (d.dark) { g.fillStyle = C.dk; g.beginPath(); for (const h of d.dark) polyPts(g, P(h)); g.fill(); }
-    if (s > 0.7) { // faint courses of masonry, kept inside the outline
+    if (s > 0.7 && !STORY.on) { // faint courses of masonry, kept inside the outline
       g.save(); g.beginPath(); polyPts(g, P(d.body)); g.clip(); g.strokeStyle = C.dk; g.globalAlpha = 0.18; g.lineWidth = 0.5; g.beginPath();
       for (let v = -3; v > -50; v -= 3.5) { g.moveTo(x - 45 * s, y + v * s); g.lineTo(x + 45 * s, y + v * s); } g.stroke(); g.restore(); g.globalAlpha = 1;
     }
@@ -1359,6 +1633,7 @@ const NEAR_TURF = [[4, 9, 0, 5, 'rgba(150,160,80,0.4)'], [11, 12, 0.5, 6, 'rgba(
 }
 // time-of-day haze that sits on each band of distance, tinted by the sky
 function fogBand(ctx, p, a) {
+  if (STORY.on) return; // the storybook keeps depth with paper and shadow, not haze
   const v = View, s = W.sky || skyAt(W.dayT); const yoff = -W.cy0 * (1 - p);
   const sy = (baseY(p) + yoff - v.cy * p) * v.z + v.sh / 2, h = Math.max(60, 260 * v.z * p + 40);
   const col = mixRgb(s.bot, s.top, 0.15); const k = a * (1 - W.night * 0.5);
@@ -1472,15 +1747,15 @@ function drawTreeBack(g, r) {
 }
 function drawTrunk(g) {
   barkFill(g, TREE.limbs[0].pts, TREE.limbs[0].w, 0, 0.12);
-  g.fillStyle = '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill(); // knot hollow
-  g.strokeStyle = 'rgba(160,130,95,0.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(653, 905, 11, 16, 0.05, 0, TAU); g.stroke();
+  g.fillStyle = STORY.on ? '#6e4658' : '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill(); // knot hollow
+  g.strokeStyle = STORY.on ? '#dcaa90' : 'rgba(160,130,95,0.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(653, 905, 11, 16, 0.05, 0, TAU); g.stroke();
 }
 const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1060],
   draw(g, r) {
     g.save(); g.beginPath(); g.rect(r.x0, r.y0, r.x1 - r.x0, Math.min(r.y1, 1060) - r.y0); g.clip(); // the trunk's foot stays in the static layer, under the soil line
     const limbs = TREE.limbs;
     for (let i = 1; i < limbs.length; i++) barkFill(g, limbs[i].pts, limbs[i].w, i, 1);
-    for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); }
+    for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = STORY.on ? PAL.bark : '#4e3f33'; g.fill(); }
     drawTrunk(g); g.restore();
   } });
 // leaves along one twig, and a small mass at its tip
@@ -1488,10 +1763,12 @@ function drawSpray(g, t) {
   const n = t.pts.length, e = t.pts[n - 1], q = t.pts[n - 2], a = Math.atan2(e[1] - q[1], e[0] - q[0]);
   const P = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
   SPRAY.forEach(([u, side, len, tone], i) => {
+    if (STORY.on && i % 2) return; // the storybook's sprays are simpler
     const k = Math.min(n - 2, Math.floor(u * (n - 1))), f = u * (n - 1) - k, x = lerp(t.pts[k][0], t.pts[k + 1][0], f), y = lerp(t.pts[k][1], t.pts[k + 1][1], f);
     leafShape(P[tone], x, y, len, len * 0.32, a + side * (0.7 + (i % 3) * 0.18));
   });
   g.fillStyle = CANOPY_C.lit; g.fill(P[1]); g.fillStyle = CANOPY_C.sun; g.fill(P[2]); g.fillStyle = CANOPY_C.hi; g.fill(P[3]);
+  if (STORY.on) return; // (the storybook's twigs end in leaves, not another little clump)
   const cx = e[0] + Math.cos(a) * 6, cy = e[1] + Math.sin(a) * 6 - 2;
   leafMass(g, [[cx - 4, cy + 3, 7, 1], [cx + 2, cy - 1, 9, 3]], CANOPY_C, { n: 8, leaf: 6 });
 }
@@ -1510,7 +1787,8 @@ function crownSprite(sp, res) {
   if (!e) {
     if (CROWN.renders > 2) { for (const r of RES_STEPS) { const f = CROWN.cache.get(sp.id + ',' + r); if (f && (!e || Math.abs(r - res) < Math.abs(e.r - res))) e = f; } if (e) { e.last = View.frame; return e; } }
     CROWN.renders++; const [x0, y0, x1, y1] = sp.box, c = makeCanvas((x1 - x0) * res, (y1 - y0) * res), g = c.getContext('2d');
-    g.scale(c.width / (x1 - x0), c.height / (y1 - y0)); g.translate(-x0, -y0); sp.draw(g);
+    const drawM = (gg, m) => { gg.setTransform(c.width / (x1 - x0), 0, 0, c.height / (y1 - y0), m * res, m * res); gg.translate(-x0, -y0); sp.draw(STORY.on ? storyCtx(gg) : PAINT.on ? paintCtx(gg) : gg); };
+    drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x0, y0, CUT_LEAF);
     e = { c, r: res, last: View.frame, key }; CROWN.cache.set(key, e); CROWN.px += c.width * c.height;
     if (CROWN.px > 24e6 * TILE_MEM) { const L = [...CROWN.cache.values()].filter(v => v.last < View.frame).sort((p, q) => p.last - q.last); for (const v of L) { if (CROWN.px <= 18e6 * TILE_MEM) break; CROWN.cache.delete(v.key); CROWN.px -= v.c.width * v.c.height; v.c.width = v.c.height = 0; } }
   }
@@ -1596,7 +1874,7 @@ const BUSH_LOBES = [[-85, -33, 26, 1], [-60, -55, 40, 1], [0, -38, 40, 1], [65, 
 const BUSH_C = { dk: '#1f3520', mid: '#2f5229', lit: '#4c7834', sun: '#7ea044', hi: '#b4bf5a' };
 function drawBushBody(g) {
   const b = SCN.bush;
-  g.strokeStyle = '#4a3a2a'; g.lineWidth = 3; g.lineCap = 'round';
+  g.strokeStyle = STORY.on ? PAL.bark : '#4a3a2a'; g.lineWidth = 3; g.lineCap = 'round';
   for (const s of BUSH_STEMS) { g.beginPath(); g.moveTo(b.x + s[0][0], b.y + s[0][1]); g.quadraticCurveTo(b.x + s[1][0], b.y + s[1][1], b.x + s[2][0], b.y + s[2][1]); g.stroke(); }
   leafMass(g, BUSH_LOBES.map(([dx, dy, r, t]) => [b.x + dx, b.y + dy, r, t]), BUSH_C, { n: 10, leaf: 7.5 });
 }
@@ -1631,11 +1909,11 @@ function drawPondRocks(g) {
     base: '#7c7a70', litFace: [[2357, 1114], [2366, 1104], [2380, 1100], [2393, 1103], [2384, 1108], [2366, 1110]], moss: [[2372, 1103, 6, 2], [2394, 1106, 4, 2]] });
   // the cleft
   { const st = g.createRadialGradient(2391, 1066, 0, 2391, 1066, 14); st.addColorStop(0, 'rgba(30,34,30,0.45)'); st.addColorStop(1, 'rgba(30,34,30,0)'); g.fillStyle = st; g.beginPath(); g.ellipse(2390, 1070, 9, 15, 0.15, 0, TAU); g.fill(); }
-  g.fillStyle = '#211e1a'; g.beginPath(); g.moveTo(2397, 1053); g.lineTo(2394.5, 1058); g.lineTo(2395.5, 1060); g.lineTo(2392, 1065.5); g.lineTo(2391.2, 1064.8); g.lineTo(2393.6, 1059.5); g.lineTo(2392.8, 1058); g.closePath(); g.fill();
+  g.fillStyle = STORY.on ? '#9b7680' : '#211e1a'; g.beginPath(); g.moveTo(2397, 1053); g.lineTo(2394.5, 1058); g.lineTo(2395.5, 1060); g.lineTo(2392, 1065.5); g.lineTo(2391.2, 1064.8); g.lineTo(2393.6, 1059.5); g.lineTo(2392.8, 1058); g.closePath(); g.fill();
   g.strokeStyle = 'rgba(235,230,210,0.3)'; g.lineWidth = 0.5; g.beginPath(); g.moveTo(2397.4, 1053.5); g.lineTo(2395.2, 1058.2); g.lineTo(2396, 1060.2); g.lineTo(2392.6, 1066); g.stroke();
   // lush moss and ferns where the ground stays wet
-  g.fillStyle = 'rgba(80,112,44,0.75)'; g.beginPath(); SPRING_MOSS.forEach(([x, y, rx, ry], i) => lobe(g, x, y, rx, ry, 6, i)); g.fill();
-  g.fillStyle = 'rgba(120,150,60,0.7)'; g.beginPath(); SPRING_MOSS.forEach(([x, y, rx, ry], i) => lobe(g, x + rx * 0.2, y - ry * 0.3, rx * 0.5, ry * 0.5, 5, i + 3)); g.fill();
+  g.fillStyle = STORY.on ? PAL.moss : 'rgba(80,112,44,0.75)'; g.beginPath(); SPRING_MOSS.forEach(([x, y, rx, ry], i) => lobe(g, x, y, rx, ry, 6, i)); g.fill();
+  g.fillStyle = STORY.on ? PAL.mossLit : 'rgba(120,150,60,0.7)'; g.beginPath(); SPRING_MOSS.forEach(([x, y, rx, ry], i) => lobe(g, x + rx * 0.2, y - ry * 0.3, rx * 0.5, ry * 0.5, 5, i + 3)); g.fill();
   for (const [fx, fy, a, L] of [[2492, 1103, -PI / 2 + 0.5, 30], [2499, 1104, -PI / 2 + 0.9, 24], [2404, 1106, -PI / 2 - 0.2, 20], [2464, 1037, -PI / 2 + 0.3, 18]]) fern(g, fx, fy, L, a, fx | 0, '#3f6029', '#7c9a3e');
   for (const [x, rx, ry] of PEBBLES) pebble(g, x, rx, ry);
 }
@@ -1706,8 +1984,8 @@ function drawWall(g) {
   });
   for (const [x0, pts] of IVY) {
     const y0 = topAt(x0), P = pts.map(([dx, dy]) => [x0 + dx, y0 + dy]);
-    g.strokeStyle = '#3e4a26'; g.lineWidth = 1.2; g.beginPath(); pathOpen(g, P, 0.8); g.stroke();
-    P.forEach(([x, y], i) => { if (!i) return; g.fillStyle = i % 2 ? '#3c5e2a' : '#5d7f36'; g.beginPath(); leafShape(g, x, y, 7, 3.5, i % 2 ? 0.5 + i * 0.3 : PI - 0.5 - i * 0.2); g.fill(); });
+    g.strokeStyle = STORY.on ? '#4e9a86' : '#3e4a26'; g.lineWidth = 1.2; g.beginPath(); pathOpen(g, P, 0.8); g.stroke();
+    P.forEach(([x, y], i) => { if (!i) return; g.fillStyle = STORY.on ? (i % 2 ? '#4e9a86' : '#86c6a4') : i % 2 ? '#3c5e2a' : '#5d7f36'; g.beginPath(); leafShape(g, x, y, 7, 3.5, i % 2 ? 0.5 + i * 0.3 : PI - 0.5 - i * 0.2); g.fill(); });
   }
 }
 // dense forest margins at both ends of the meadow
@@ -1746,6 +2024,223 @@ const PROPS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 60
     if (r.x1 > 3180 && r.x0 < 3600) drawWall(g);
   } });
 
+// ===== 06b_storyart.js =====
+// ---------- the storybook's own art: a paper-cut pop-up book ----------
+// When the storybook look is on, the scenery is not the realistic illustration with a treatment over it: it is redrawn
+// as layers of cut card in a soft pastel palette, like a paper-cut pop-up book. Lilac and rose mountains, mint and teal
+// hills, trees with cloud-shaped crowns (some in pink or peach blossom), soil cut away in peach and terracotta strata.
+// Shapes are simple and flat: no outlines, no printed texture, one lighter tone where the light falls. Depth comes from
+// the paper itself: every sheet casts a soft shadow round its edge onto the sheet behind (pfill).
+// Every piece keeps its exact place and outline in the world, so perches, ground and water are unchanged.
+// It works at two levels: the palettes every piece draws with are swapped for storybook ones, and the shared building
+// blocks (leaf masses, bark, stones, turf, ferns, the ground, the props, the background bands) get paper versions.
+const SB_GRASS = ['#6fb48c', '#93cd92', '#e3c67e', '#58a189'];
+const SB_PAL = {
+  PAL: { grassLit: '#d0eda2', grass: '#a6d985', grassDk: '#72b58a', soil: '#e6ac88', soilDk: '#b97c80', bark: '#b98572', barkLit: '#dcaa90', barkDk: '#946471',
+    moss: '#8ccf9c', mossLit: '#b8e2b0', stone: '#ddd0c8', stoneLit: '#f4eae1', stoneDk: '#bfaaa9', leafDk: '#4c9a87', leaf: '#69b598', leafMid: '#7fc29f', leafLit: '#98d0a9', leafSun: '#b9e0b4' },
+  CANOPY_C: { dk: '#479c84', mid: '#5fb795', lit: '#89d1a5', sun: '#b3e2b4', hi: '#d3ecc2' },
+  CANOPY_BACK_C: { dk: '#3e8579', mid: '#4f9787', lit: '#64a892', sun: '#7cb89b', hi: '#90c4a2' },
+  BUSH_C: { dk: '#35897c', mid: '#4ea78f', lit: '#76c79d', sun: '#a3d6a8', hi: '#c4e7b8' },
+  EDGE_C: { dk: '#367a77', mid: '#4b9387', lit: '#68ac97', sun: '#8bc4a3', hi: '#a8d5ae' },
+};
+const SB_ORIG = {}; for (const k in SB_PAL) SB_ORIG[k] = Object.assign({}, { PAL, CANOPY_C, CANOPY_BACK_C, BUSH_C, EDGE_C }[k]);
+function storyArt(on) { const T = { PAL, CANOPY_C, CANOPY_BACK_C, BUSH_C, EDGE_C }; for (const k in SB_PAL) Object.assign(T[k], on ? SB_PAL[k] : SB_ORIG[k]); }
+const SB_HAZE = '#ece3f0'; // distance turns things a pale lilac
+const sbHz = (hex, k) => mixHex(hex, SB_HAZE, k);
+
+// ---- foliage: a cloud-shaped crown built up from three sheets, each smaller and lighter, each casting a soft shadow ----
+function blobs(L, dx, dy, k, minT, sq) {
+  const P = new Path2D(); for (const [x, y, r, t] of L) { if (t < minT) continue; const cx = x + dx * r, cy = y + dy * r, rr = r * k; P.moveTo(cx + rr, cy); P.ellipse(cx, cy, rr, rr * sq, 0, 0, TAU); } return P;
+}
+function sbLeafMass(g, L, C, o = {}) {
+  const sq = o.sq || 0.88;
+  pfill(g, blobs(L, 0, 0, 1, 0, sq), C.dk, 1);
+  pfill(g, blobs(L, -0.03, -0.12, 0.92, 1, sq), C.mid, 0.6);
+  pfill(g, blobs(L, -0.08, -0.26, 0.72, 2, sq), C.lit, 0.45);
+}
+// ---- bark: one flat sheet, a lit strip along its upper edge and a shaded strip beneath ----
+function sbBark(g, pts, ws) {
+  if (pts.length >= 3) { const r = subdivPoly(pts, ws, 5); pts = r[0]; ws = r[1]; }
+  const n = pts.length, Lp = [], Rp = [];
+  for (let i = 0; i < n; i++) { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    const w = ws[i] / 2; Lp.push([pts[i][0] - dy * w, pts[i][1] + dx * w]); Rp.push([pts[i][0] + dy * w, pts[i][1] - dx * w]); }
+  const P = new Path2D(); pathOpen(P, Lp, 0.9); P.lineTo(Rp[n - 1][0], Rp[n - 1][1]); pathOpen(P, Rp.slice().reverse(), 0.9, false); P.closePath();
+  pfill(g, P, PAL.bark, 0.8);
+  g.save(); g.clip(P);
+  const upIsR = Rp[n >> 1][1] < Lp[n >> 1][1], up = upIsR ? Rp : Lp, dn = upIsR ? Lp : Rp;
+  const band = (A, B, k) => { const q = new Path2D(); A.forEach((p, i) => i ? q.lineTo(p[0], p[1]) : q.moveTo(p[0], p[1])); for (let i = n - 1; i >= 0; i--) q.lineTo(lerp(A[i][0], B[i][0], k), lerp(A[i][1], B[i][1], k)); q.closePath(); return q; };
+  g.fillStyle = PAL.barkDk; g.fill(band(dn, up, 0.3));
+  g.fillStyle = PAL.barkLit; g.fill(band(up, dn, 0.24));
+  g.restore();
+}
+// ---- stones: a flat sheet with a lit cap; moss as little mint caps ----
+function sbStone(g, pts, o = {}) {
+  let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9; for (const p of pts) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); }
+  const w = maxx - minx, h = maxy - miny, P = new Path2D(); pathClosed(P, pts, o.t === undefined ? 0.8 : o.t);
+  pfill(g, P, PAL.stone, 0.8); g.save(); g.clip(P);
+  const foot = new Path2D(); foot.ellipse(minx + w * 0.6, maxy + h * 0.2, w * 0.8, h * 0.42, 0, 0, TAU); g.fillStyle = PAL.stoneDk; g.fill(foot);
+  const cap = new Path2D(); cap.ellipse(minx + w * 0.42, miny + h * 0.12, w * 0.52, h * 0.42, -0.1, 0, TAU); g.fillStyle = PAL.stoneLit; g.fill(cap);
+  if (o.moss) { const m = new Path2D(); o.moss.forEach(([x, y, rx, ry]) => { m.moveTo(x + rx, y); m.ellipse(x, y, rx, ry, 0, 0, TAU); }); pfill(g, m, PAL.moss, 0.25); }
+  g.restore();
+}
+// ---- turf: a few little paper tufts, three blades each ----
+function sbTurf(g, x0, x1, rows, yAt, skip) {
+  const [d, sp, ph, th] = rows[0], S = sp * 6, P = new Path2D();
+  for (let j = Math.floor(x0 / S) - 1; j * S < x1 + S; j++) {
+    const jm = ((j % 1001) + 1001) % 1001, x = (j + ph + JIT[jm % 14]) * S; if (skip && skip(x)) continue;
+    const y = yAt(x) + d * 0.4, hh = th * 0.9 * TUFTV[jm % 7][0];
+    P.moveTo(x - 3, y); P.lineTo(x - hh * 0.45, y - hh * 0.8); P.lineTo(x - 1, y - 1); P.lineTo(x + 0.4, y - hh); P.lineTo(x + 1.4, y - 1); P.lineTo(x + hh * 0.5, y - hh * 0.75); P.lineTo(x + 3, y); P.closePath();
+  }
+  pfill(g, P, PAL.grassLit, 0.3);
+}
+// ---- ferns: paper fronds, the leaflets on one side lighter than the other ----
+function sbFern(g, x, y, len, ang, seed = 0, col = '#4e9a86', col2 = '#86c6a4') {
+  const n = 11, curl = 0.075 + (seed % 3) * 0.012, pts = []; let a = ang, px = x, py = y;
+  for (let i = 0; i <= n; i++) { pts.push([px, py, a]); a += curl * (ang > -PI / 2 ? 1 : -1); px += Math.cos(a) * len / n; py += Math.sin(a) * len / n; }
+  const A = new Path2D(), B = new Path2D();
+  for (let i = 1; i < n; i++) { const [px2, py2, a2] = pts[i], l = len * 0.24 * Math.sin(PI * (1 - i / n) * 0.9 + 0.2); leafShape(A, px2, py2, l, l * 0.3, a2 - 1.05); leafShape(B, px2, py2, l, l * 0.3, a2 + 1.05); }
+  pfill(g, A, col, 0.35); pfill(g, B, col2, 0.35);
+  g.strokeStyle = col; g.lineWidth = 1.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); for (const p of pts) g.lineTo(p[0], p[1]); g.stroke();
+}
+// swap the building blocks while the storybook is on
+{ const L0 = leafMass, B0 = barkFill, S0 = stone, T0 = turf, F0 = fern, C0 = crestRim;
+  leafMass = (g, L, C, o) => STORY.on ? sbLeafMass(g, L, C, o) : L0(g, L, C, o);
+  barkFill = (g, p, w, ph, m) => STORY.on ? sbBark(g, p, w) : B0(g, p, w, ph, m);
+  stone = (g, p, o) => STORY.on ? sbStone(g, p, o) : S0(g, p, o);
+  turf = (g, a, b, r, y, s) => STORY.on ? sbTurf(g, a, b, r, y, s) : T0(g, a, b, r, y, s);
+  fern = (g, x, y, l, a, s, c, c2) => STORY.on ? sbFern(g, x, y, l, a, s) : F0(g, x, y, l, a, s, c, c2);
+  crestRim = (...a) => STORY.on ? 0 : C0(...a);
+}
+
+// ---- the ground: turf over soil cut away in strata, each stratum a sheet overlapping the one below ----
+const SB_STRATA = [[150, '#b47f86'], [96, '#cd927f'], [54, '#e0a684'], [22, '#ecbf95']]; // [depth below the turf, colour], deepest first
+function sbGround(g, r) {
+  const x0 = Math.max(-40, r.x0 - 34), x1 = Math.min(W.w + 40, r.x1 + 34), gy = x => groundAt(clamp(x, 0, W.w));
+  const line = d => x => gy(x) + d + Math.sin(x * 0.019 + d) * (2 + d * 0.04) + Math.sin(x * 0.061 + d * 0.3) * 1.6;
+  const band = (top, bot, col, sh) => { const P = new Path2D(); P.moveTo(x0, top(x0)); for (let x = x0 + 4; x <= x1; x += 4) P.lineTo(x, top(x)); P.lineTo(x1, top(x1));
+    if (bot) { for (let x = x1; x >= x0; x -= 4) P.lineTo(x, bot(x)); P.lineTo(x0, bot(x0)); } else { P.lineTo(x1, 1760); P.lineTo(x0, 1760); } P.closePath(); pfill(g, P, col, sh); };
+  // deepest first, so each stratum's lower edge casts its shadow on the one beneath
+  SB_STRATA.forEach(([d, col], i) => band(line(d), i ? line(SB_STRATA[i - 1][0]) : null, col, 0.9));
+  // a few pebbles set in the soil
+  BURIED.forEach(([x, d, rr], bi) => { if (bi % 2 || x < x0 || x > x1) return; const y = gy(x) + 40 + d * 1.1, P = new Path2D(); P.ellipse(x, y, rr * 1.7, rr * 1.15, 0.2, 0, TAU); pfill(g, P, d > 90 ? '#d7a99a' : '#f2d2b4', 0.4); });
+  // the turf: a mint sheet with a paler lip along its top
+  band(x => gy(x), line(14), PAL.grass, 1);
+  const lip = new Path2D(); lip.moveTo(x0, gy(x0)); for (let x = x0 + 4; x <= x1; x += 4) lip.lineTo(x, gy(x)); for (let x = x1; x >= x0; x -= 4) lip.lineTo(x, gy(x) + 3.2); lip.closePath(); g.fillStyle = PAL.grassLit; g.fill(lip);
+  sbTurf(g, x0, x1, GROUND_TURF, x => gy(x), x => isWater(x) || isWater(x + 3));
+  // a scatter of little paper flowers on the turf
+  DETAILS.forEach(([x, d, kind], di) => { if (di % 3 || x < x0 - 12 || x > x1 + 12 || isWater(x) || isWater(x + 8)) return; if (kind !== 'clov' && kind !== 'seed') return;
+    const y = gy(x) + 5 + d * 0.3, P = new Path2D(); for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; P.moveTo(x + Math.cos(a) * 2.2 + 1.3, y + Math.sin(a) * 1.6); P.arc(x + Math.cos(a) * 2.2, y + Math.sin(a) * 1.6, 1.3, 0, TAU); }
+    pfill(g, P, di % 2 ? '#fbeef0' : '#f7c9d2', 0.25); g.fillStyle = '#f3c86a'; g.beginPath(); g.arc(x, y, 1, 0, TAU); g.fill(); });
+}
+{ const D0 = drawGroundTile; drawGroundTile = (g, r) => STORY.on ? sbGround(g, r) : D0(g, r); }
+
+// ---- the props, as paper ----
+function sbStump(g) {
+  const s = SCN.stump, x = s.x, w = s.w, gy = groundAt(x) + 1.5, top = s.top, P = new Path2D();
+  P.moveTo(x - w / 2, top); P.lineTo(x - w / 2 - 6, gy); P.quadraticCurveTo(x, gy + 1.5, x + w / 2 + 7, gy); P.lineTo(x + w / 2, top); P.closePath();
+  pfill(g, P, PAL.bark); g.save(); g.clip(P); g.fillStyle = PAL.barkDk; g.fillRect(x - w / 2 - 8, top, w * 0.22 + 8, gy - top + 4); g.fillStyle = PAL.barkLit; g.fillRect(x + w * 0.18, top, w * 0.5, gy - top + 4); g.restore();
+  const T = new Path2D(); T.ellipse(x, top + 2, w / 2, 6, 0, 0, TAU); pfill(g, T, '#f2d3b2', 0.4);
+  g.strokeStyle = 'rgba(205,150,126,0.7)'; g.lineWidth = 1; for (const k of [0.33, 0.66]) { g.beginPath(); g.ellipse(x + 1, top + 2, w / 2 * k, 6 * k, 0, 0, TAU); g.stroke(); }
+}
+function sbLog(g) {
+  const l = SCN.log, top = x => logTop(x), bot = x => groundAt(x) + 1.5, P = new Path2D();
+  P.moveTo(l.x0, bot(l.x0)); P.lineTo(l.x0 - 4, top(l.x0 + 14) + 10); P.lineTo(l.x0 + 6, top(l.x0 + 14) - 4); P.lineTo(l.x0 + 14, top(l.x0 + 14));
+  for (let x = l.x0 + 14; x <= l.x1 - 6; x += 10) P.lineTo(x, top(x));
+  P.lineTo(l.x1, top(l.x1 - 6) + 4); P.lineTo(l.x1 + 4, bot(l.x1) - 10); P.lineTo(l.x1, bot(l.x1)); for (let x = l.x1; x >= l.x0; x -= 10) P.lineTo(x, bot(x)); P.closePath();
+  pfill(g, P, PAL.bark); g.save(); g.clip(P);
+  const strip = (f0, f1, col) => { const q = new Path2D(); for (let x = l.x0 - 6; x <= l.x1 + 6; x += 8) { const t = top(clamp(x, l.x0 + 14, l.x1 - 6)), y = lerp(t, bot(x), f0); x === l.x0 - 6 ? q.moveTo(x, y) : q.lineTo(x, y); }
+    for (let x = l.x1 + 6; x >= l.x0 - 6; x -= 8) { const t = top(clamp(x, l.x0 + 14, l.x1 - 6)); q.lineTo(x, lerp(t, bot(x), f1)); } q.closePath(); g.fillStyle = col; g.fill(q); };
+  strip(-0.1, 0.24, PAL.barkLit); strip(0.68, 1.1, PAL.barkDk);
+  const M = new Path2D(); LOG_MOSS.forEach(([x, w, h]) => { M.moveTo(x + w, top(x) + 3); M.ellipse(x, top(x) + 3, w, h * 0.8, 0, 0, TAU); }); pfill(g, M, PAL.moss, 0.3);
+  g.restore();
+  const ex = l.x1 - 2, ey = (top(l.x1 - 6) + bot(l.x1)) / 2, ry = (bot(l.x1) - top(l.x1 - 6)) / 2, E = new Path2D(); E.ellipse(ex, ey, 9, ry, 0, 0, TAU); pfill(g, E, '#f2d3b2', 0.5);
+  g.strokeStyle = 'rgba(205,150,126,0.7)'; g.lineWidth = 1; g.beginPath(); g.ellipse(ex + 1, ey, 4.5, ry * 0.5, 0, 0, TAU); g.stroke();
+  const F = new Path2D(); for (const [fx, fo] of [[2830, 30], [2846, 22], [3060, 26]]) { const fy = top(fx) + fo; F.moveTo(fx + 13, fy); F.ellipse(fx, fy, 13, 5, -0.1, 0, PI, true); F.closePath(); } pfill(g, F, '#f7e2c2', 0.5);
+  const S = new Path2D(), C = new Path2D(); for (const mx of [2790, 2803, 3120, 3172]) { const my = groundAt(mx); S.rect(mx - 1.4, my - 10, 2.8, 10); C.moveTo(mx + 7, my - 10); C.ellipse(mx, my - 10, 7, 5.5, 0, 0, PI, true); C.closePath(); }
+  pfill(g, S, '#fbf0e2', 0.3); pfill(g, C, '#ee8f88', 0.5);
+  g.fillStyle = '#fff4ea'; for (const mx of [2790, 2803, 3120, 3172]) { const my = groundAt(mx); g.beginPath(); g.arc(mx - 2, my - 12.5, 1.1, 0, TAU); g.arc(mx + 2.5, my - 11.8, 0.9, 0, TAU); g.fill(); }
+}
+function sbPost(g) {
+  const x = SCN.post.x, top = SCN.post.top, gy = groundAt(x) + 1.5, P = new Path2D();
+  P.moveTo(x - 12, top + 3); P.lineTo(x - 14, gy); P.lineTo(x + 13, gy); P.lineTo(x + 12, top + 3); P.lineTo(x, top - 1); P.closePath();
+  pfill(g, P, '#c99a84'); g.save(); g.clip(P); g.fillStyle = '#e6b9a0'; g.fillRect(x + 2, top - 4, 14, gy - top + 8); g.fillStyle = '#a97a7c'; g.fillRect(x - 16, top - 4, 6, gy - top + 8); g.restore();
+}
+{ const S0 = drawStump, L0 = drawLog, P0 = drawPost; drawStump = g => STORY.on ? sbStump(g) : S0(g); drawLog = g => STORY.on ? sbLog(g) : L0(g); drawPost = g => STORY.on ? sbPost(g) : P0(g); }
+
+// ---- the background, as layers of card ----
+const smooth = (K, every) => K.filter((_, i) => i % every === 0 || i === K.length - 1);
+const SB_RUIN_C = { base: '#f3e0d2', lit: '#fdf2e8', dk: '#d0aaa8', turf: '#9cc9b4' };
+const sbBand = (r, f, step = 6) => { const P = new Path2D(); P.moveTo(r.x0 - 40, 1800); for (let x = r.x0 - 40; x <= r.x1 + 40; x += step) P.lineTo(x, f(x)); P.lineTo(r.x1 + 40, f(r.x1 + 40)); P.lineTo(r.x1 + 40, 1800); P.closePath(); return P; };
+BG.hills.storyFn = function (g, r) {
+  const B = baseY(0.06), back = smooth(MTN_BACK, 2).map(([x, h]) => [x, B - h * 0.92]);
+  const P = new Path2D(); P.moveTo(-1800, 1800); P.lineTo(-1800, back[0][1]); pathOpen(P, back, 0.4, false); P.lineTo(2100, back[back.length - 1][1]); P.lineTo(2100, 1800); P.closePath();
+  pfill(g, P, '#d0b0dc');
+  g.save(); g.clip(P); g.fillStyle = '#e8d2ec'; for (const f of MTN_FACETS) { const q = new Path2D(); pathClosed(q, f.map(([x, h]) => [x, B - h * 0.92]), 0.6); g.fill(q); } g.restore();
+  const front = smooth(MTN_FRONT, 1).map(([x, h]) => [x, B + 8 - h]); const F = new Path2D(); F.moveTo(-1800, 1800); F.lineTo(-1800, front[0][1]); pathOpen(F, front, 1, false); F.lineTo(2150, front[front.length - 1][1]); F.lineTo(2150, 1800); F.closePath();
+  pfill(g, F, '#f0bcc6');
+};
+BG.ridge.storyFn = function (g, r) {
+  const B = baseY(0.15), hb = x => knotY(RIDGE_BACK, x);
+  const fr = new Path2D(); for (let x0 = Math.floor((r.x0 - 80) / 52) * 52; x0 < r.x1 + 80; x0 += 52) for (const [dx, h] of FRINGE) { const x = x0 + dx, rr = h * 0.75; fr.moveTo(x + rr, B - hb(x) - h * 0.3); fr.arc(x, B - hb(x) - h * 0.3, rr, 0, TAU); }
+  pfill(g, fr, '#86c4ae', 0.6);
+  pfill(g, sbBand(r, x => B - hb(x), 8), '#a8d9c4');
+  withShadow(g, 0.5, () => { for (const [k, x, sc, row] of RIDGE_RUINS) if (!row && x > r.x0 - 60 && x < r.x1 + 60) ruin(g, k, x, B - hb(x) + 1, sc, SB_RUIN_C); });
+  pfill(g, sbBand(r, x => B + 10 - knotY(RIDGE_FRONT, x), 8), '#96cfb6');
+  withShadow(g, 0.5, () => { for (const [k, x, sc, row] of RIDGE_RUINS) if (row && x > r.x0 - 60 && x < r.x1 + 60) ruin(g, k, x, B + 10 - knotY(RIDGE_FRONT, x) + 1, sc, SB_RUIN_C); });
+};
+BG.forest.storyFn = function (g, r) {
+  const B = baseY(0.3);
+  for (const row of [0, 1]) {
+    const by = B + row * 6, hs = row ? 1 : 0.86, off = row ? 0 : 270, hk = row ? 0 : 0.28;
+    const Pd = new Path2D(), Pl = new Path2D(), Pt = new Path2D(), Fd = new Path2D(), Fl = new Path2D(), Bd = new Path2D(), Bl = new Path2D();
+    for (const [si, sx, sc] of FOREST_RUN) { const x0 = sx + off; if (x0 + 560 < r.x0 - 40 || x0 > r.x1 + 40) continue;
+      FOREST_SEG[si].forEach(([dx, h0, rr, kind], ti) => { const x = x0 + dx; if (x < r.x0 - 30 || x > r.x1 + 30) return;
+        const ty = by - hillY('f', x), h = h0 * sc * hs, R = rr * (0.9 + sc * 0.1) * hs;
+        if (kind === 1) { const top = ty - h; Fd.moveTo(x, top); Fd.lineTo(x + R * 0.75, ty - h * 0.08); Fd.lineTo(x - R * 0.75, ty - h * 0.08); Fd.closePath(); Fl.moveTo(x, top); Fl.lineTo(x + R * 0.75, ty - h * 0.08); Fl.lineTo(x + R * 0.1, ty - h * 0.08); Fl.closePath(); Pt.rect(x - 1, ty - h * 0.1, 2, h * 0.1 + 1); return; }
+        const bl = (ti * 7 + si * 3 + row) % 6 === 0, D = bl ? Bd : Pd, L = bl ? Bl : Pl;
+        if (kind === 2) { D.moveTo(x + R * 0.5, ty - h * 0.55); D.ellipse(x, ty - h * 0.55, R * 0.5, h * 0.48, 0, 0, TAU); L.moveTo(x - R * 0.15 + R * 0.24, ty - h * 0.68); L.ellipse(x - R * 0.15, ty - h * 0.68, R * 0.24, h * 0.26, 0, 0, TAU); Pt.rect(x - 1, ty - h * 0.12, 2, h * 0.12 + 1); return; }
+        const cy = ty - h + R; Pt.rect(x - 1.2, cy, 2.4, ty - cy + 1); D.moveTo(x + R, cy); D.arc(x, cy, R, 0, TAU); L.moveTo(x - R * 0.12 + R * 0.52, cy - R * 0.28); L.arc(x - R * 0.12, cy - R * 0.28, R * 0.52, 0, TAU);
+      }); }
+    g.fillStyle = sbHz('#a9787a', hk); g.fill(Pt);
+    pfill(g, Fd, sbHz('#4f9488', hk), 0.6); g.fillStyle = sbHz('#6fae9f', hk); g.fill(Fl);
+    pfill(g, Pd, sbHz('#76b89c', hk), 0.6); pfill(g, Pl, sbHz('#a2d2b1', hk), 0.3);
+    pfill(g, Bd, sbHz('#efb0b4', hk), 0.6); pfill(g, Bl, sbHz('#f8d2cd', hk), 0.3);
+  }
+  pfill(g, sbBand(r, x => B + 6 - hillY('f', x) * 0.85, 8), '#b5e0a0');
+  withShadow(g, 0.5, () => { for (const [k, x, sc] of FOREST_RUINS) if (x > r.x0 - 60 && x < r.x1 + 60) ruin(g, k, x, B + 6 - hillY('f', x) * 0.85 + 1.5, sc, SB_RUIN_C); });
+};
+// the middle-distance trees: most mint or teal, some in pink blossom, some in peach
+const SB_TREE_C = [
+  { dk: '#5aa58f', mid: '#76b99c', lit: '#98cfa9', sun: '#bde0b6', trunk: '#b38277' },
+  { dk: '#e7a0a8', mid: '#f1b6b6', lit: '#f7cfc6', sun: '#fbe3d8', trunk: '#b38277' },
+  { dk: '#e9ae82', mid: '#f2c592', lit: '#f8daa8', sun: '#fcebc6', trunk: '#b38277' },
+  { dk: '#4f9488', mid: '#6aab98', lit: '#8cc2a6', sun: '#b0d8b4', trunk: '#a9787a' },
+];
+const SB_TREE_PICK = [0, 1, 3, 0, 2, 0, 3, 1, 0, 2, 3, 0];
+BG.mid.storyFn = function (g, r) {
+  const B = baseY(0.55); let banded = false;
+  const band = () => { banded = true; pfill(g, sbBand(r, x => B + 2 - hillY('m', x)), '#bde59c'); };
+  MIDT.forEach(([mk, x, s, flip, back], i) => {
+    if (!back && !banded) band(); if (x < r.x0 - 160 || x > r.x1 + 160) return;
+    const BB = B - hillY('m', x) + (back ? 9 : 2), C0 = SB_TREE_C[SB_TREE_PICK[((i + Math.round(x / 97)) % 12 + 12) % 12]];
+    const C = back ? { dk: sbHz(C0.dk, 0.22), mid: sbHz(C0.mid, 0.22), lit: sbHz(C0.lit, 0.22), sun: sbHz(C0.sun, 0.22), trunk: sbHz(C0.trunk, 0.22) } : C0;
+    withShadow(g, 0.7, () => motifTree(g, TREE_MOTIF[mk], x, BB + 2, s, flip, C, 0));
+  });
+  if (!banded) band();
+};
+BG.near.storyFn = function (g, r) {
+  const B = baseY(0.8), yAt = x => B + 2 - hillY('n', x);
+  pfill(g, sbBand(r, yAt), '#cdeba0');
+  const C = { dk: '#5fa98f', mid: '#7cbf9c', lit: '#a0d4aa', sun: '#c2e5ba' }, T = new Path2D();
+  for (const [x, kind, sz, tp] of NEART) {
+    if (x < r.x0 - 120 || x > r.x1 + 120) continue; const by = yAt(x);
+    if (kind === 's') { g.save(); g.beginPath(); g.rect(x - sz * 2.5, by - sz * 3.5, sz * 5, sz * 3.5 + 2.5); g.clip(); sbLeafMass(g, SHRUB_T[tp].map(([u, v, k, t]) => [x + u * sz, by + 2 + v * sz, k * sz, t]), C); g.restore(); }
+    else for (const [dx, h, a] of GCLUMP.slice(0, 6)) { const bx = x + dx * sz * 0.8, hh = h * sz * 0.6, tx = bx + Math.sin(a) * hh; T.moveTo(bx - 1.6, by + 2); T.lineTo(tx, by + 2 - hh); T.lineTo(bx + 1.6, by + 2); T.closePath(); }
+  }
+  pfill(g, T, '#97cf8e', 0.3);
+  sbTurf(g, r.x0, r.x1, NEAR_TURF, yAt);
+};
+
 // ===== 07_dynamic.js =====
 // ---------- dynamic scenery: sky, water, grass, foliage, particles, grading ----------
 // clouds: four authored cumulus shapes, each a list of puffs [x, y, r] over a flat base at y 150
@@ -1760,8 +2255,15 @@ const CLOUD_SHAPES = [
     [395, 64, 28], [420, 80, 24], [205, 128, 26], [300, 130, 26], [410, 130, 28]]];
 // [shape, x, height in the sky, size, drift speed]
 const CLOUD_PLACES = [[0, -380, 0.14, 1.1, 4], [1, 120, 0.3, 0.9, 6], [2, 560, 0.09, 1.4, 3], [3, 1010, 0.24, 1.2, 5], [0, 1520, 0.33, 0.85, 6.5], [1, 1880, 0.12, 1.3, 3.5]];
+// the storybook adds two more layers of paper clouds: a far one of small pale clouds low over the mountains, drifting
+// slowly and barely moving with the camera, and a near one of big clouds high up that drift faster and slide past more
+// [shape, x, height in the sky, size, drift speed, parallax, layer 0 far / 2 near]
+const CLOUD_FAR = [[2, -200, 0.4, 0.72, 1.6, 0.02, 0], [1, 380, 0.44, 0.6, 2, 0.02, 0], [3, 900, 0.37, 0.68, 1.4, 0.02, 0], [0, 1400, 0.43, 0.58, 1.8, 0.02, 0], [2, 1900, 0.39, 0.66, 1.5, 0.02, 0]];
+const CLOUD_NEAR = [[0, 300, 0.02, 1.75, 9, 0.14, 2], [3, 1500, 0.08, 1.6, 10, 0.14, 2], [1, 2500, -0.02, 1.9, 8, 0.14, 2]];
+const CLOUD_TINT = [{ back: '#ead2e4', front: '#f8eef3', nback: '#7b78aa', nfront: '#9b98c4' }, null, null];
 const CLOUDS = [];
 function makeCloud(puffs) {
+  if (STORY.on) return makePaperCloud(puffs);
   // a soft, flat-bottomed cumulus: overlapping puffs, lit from above, shaded underneath
   const w = 640, h = 220, base = 150;
   const c = makeCanvas(w, h), g = c.getContext('2d');
@@ -1776,6 +2278,7 @@ function makeCloud(puffs) {
   const cut = g.createLinearGradient(0, base - 6, 0, base + 14); cut.addColorStop(0, 'rgba(0,0,0,0)'); cut.addColorStop(1, 'rgba(0,0,0,1)'); g.fillStyle = cut; g.fillRect(0, base - 6, w, h);
   return c;
 }
+function rebuildClouds() { for (const cl of CLOUDS) { const t = CLOUD_TINT[cl.layer]; cl.spr = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], false, t) : makeCloud(CLOUD_SHAPES[cl.k]); cl.sprN = STORY.on ? makePaperCloud(CLOUD_SHAPES[cl.k], true, t) : null; } }
 // the night sky: a fixed star chart [x 0-999, height 0-750, size]
 const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199 37 5,223 248 10,246 610 4,268 140 6,291 377 8,315 22 4,338 205 5,359 466 11,383 89 6,404 318 4,' +
   '428 555 5,451 171 9,470 41 5,493 262 6,517 690 4,539 128 7,560 401 5,584 9 10,606 233 4,627 506 6,649 77 5,672 351 13,694 160 4,716 598 6,739 28 7,760 286 5,783 441 4,' +
@@ -1785,7 +2288,8 @@ const STAR_CHART = '31 52 9,74 188 5,102 411 7,128 95 12,151 302 4,177 520 6,199
   '62 160 4,191 345 5,362 166 4,545 205 4,703 48 5,866 278 4,412 6 5,650 182 6,300 80 4,820 395 4,140 600 5,975 600 4';
 const STARS = STAR_CHART.split(',').map((t, i) => { const [x, y, r] = t.split(' ').map(Number); return [x / 1000, y / 1000, r / 10, (i * 2.39996) % TAU]; });
 function initDynamic() {
-  for (const [k, x, y, sc, v] of CLOUD_PLACES) CLOUDS.push({ spr: makeCloud(CLOUD_SHAPES[k]), x, y, s: sc, v });
+  for (const [k, x, y, sc, v, p = 0.05, layer = 1] of [...CLOUD_FAR, ...CLOUD_PLACES, ...CLOUD_NEAR]) CLOUDS.push({ k, spr: layer === 1 ? makeCloud(CLOUD_SHAPES[k]) : null, x, y, s: sc, v, p, layer });
+  if (STORY.on) rebuildClouds();
   initGrass(); initReeds(); initFlowers(); initFoliageSprites(); Water.init();
 }
 function horizonY() { return (1000 - W.cy0 * (1 - 0.1) - View.cy * 0.1) * View.z + View.sh / 2; }
@@ -1793,6 +2297,7 @@ function drawSky(ctx) {
   const v = View, s = skyAt(W.dayT); W.sky = s;
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   const hy = horizonY();
+  if (STORY.on) sbSky(ctx, hy); else {
   const gr = ctx.createLinearGradient(0, Math.min(0, hy - v.sh * 1.2), 0, hy);
   gr.addColorStop(0, rgbStr(s.top)); gr.addColorStop(1, rgbStr(s.bot));
   const rainGrey = [150, 160, 170];
@@ -1830,12 +2335,15 @@ function drawSky(ctx) {
       W.moonScreen = [x, y];
     }
   }
+  }
   // clouds
   const ca = 0.85 + W.rain * 0.15;
   for (const c of CLOUDS) {
-    c.x += c.v * (1 + W.wind) * (W.fdt || 0.016);
-    const span = v.sw / v.z + 1400; let x = ((c.x - v.cx * 0.05) % span + span) % span - 700;
+    c.x += c.v * (1 + W.wind) * (W.fdt || 0.016); if (c.x > 1e6) c.x -= 1e6;
+    if (!c.spr || (c.layer !== 1 && !STORY.on)) continue; // the extra layers belong to the storybook
+    const span = v.sw / v.z + 1400 + (c.layer === 2 ? 900 : 0); let x = ((c.x - v.cx * c.p) % span + span) % span - (c.layer === 2 ? 1150 : 700);
     const sx = x * v.z, sy = c.y * hy * 1.2, w = c.spr.width * c.s * Math.max(0.7, v.z * 0.8), h = c.spr.height * c.s * Math.max(0.7, v.z * 0.8);
+    if (STORY.on && c.sprN) { ctx.globalAlpha = 1; ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(c.sprN, sx - w / 2, sy - h / 2, w, h); } continue; } // paper is opaque
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
   }
   ctx.globalAlpha = 1;
@@ -1878,7 +2386,7 @@ function drawGrass(ctx, list, front) {
   // binary search start
   let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].x < x0) lo = m + 1; else hi = m; }
   for (let i = lo; i < list.length; i++) {
-    const b = list[i]; if (b.x > x1) break;
+    const b = list[i]; if (b.x > x1) break; if (STORY.on && i % 3) continue; // the storybook keeps only a few, simple blades
     const root = b.dy !== undefined ? b.dy : 3.5, by = groundAt(b.x) + root, bh = b.h + root; // blades are rooted below the surface line
     let push = 0;
     for (const p of pushers) { const dx = b.x - p.x, dy = by - b.h * 0.5 - p.y; if (Math.abs(dx) < p.r && Math.abs(dy) < p.r + b.h) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); }
@@ -1888,7 +2396,7 @@ function drawGrass(ctx, list, front) {
     const tx = b.x + Math.sin(a) * bh, ty = by - Math.cos(a) * bh;
     const p = paths[b.c]; p.moveTo(b.x - 1, by + 1); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5, by - bh * 0.55, tx, ty); p.quadraticCurveTo(b.x + Math.sin(a * 0.5) * bh * 0.5 + 0.6, by - bh * 0.5, b.x + 1.1, by + 1);
   }
-  for (let k = 0; k < 4; k++) { ctx.fillStyle = front ? shade(GRASS_COLS[k], -0.25) : GRASS_COLS[k]; ctx.fill(paths[k]); }
+  for (let k = 0; k < 4; k++) { const c = STORY.on ? SB_GRASS[k] : GRASS_COLS[k]; ctx.fillStyle = front ? shade(c, -0.2) : c; ctx.fill(paths[k]); }
 }
 // reeds along both banks: [x, height, lean, has a cattail, stem width]
 const REED_LIST = [[1686, 96, -0.08, 1, 2.2], [1690, 72, 0.05, 0, 1.8], [1695, 118, -0.02, 1, 2.4], [1699, 84, 0.09, 0, 1.7], [1703, 64, -0.12, 0, 2], [1707, 104, 0.04, 1, 2.3],
@@ -1907,12 +2415,12 @@ function drawReeds(ctx, mirror) {
     let push = 0; for (const p of pushers) { const dx = r.x - p.x; if (Math.abs(dx) < p.r * 1.2 && p.y > W.waterY - r.h) push += sign(dx) * p.s * 0.6 * (1 - Math.abs(dx) / (p.r * 1.2)); } r.b = damp(r.b || 0, push, 6, W.fdt || 0.016);
     const [by, a, tx, ty] = reedGeom(r);
     const Y = y => mirror ? 2 * W.waterY - y : y;
-    ctx.strokeStyle = mirror ? 'rgba(60,80,40,0.35)' : '#5e7333'; ctx.lineWidth = r.w;
+    const sb = STORY.on; ctx.strokeStyle = mirror ? (sb ? 'rgba(70,130,110,0.3)' : 'rgba(60,80,40,0.35)') : sb ? '#5fa58a' : '#5e7333'; ctx.lineWidth = r.w;
     ctx.beginPath(); ctx.moveTo(r.x, Y(by)); ctx.quadraticCurveTo(r.x + Math.sin(a * 0.5) * r.h * 0.5, Y(by - r.h * 0.5), tx, Y(ty)); ctx.stroke();
-    if (!mirror) { ctx.strokeStyle = '#87994a'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(r.x + 0.5, by - 4); ctx.quadraticCurveTo(r.x + Math.sin(a * 0.5) * r.h * 0.5 + 0.5, by - r.h * 0.5, tx, ty); ctx.stroke(); }
-    if (r.cat) { const cx = lerp(r.x, tx, 0.82), cy = lerp(by, ty, 0.82); ctx.save(); ctx.translate(cx, Y(cy)); ctx.rotate(mirror ? -a : a); ctx.fillStyle = mirror ? 'rgba(80,50,30,0.35)' : '#5a3a22'; ctx.beginPath(); ctx.ellipse(0, 0, 3, 10, 0, 0, TAU); ctx.fill(); ctx.restore(); }
+    if (!mirror) { ctx.strokeStyle = sb ? '#9fd2a8' : '#87994a'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(r.x + 0.5, by - 4); ctx.quadraticCurveTo(r.x + Math.sin(a * 0.5) * r.h * 0.5 + 0.5, by - r.h * 0.5, tx, ty); ctx.stroke(); }
+    if (r.cat) { const cx = lerp(r.x, tx, 0.82), cy = lerp(by, ty, 0.82); ctx.save(); ctx.translate(cx, Y(cy)); ctx.rotate(mirror ? -a : a); ctx.fillStyle = mirror ? 'rgba(80,50,30,0.35)' : sb ? '#c07a6c' : '#5a3a22'; ctx.beginPath(); ctx.ellipse(0, 0, 3, 10, 0, 0, TAU); ctx.fill(); ctx.restore(); }
     // a leaf blade
-    if (!mirror) { ctx.fillStyle = '#4d6a2c'; ctx.beginPath(); ctx.moveTo(r.x - 1, by); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3 - 3, by - r.h * 0.35, r.x + Math.sin(a + 0.5) * r.h * 0.6, by - r.h * 0.55); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3, by - r.h * 0.3, r.x + 2, by); ctx.fill(); }
+    if (!mirror) { ctx.fillStyle = sb ? '#4e9a86' : '#4d6a2c'; ctx.beginPath(); ctx.moveTo(r.x - 1, by); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3 - 3, by - r.h * 0.35, r.x + Math.sin(a + 0.5) * r.h * 0.6, by - r.h * 0.55); ctx.quadraticCurveTo(r.x + Math.sin(a + 0.4) * r.h * 0.3, by - r.h * 0.3, r.x + 2, by); ctx.fill(); }
   }
 }
 // wildflowers: [x, stem height, kind 0 daisy / 1 buttercup / 2 violet, lean]
@@ -1932,10 +2440,10 @@ function drawFlowers(ctx) {
     let push = 0; for (const p of pushers) { const dx = f.x - p.x; if (Math.abs(dx) < p.r) push += sign(dx) * p.s * (1 - Math.abs(dx) / p.r); } f.b = damp(f.b, clamp(push, -1, 1), 8, W.fdt || 0.016);
     const by = groundAt(f.x) + 2, a = f.lean + windAt(f.x) * 0.3 * (0.7 + 0.3 * Math.sin(W.t * 2 + f.ph)) + f.b + (f.load || 0); // load: a small bird clinging to it
     const tx = f.x + Math.sin(a) * f.h, ty = by - Math.cos(a) * f.h;
-    ctx.strokeStyle = '#5b7a30'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(f.x, by); ctx.quadraticCurveTo(f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.stroke();
-    if (f.kind === 'daisy') { ctx.fillStyle = '#f4f1e6'; for (let k = 0; k < 8; k++) { const aa = k / 8 * TAU + f.ph; ctx.beginPath(); ctx.ellipse(tx + Math.cos(aa) * 3, ty + Math.sin(aa) * 1.6, 2.4, 1, aa, 0, TAU); ctx.fill(); } ctx.fillStyle = '#e8c23a'; ctx.beginPath(); ctx.arc(tx, ty, 1.6, 0, TAU); ctx.fill(); }
-    else if (f.kind === 'butter') { ctx.fillStyle = '#f2cf2e'; ctx.beginPath(); ctx.ellipse(tx, ty, 3.4, 2.2, a, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,220,0.7)'; ctx.beginPath(); ctx.arc(tx - 1, ty - 0.8, 0.9, 0, TAU); ctx.fill(); }
-    else { ctx.fillStyle = '#8a6cc4'; for (let k = 0; k < 5; k++) { const aa = k / 5 * TAU; ctx.beginPath(); ctx.arc(tx + Math.cos(aa) * 1.8, ty + Math.sin(aa) * 1.4, 1.6, 0, TAU); ctx.fill(); } ctx.fillStyle = '#f0e070'; ctx.beginPath(); ctx.arc(tx, ty, 0.8, 0, TAU); ctx.fill(); }
+    const sb = STORY.on; ctx.strokeStyle = sb ? '#5fa58a' : '#5b7a30'; ctx.lineWidth = sb ? 1.3 : 1; ctx.beginPath(); ctx.moveTo(f.x, by); ctx.quadraticCurveTo(f.x + Math.sin(a * 0.4) * f.h * 0.5, by - f.h * 0.5, tx, ty); ctx.stroke();
+    if (f.kind === 'daisy') { ctx.fillStyle = sb ? '#fff3ea' : '#f4f1e6'; for (let k = 0; k < 8; k++) { const aa = k / 8 * TAU + f.ph; ctx.beginPath(); ctx.ellipse(tx + Math.cos(aa) * 3, ty + Math.sin(aa) * 1.6, 2.4, 1, aa, 0, TAU); ctx.fill(); } ctx.fillStyle = sb ? '#f2b84b' : '#e8c23a'; ctx.beginPath(); ctx.arc(tx, ty, 1.6, 0, TAU); ctx.fill(); }
+    else if (f.kind === 'butter') { ctx.fillStyle = sb ? '#f6a7b8' : '#f2cf2e'; ctx.beginPath(); ctx.ellipse(tx, ty, 3.4, 2.2, a, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,220,0.7)'; ctx.beginPath(); ctx.arc(tx - 1, ty - 0.8, 0.9, 0, TAU); ctx.fill(); }
+    else { ctx.fillStyle = sb ? '#c4a3e6' : '#8a6cc4'; for (let k = 0; k < 5; k++) { const aa = k / 5 * TAU; ctx.beginPath(); ctx.arc(tx + Math.cos(aa) * 1.8, ty + Math.sin(aa) * 1.4, 1.6, 0, TAU); ctx.fill(); } ctx.fillStyle = '#f0e070'; ctx.beginPath(); ctx.arc(tx, ty, 0.8, 0, TAU); ctx.fill(); }
   }
 }
 const FSPR = [];
@@ -1950,7 +2458,8 @@ function initFoliageSprites() {
   list.forEach(([x, y, rx, ry, t], i) => {
     rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
     const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    leafMass(g, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 });
+    const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : PAINT.on ? paintCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
+    drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x, y, CUT_LEAF);
     FSPR.push({ c, x, y, w, h, ph: i * 1.9 % TAU, b: 0 });
   });
 }
@@ -1998,7 +2507,8 @@ const Water = {
     this.path(ctx);
     const gr = ctx.createLinearGradient(0, W.waterY - 4, 0, W.waterY + 90);
     const refl = mixRgb(s.bot, s.top, 0.35);
-    gr.addColorStop(0, rgbStr(mixRgb(refl, [40, 90, 90], 0.35), 0.92)); gr.addColorStop(0.12, rgbStr(mixRgb(refl, [30, 70, 75], 0.65), 0.85)); gr.addColorStop(0.5, 'rgba(22,52,52,0.85)'); gr.addColorStop(1, 'rgba(14,32,30,0.9)');
+    if (STORY.on) { gr.addColorStop(0, '#a3e2d8'); gr.addColorStop(0.15, '#6fcdc8'); gr.addColorStop(0.5, '#4cb2b8'); gr.addColorStop(1, '#3a92a8'); } // turquoise card
+    else { gr.addColorStop(0, rgbStr(mixRgb(refl, [40, 90, 90], 0.35), 0.92)); gr.addColorStop(0.12, rgbStr(mixRgb(refl, [30, 70, 75], 0.65), 0.85)); gr.addColorStop(0.5, 'rgba(22,52,52,0.85)'); gr.addColorStop(1, 'rgba(14,32,30,0.9)'); }
     ctx.fillStyle = gr; ctx.fill();
   },
   // the scene above the water, mirrored into the pond. The pond is drawn as a side-on cutaway, so the mirrored view is
@@ -2016,7 +2526,7 @@ const Water = {
     ctx.save(); worldXform(ctx, 1); this.path(ctx); ctx.clip(); ctx.setTransform(1, 0, 0, 1, 0, 0);
     const h = Math.max(2, Math.round(dpr * 1.5)), t = W.t, calm = 1 - W.rain * 0.6, sc = z * dpr;
     for (let j = 0; j < D; j += h) {
-      const k = j / D, a = 0.6 * Math.pow(1 - k, 1.1) * calm; if (a < 0.01) break;
+      const k = j / D, a = (STORY.on ? 0.3 : 0.6) * Math.pow(1 - k, 1.1) * calm; if (a < 0.01) break;
       const jw = j / sc, wx = (Math.sin(jw * 0.45 + t * 2.1) * (0.5 + W.wind * 1.5) + Math.sin(jw * 1.3 - t * 3.4) * 0.35 + W.rain * Math.sin(jw * 2.7 + t * 9) * 1.2) * sc * (0.5 + k * 1.2);
       ctx.globalAlpha = a; ctx.drawImage(this.reflC, 0, D - j - h, w, h, sx0 + wx, syW + j, w, h);
     }
@@ -2042,9 +2552,9 @@ const Water = {
     }
     // lily pads
     for (const p of this.pads) {
-      const y = this.surfY(p.x); ctx.fillStyle = '#3f6a2e'; ctx.beginPath(); ctx.ellipse(p.x, y, p.r, p.r * 0.22, 0, 0.25, TAU); ctx.lineTo(p.x, y); ctx.fill();
+      const y = this.surfY(p.x); ctx.fillStyle = STORY.on ? '#5fae8a' : '#3f6a2e'; ctx.beginPath(); ctx.ellipse(p.x, y, p.r, p.r * 0.22, 0, 0.25, TAU); ctx.lineTo(p.x, y); ctx.fill();
       ctx.fillStyle = 'rgba(160,200,100,0.35)'; ctx.beginPath(); ctx.ellipse(p.x - 2, y - 0.6, p.r * 0.6, p.r * 0.1, 0, 0, TAU); ctx.fill();
-      if (p.flower) { ctx.fillStyle = '#f2e6ee'; for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.ellipse(p.x + 2 + (k - 2.5) * 1.6, y - 3, 1.6, 4, (k - 2.5) * 0.35, 0, TAU); ctx.fill(); } ctx.fillStyle = '#e9c84a'; ctx.beginPath(); ctx.arc(p.x + 2, y - 3, 1.5, 0, TAU); ctx.fill(); }
+      if (p.flower) { ctx.fillStyle = STORY.on ? '#f8c6d2' : '#f2e6ee'; for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.ellipse(p.x + 2 + (k - 2.5) * 1.6, y - 3, 1.6, 4, (k - 2.5) * 0.35, 0, TAU); ctx.fill(); } ctx.fillStyle = '#e9c84a'; ctx.beginPath(); ctx.arc(p.x + 2, y - 3, 1.5, 0, TAU); ctx.fill(); }
     }
   },
   drawFall(ctx) {
@@ -2138,6 +2648,7 @@ const Rain = { drops: [], draw(ctx) {
 // slant away from the sun, widen and fade toward the ground, and shimmer as the leaves move
 const GAPS = [[480, 520, 22], [575, 445, 16], [700, 470, 26], [820, 430, 18], [925, 515, 22], [1005, 615, 14], [375, 612, 14], [770, 560, 12]];
 function drawShafts(ctx) {
+  if (STORY.on) return;
   const k = (1 - W.night) * (1 - W.rain * 0.9) * (W.sunUp ? 1 : 0) * smoothstep(0.05, 0.35, W.sunEl);
   if (k < 0.02 || View.cx - View.hw > 1250 || View.cx + View.hw < 200) return;
   worldXform(ctx, 1); ctx.save();
@@ -2179,11 +2690,12 @@ function drawGrain(ctx) {
 function drawGrade(ctx) {
   const v = View, s = W.sky || skyAt(W.dayT);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-  let g = s.grade; if (W.rain > 0.01) g = mixRgb(g, mixRgb(g, [178, 186, 198], 0.8), W.rain);
+  let g = STORY.on ? mixRgb(s.grade, [255, 255, 255], 0.3) : s.grade; if (W.rain > 0.01) g = mixRgb(g, mixRgb(g, [178, 186, 198], 0.8), W.rain);
   if (g[0] + g[1] + g[2] < 757) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = rgbStr(g); ctx.fillRect(0, 0, v.sw, v.sh); }
-  if (W.night > 0.05) { ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = W.night * 0.6; ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, v.sw, v.sh); ctx.globalAlpha = 1; } // colour fades from the world at night
+  if (W.night > 0.05) { ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = W.night * (STORY.on ? 0.25 : 0.6); ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, v.sw, v.sh); ctx.globalAlpha = 1; } // colour fades from the world at night
   ctx.globalCompositeOperation = 'source-over';
   // low warm glow from the sun side at golden hours
+  if (STORY.on) return; // (no glow, vignette or grain on paper)
   if (s.glow > 0.05 && W.sunScreen && W.rain < 0.8) { // warm low-sun glow (cheap blend, only around the sun)
     const [x, y] = W.sunScreen, R = Math.max(v.sw, v.sh) * 0.9; const gr = ctx.createRadialGradient(x, y, 0, x, y, R);
     gr.addColorStop(0, `rgba(255,190,120,${0.22 * s.glow * (1 - W.rain)})`); gr.addColorStop(1, 'rgba(255,190,120,0)');
@@ -2195,9 +2707,10 @@ function drawGrade(ctx) {
     const gr = vg.createRadialGradient(128, 120, 40, 128, 128, 182); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.7, 'rgba(5,8,10,0.05)'); gr.addColorStop(1, 'rgba(5,8,10,0.26)'); vg.fillStyle = gr; vg.fillRect(0, 0, 256, 256);
   }
   ctx.drawImage(vignetteC, 0, 0, v.sw, v.sh);
-  drawGrain(ctx);
+  if (!WC.paper()) drawGrain(ctx); // a painted look's paper replaces the film grain
 }
 function drawMist(ctx) {
+  if (STORY.on) return;
   const k = clamp(smoothstep(0.22, 0.28, W.dayT) * smoothstep(0.42, 0.3, W.dayT) * 0.9 + W.rain * 0.4 + W.night * 0.25);
   if (k < 0.02) return; worldXform(ctx, 1);
   for (let i = 0; i < 3; i++) {
@@ -2285,7 +2798,7 @@ const Ambient = {
   draw(ctx) { // world space
     const day = this.day(), t = this.t;
     // motes
-    if (day > 0.05) for (const m of this.motes) { if (!onScreen(m.x, m.y, 10)) continue; const fade = Math.min(1, m.t, m.life - m.t); const a = fade * day * (0.35 + 0.35 * Math.sin(t * 2 + m.ph * 3)); if (a < 0.02) continue; ctx.fillStyle = `rgba(255,246,215,${a})`; ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, TAU); ctx.fill(); }
+    if (day > 0.05 && !STORY.on) for (const m of this.motes) { if (!onScreen(m.x, m.y, 10)) continue; const fade = Math.min(1, m.t, m.life - m.t); const a = fade * day * (0.35 + 0.35 * Math.sin(t * 2 + m.ph * 3)); if (a < 0.02) continue; ctx.fillStyle = `rgba(255,246,215,${a})`; ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, TAU); ctx.fill(); }
     // gnat swarms (day & dusk)
     const ga = Math.max(day * 0.6, this.dusk());
     if (ga > 0.05) { ctx.fillStyle = `rgba(40,40,30,${0.55 * ga})`; for (const g of this.gnats) { if (!onScreen(g.x, g.y, 40)) continue; const cy = g.y + Math.sin(t * 0.7 + g.ph) * 8; for (const [a, r, sp, p] of g.pts) { const aa = a + t * sp; ctx.fillRect(g.x + Math.cos(aa) * r + Math.sin(t * 9 + p) * 1.2, cy + Math.sin(aa * 1.3) * r * 0.6, 0.9, 0.9); } } }
@@ -2338,6 +2851,134 @@ const Ambient = {
     }
   },
 };
+
+// ===== 07c_storysky.js =====
+// ---------- the storybook's sky and its book ----------
+// The sky is a dome of paper arcs rising from the horizon, like a cut-paper rainbow: pale cream and peach near the land,
+// blush in the middle, soft blue (or lilac at dawn and dusk, indigo at night) overhead. Each arc is a sheet laid over the
+// one behind, with a soft shadow along its edge. The sun is a paper disc on a paler halo, the moon a cut crescent, the
+// stars little four-point sparkles. The arcs change slowly, so they are cut once into a buffer and reused, moved with
+// the horizon as the camera pans, and cut again only when the colours or the sun move on.
+// [dayT, overhead, middle, horizon]
+const SB_SKYK = [
+  [0.00, '#232c58', '#37427a', '#56598f'],
+  [0.19, '#2b3566', '#4a4f88', '#76699e'],
+  [0.235, '#8e8fc8', '#e9b3c4', '#fbd7b8'],
+  [0.27, '#9db8e2', '#f0c9cf', '#fde3c6'],
+  [0.34, '#8fbce8', '#d3e4f1', '#fde6cc'],
+  [0.5, '#8bbaea', '#cfe3f2', '#fce8d0'],
+  [0.66, '#90b9e4', '#e2dfea', '#fde0c4'],
+  [0.745, '#8d8ccb', '#f0aab6', '#fdd0a4'],
+  [0.79, '#4c4f8e', '#9a7fb2', '#e8a6b0'],
+  [0.84, '#262f5e', '#3d4679', '#5d5d93'],
+  [1.00, '#232c58', '#37427a', '#56598f'],
+];
+function sbSkyCols(t) {
+  for (let i = 0; i < SB_SKYK.length - 1; i++) { const a = SB_SKYK[i], b = SB_SKYK[i + 1];
+    if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); return [1, 2, 3].map(k => mixRgb(hexToRgb(a[k]), hexToRgb(b[k]), u)); } }
+  return SB_SKYK[0].slice(1).map(hexToRgb);
+}
+const SBSKY = { c: null, key: '', cx: 0, top: 0, mx: 0 };
+const SB_ARCS = 7;
+function sbSky(ctx, hy) {
+  const v = View, s = Math.min(2, v.dpr), sw = v.sw, sh = v.sh;
+  let [top, mid, bot] = sbSkyCols(W.dayT);
+  if (W.rain > 0.02) { const gr = [176, 178, 196], k = W.rain * 0.55; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); }
+  const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * v.z * 0.03;
+  const sunUp = sp.u > -0.05 && sp.u < 1.05, sx = sunUp ? skyX(sp.x) : sw * 0.5;
+  // the dome: centred under the sun, well below the horizon; arcs from just above the land to past the top corners
+  const dc = sh * 0.32, R0 = dc + sh * 0.07, R1 = dc + sh * 1.1, mx = Math.round(sw * 0.25), Hc = Math.ceil(R1 - dc + 12);
+  const q = c => c.map(x => Math.round(x / 3)).join('.'), key = [sw, sh, s, Math.round(sx / 40), q(top), q(mid), q(bot)].join(',');
+  ctx.fillStyle = rgbStr(top); ctx.fillRect(0, 0, sw, sh);
+  if (key !== SBSKY.key) {
+    SBSKY.key = key; const w = Math.ceil((sw + mx * 2) * s), h = Math.ceil((Hc + 40) * s);
+    if (!SBSKY.c || SBSKY.c.width !== w || SBSKY.c.height !== h) SBSKY.c = makeCanvas(w, h);
+    const g = SBSKY.c.getContext('2d'); g.setTransform(s, 0, 0, s, 0, 0); g.clearRect(0, 0, w, h);
+    g.fillStyle = rgbStr(top); g.fillRect(0, 0, w / s, h / s);
+    // the buffer's horizon is at row Hc; the dome's centre sits dc below it
+    const cx = sx + mx, cy = Hc + dc;
+    g.shadowColor = 'rgba(90,64,110,0.2)'; g.shadowBlur = 9 * s; g.shadowOffsetY = 2 * s;
+    for (let i = SB_ARCS - 1; i >= 0; i--) {
+      const u = i / SB_ARCS, col = u < 0.5 ? mixRgb(bot, mid, u * 2) : mixRgb(mid, top, (u - 0.5) * 2);
+      g.fillStyle = rgbStr(col); g.beginPath(); g.arc(cx, cy, R0 + (R1 - R0) * Math.pow(i / (SB_ARCS - 1), 1.15), 0, TAU); g.fill();
+    }
+    SBSKY.cx = sx; SBSKY.top = Hc; SBSKY.mx = mx;
+  }
+  // set the buffer so its horizon lies on the horizon, shifted for the small drift of the sun since it was cut
+  ctx.drawImage(SBSKY.c, sx - SBSKY.cx - SBSKY.mx, hy - SBSKY.top, SBSKY.c.width / s, SBSKY.c.height / s);
+  const zk = Math.min(1.6, v.z);
+  // stars
+  if (W.night > 0.05) {
+    ctx.fillStyle = '#fbf3dc';
+    for (const [x, y, r, ph] of STARS) {
+      const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4); if (a < 0.05) continue;
+      const px = ((x * sw * 1.3 - v.cx * v.z * 0.01) % (sw * 1.3) + sw * 1.3) % (sw * 1.3), py = y * hy, rr = 1 + r * 1.6;
+      ctx.globalAlpha = a; ctx.beginPath(); ctx.moveTo(px, py - rr * 1.6); ctx.lineTo(px + rr * 0.35, py - rr * 0.35); ctx.lineTo(px + rr * 1.6, py); ctx.lineTo(px + rr * 0.35, py + rr * 0.35);
+      ctx.lineTo(px, py + rr * 1.6); ctx.lineTo(px - rr * 0.35, py + rr * 0.35); ctx.lineTo(px - rr * 1.6, py); ctx.lineTo(px - rr * 0.35, py - rr * 0.35); ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.save(); ctx.shadowColor = 'rgba(110,70,90,0.28)'; ctx.shadowBlur = 8 * v.dpr; ctx.shadowOffsetY = 2.5 * v.dpr;
+  // the sun: a paper disc on a paler halo
+  if (sunUp) {
+    const y = hy - Math.sin(clamp(sp.u) * PI) * hy * 0.85 + 20, k = 1 - W.rain * 0.8; W.sunScreen = [sx, y];
+    ctx.globalAlpha = k; ctx.fillStyle = rgbStr(mixRgb(bot, [255, 250, 236], 0.55)); ctx.beginPath(); ctx.arc(sx, y, 30 * zk, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#fff6e2'; ctx.beginPath(); ctx.arc(sx, y, 19 * zk, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+  } else W.sunScreen = null;
+  // the moon: a cut crescent
+  if (W.night > 0.2) {
+    const mu = ((W.dayT + 0.5) % 1 - 0.235) / 0.555;
+    if (mu > -0.05 && mu < 1.05) {
+      const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30, R = 13 * zk;
+      ctx.globalAlpha = W.night * (1 - W.rain * 0.7); ctx.fillStyle = '#f8efd6'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('evenodd');
+      ctx.globalAlpha = 1; W.moonScreen = [x, y];
+    }
+  }
+  ctx.restore();
+}
+// the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, flat along the bottom
+function makePaperCloud(puffs, night, tint) {
+  const w = 640, h = 220, base = 150, c = makeCanvas(w, h), g = c.getContext('2d');
+  const sheet = (x, col, dx, dy, k, cut) => { x.save(); x.beginPath(); x.rect(-50, -50, w + 100, base + 50 + cut); x.clip(); x.fillStyle = col; x.beginPath();
+    for (const [px, py, r] of puffs) { x.moveTo(px + dx + r * k, py + dy); x.arc(px + dx, py + dy, r * k, 0, TAU); } x.fill(); x.restore(); };
+  const draw = (x, m, sh) => { x.setTransform(1, 0, 0, 1, m, m);
+    sheet(x, tint ? (night ? tint.nback : tint.back) : night ? '#8783b6' : '#f5d9e2', 14, -10, 0.98, -6);
+    if (sh) { x.shadowColor = 'rgba(110,90,140,0.3)'; x.shadowBlur = 8; x.shadowOffsetY = 3; }
+    sheet(x, tint ? (night ? tint.nfront : tint.front) : night ? '#b3b0d4' : '#fffaf2', 0, 0, 0.86, 4); x.shadowColor = 'rgba(0,0,0,0)'; };
+  draw(g, 0, true); storyCut(c, 1, (x, m) => draw(x, m, false), 0, 0, CUT_CLOUD); return c;
+}
+// ---------- the book: the scene seen through a pop-up page ----------
+// Three sheets of card frame the window, each cut a little wider than the one behind, so their edges step inward like
+// the layered arch of a pop-up page; the front sheet's top edge is scalloped. Along the bottom lie the open pages,
+// curving down into the gutter. The book is in the room's light, not the scene's, so it is drawn after the day's grading.
+const BOOK = { c: null, key: '' };
+function drawBookFrame(ctx) {
+  const v = View, w = Math.round(v.sw * v.dpr), h = Math.round(v.sh * v.dpr), key = w + 'x' + h;
+  if (BOOK.key !== key) {
+    BOOK.key = key; if (!BOOK.c || BOOK.c.width !== w || BOOK.c.height !== h) BOOK.c = makeCanvas(w, h);
+    const g = BOOK.c.getContext('2d'), d = v.dpr, SW = v.sw, SH = v.sh, u = Math.min(SW, SH), t = clamp(u * 0.012, 4, 8), pb = clamp(u * 0.04, 14, 28), rt = clamp(u * 0.1, 26, 70);
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, SW, SH);
+    const sheet = (inset, col, scallop) => {
+      const x0 = inset, x1 = SW - inset, y0 = inset, y1 = SH - pb * 0.5, r = rt + inset * 0.5, P = new Path2D();
+      P.rect(-20, -20, SW + 40, SH + 40);
+      P.moveTo(x0, y1); P.lineTo(x0, y0 + r); P.quadraticCurveTo(x0, y0, x0 + r, y0);
+      if (scallop) { const n = Math.max(3, Math.round((x1 - x0 - r * 2) / 22)), bw = (x1 - x0 - r * 2) / n; for (let i = 0; i < n; i++) { const a = x0 + r + i * bw; P.quadraticCurveTo(a + bw / 2, y0 + t * 1.3, a + bw, y0); } }
+      else P.lineTo(x1 - r, y0);
+      P.quadraticCurveTo(x1, y0, x1, y0 + r); P.lineTo(x1, y1); P.closePath();
+      g.save(); g.shadowColor = 'rgba(90,50,70,0.32)'; g.shadowBlur = 8 * d; g.shadowOffsetY = 2 * d; g.fillStyle = col; g.fill(P, 'evenodd'); g.restore();
+    };
+    sheet(t * 3, '#eeaeb2'); sheet(t * 2, '#f5c8ae'); sheet(t, '#fcf1e2', true);
+    // the open pages: two leaves curving down into the gutter, their edges showing as fine lines
+    const cx = SW / 2, yTop = x => { const k = Math.abs(x - cx) / cx; return SH - pb * (0.55 + 0.45 * Math.sin(PI * Math.min(1, k) * 0.9 + 0.1)) + Math.max(0, 0.06 - k) * pb * 4; };
+    const P = new Path2D(); P.moveTo(-10, SH + 10); for (let x = -10; x <= SW + 10; x += 6) P.lineTo(x, yTop(x)); P.lineTo(SW + 10, SH + 10); P.closePath();
+    g.save(); g.shadowColor = 'rgba(90,50,70,0.3)'; g.shadowBlur = 10 * d; g.shadowOffsetY = -1 * d; g.fillStyle = '#fdf5e8'; g.fill(P); g.restore();
+    g.strokeStyle = 'rgba(214,158,150,0.55)'; g.lineWidth = 0.8;
+    for (const dy of [pb * 0.18, pb * 0.34, pb * 0.5]) { g.beginPath(); for (let x = 0; x <= SW; x += 6) { const y = yTop(x) + dy; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+    g.strokeStyle = 'rgba(190,130,130,0.5)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(cx, yTop(cx)); g.lineTo(cx, SH); g.stroke();
+    g.fillStyle = '#e48f92'; g.fillRect(0, SH - 3, SW, 3); // the cover, peeking out beneath the pages
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(BOOK.c, 0, 0);
+}
 
 // ===== 08_objects.js =====
 // ---------- objects & simple physics ----------
@@ -2653,6 +3294,7 @@ const SCALLOPS = [];
 { const rng = mulberry32(8); for (let i = 0; i < 70; i++) { const x = -22 + rng() * 44, y = -13 + rng() * 26; const k = ((x - 0) / 24) ** 2 + (y / 14) ** 2; if (k < 0.85) SCALLOPS.push([x, y, 2.2 + rng() * 1.6, rng()]); } }
 
 const wingCache = { p: null };
+let PAPER_WING = false; // drawing the near wing in the storybook: its feathers are sheets that shadow one another
 // 3D wing → list of drawable feathers in local 2D (before facing flip). side: +1 near, -1 far
 function wingGeom(w, side, ba) {
   const fold = clamp(w.fold), th = lerp(w.flap, -PI / 2 + 0.12, fold) , sw = w.sweep || 0;
@@ -2717,9 +3359,10 @@ function drawWing(ctx, g, isFar, wet, fold) {
     const isP = f.kind === 'p';
     const base = dorsal ? (isP ? BC.prim : f.kind === 't' ? BC.covert : BC.sec) : BC.under;
     ctx.beginPath(); featherPath(ctx, f);
-    ctx.fillStyle = col(base, isP ? 0 : (f.k % 2) * 0.04); ctx.fill();
-    ctx.strokeStyle = col('#0a1028', 0.0); ctx.globalAlpha = (dorsal ? 0.2 : 0.32) * BA; ctx.lineWidth = 0.5; ctx.stroke(); ctx.globalAlpha = BA;
-    if (!dorsal) {
+    const sb = STORY.on; // the storybook: each feather a sheet of paper, no fine lines
+    if (sb && PAPER_WING) paperSh(ctx, 0.22); ctx.fillStyle = col(base, isP ? 0 : (f.k % 2) * 0.04); ctx.fill(); if (sb && PAPER_WING) paperSh(ctx, 0);
+    if (!sb) { ctx.strokeStyle = col('#0a1028', 0.0); ctx.globalAlpha = (dorsal ? 0.2 : 0.32) * BA; ctx.lineWidth = 0.5; ctx.stroke(); ctx.globalAlpha = BA; }
+    if (!dorsal && !sb) {
       // underside: grey vanes that darken toward the tips, with faint barring showing through
       const a = lerp2(f.lb, f.lt, isP ? 0.62 : 0.72), b = lerp2(f.rb, f.rt, isP ? 0.62 : 0.72);
       ctx.fillStyle = col('#4f5d78'); ctx.globalAlpha = (isP ? 0.55 : 0.3) * BA; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(f.lt[0], f.lt[1], f.t[0], f.t[1]); ctx.quadraticCurveTo(f.rt[0], f.rt[1], b[0], b[1]); ctx.fill();
@@ -2729,7 +3372,7 @@ function drawWing(ctx, g, isFar, wet, fold) {
     }
     if (dorsal) {
       // black barring + white tips on secondaries
-      const nb = isP ? 2 : 4; ctx.fillStyle = col(BC.bar);
+      const nb = sb ? (isP ? 0 : 2) : isP ? 2 : 4; ctx.fillStyle = col(BC.bar);
       for (let b = 0; b < nb; b++) {
         const tt = isP ? 0.25 + b * 0.18 : 0.3 + b * 0.15; const tw = 0.045;
         const a1 = lerp2(lerp2(f.lb, f.lt, tt), lerp2(f.l1, f.l1, 0), 0), a2 = lerp2(f.lb, f.lt, tt + tw), b1 = lerp2(f.rb, f.rt, tt), b2 = lerp2(f.rb, f.rt, tt + tw);
@@ -2737,7 +3380,7 @@ function drawWing(ctx, g, isFar, wet, fold) {
       }
       if (f.kind === 's' || f.kind === 't') { ctx.fillStyle = shade(BC.tip, dk - wet * 0.2); ctx.beginPath(); const a = lerp2(f.lb, f.lt, 0.84), b = lerp2(f.rb, f.rt, 0.84); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(f.lt[0], f.lt[1], f.t[0], f.t[1]); ctx.quadraticCurveTo(f.rt[0], f.rt[1], b[0], b[1]); ctx.fill(); }
       // rachis
-      ctx.strokeStyle = col('#9bb4f0', 0); ctx.globalAlpha = (0.25) * BA; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = BA;
+      if (!sb) { ctx.strokeStyle = col('#9bb4f0', 0); ctx.globalAlpha = (0.25) * BA; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(f.b[0], f.b[1]); ctx.lineTo(f.t[0], f.t[1]); ctx.stroke(); ctx.globalAlpha = BA; }
     }
   }
   if (dorsal) {
@@ -2748,15 +3391,15 @@ function drawWing(ctx, g, isFar, wet, fold) {
     gr.addColorStop(0, col(BC.covert, -0.1)); gr.addColorStop(0.6, col(BC.covert, 0.08)); gr.addColorStop(1, col(BC.covLit)); ctx.fillStyle = gr; ctx.fill();
     // scallop texture on coverts
     ctx.strokeStyle = col('#0b1840'); ctx.globalAlpha = (0.28) * BA; ctx.lineWidth = 0.6;
-    for (let i = 0; i < 7; i++) { const p = lerp2(lerp2(g.S, g.Wr, i / 7), g.E, 0.25); ctx.beginPath(); ctx.arc(p[0], p[1] + 2, 2, 0.3, 2.8); ctx.stroke(); }
+    if (!STORY.on) for (let i = 0; i < 7; i++) { const p = lerp2(lerp2(g.S, g.Wr, i / 7), g.E, 0.25); ctx.beginPath(); ctx.arc(p[0], p[1] + 2, 2, 0.3, 2.8); ctx.stroke(); }
     ctx.globalAlpha = BA;
     // light catching the wing's leading edge
-    if (!isFar && fold < 0.75) { ctx.strokeStyle = col('#b4d2ff'); ctx.globalAlpha = (0.45 * (1 - fold / 0.75)) * BA; ctx.lineWidth = 0.8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(g.S[0], g.S[1]); ctx.quadraticCurveTo(g.E[0], g.E[1], g.Wr[0], g.Wr[1]); ctx.stroke(); ctx.globalAlpha = BA; }
+    if (!isFar && fold < 0.75 && !STORY.on) { ctx.strokeStyle = col('#b4d2ff'); ctx.globalAlpha = (0.45 * (1 - fold / 0.75)) * BA; ctx.lineWidth = 0.8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(g.S[0], g.S[1]); ctx.quadraticCurveTo(g.E[0], g.E[1], g.Wr[0], g.Wr[1]); ctx.stroke(); ctx.globalAlpha = BA; }
   } else {
     // underwing coverts: pale, softly mottled, with a darker trailing row
     ctx.beginPath(); pathClosed(ctx, g.band, 0.7); const ug = ctx.createLinearGradient(g.S[0], g.S[1], g.Wr[0], g.Wr[1]); ug.addColorStop(0, col('#b7c4de')); ug.addColorStop(1, col('#97a7c6')); ctx.fillStyle = ug; ctx.fill();
     ctx.strokeStyle = col('#6c7a96'); ctx.globalAlpha = (0.35) * BA; ctx.lineWidth = 0.55;
-    for (let i = 0; i < 9; i++) { const q = lerp2(lerp2(g.S, g.Wr, i / 9), g.E, 0.3); ctx.beginPath(); ctx.arc(q[0], q[1] + 2.5, 2.2, 0.3, 2.8); ctx.stroke(); }
+    if (!STORY.on) for (let i = 0; i < 9; i++) { const q = lerp2(lerp2(g.S, g.Wr, i / 9), g.E, 0.3); ctx.beginPath(); ctx.arc(q[0], q[1] + 2.5, 2.2, 0.3, 2.8); ctx.stroke(); }
     ctx.globalAlpha = BA;
   }
 }
@@ -2776,6 +3419,7 @@ function drawTail(ctx, p, wet) {
     const k = outer > 0.8 ? -0.15 : outer < 0.2 ? 0.05 : -0.05;
     // each feather darker where it tucks under the coverts, brighter along its open vane
     const tg = ctx.createLinearGradient(bx, by, tx, ty); tg.addColorStop(0, shade(BC.tail, k - 0.22 - wet * 0.25)); tg.addColorStop(0.35, shade(BC.tail, k + 0.03 - wet * 0.25)); tg.addColorStop(1, shade(BC.tail, k - 0.06 - wet * 0.25));
+    if (STORY.on) { paperSh(ctx, 0.2); ctx.fillStyle = tg; ctx.fill(); paperSh(ctx, 0); if (outer > 0.6) { ctx.fillStyle = shade(BC.tip, -wet * 0.2, 0.9); ctx.beginPath(); ctx.ellipse(tx - c * 2.5, ty - s * 2.5, 3.6, 2.4, a, 0, TAU); ctx.fill(); } continue; } // paper: no quills or barring
     ctx.fillStyle = tg; ctx.fill();
     ctx.strokeStyle = 'rgba(8,14,40,0.16)'; ctx.lineWidth = 0.5; ctx.stroke();
     // quill and a few barbs
@@ -2877,6 +3521,7 @@ function drawBird(ctx, p, o = {}) {
   // form: a soft core shadow low on the flank, a highlight on the upper breast
   const csP = R(-9, 9), cs = ctx.createRadialGradient(csP[0], csP[1], 2, csP[0], csP[1], 24); cs.addColorStop(0, `rgba(12,24,72,${0.24 - wet * 0.1})`); cs.addColorStop(1, 'rgba(12,24,72,0)'); ctx.fillStyle = cs; ctx.fillRect(-40, -40, 80, 80);
   const hlP = R(15, -3), hl = ctx.createRadialGradient(hlP[0], hlP[1], 1, hlP[0], hlP[1], 13); hl.addColorStop(0, `rgba(235,244,255,${0.09 * p.rim + 0.02})`); hl.addColorStop(1, 'rgba(235,244,255,0)'); ctx.fillStyle = hl; ctx.fillRect(-40, -40, 80, 80);
+  if (!STORY.on) { // (paper has no feather texture, rim light or sheen)
   // feather scallops
   ctx.lineWidth = 0.7;
   // (batched into a few paths: hundreds of separate strokes per bird were the costliest part of drawing it)
@@ -2890,13 +3535,14 @@ function drawBird(ctx, p, o = {}) {
       ctx.stroke(); } }
   // rim light
   ctx.strokeStyle = `rgba(200,225,255,${0.3 * p.rim})`; ctx.lineWidth = 3; ctx.translate(-1.2, 1.4); ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.stroke();
+  }
   ctx.restore();
   if (wet > 0.15) { ctx.strokeStyle = shade(BC.back, -0.3, wet * 0.8); ctx.lineWidth = 1; for (let i = 0; i < 10; i++) { const q = lerp2(pts[(i % 8)], pts[(i + 1) % 8], 0.5); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[0] + (q[0]) * 0.12, q[1] + q[1] * 0.12); ctx.stroke(); } }
   // the folded wing casts a soft shadow onto the body
   if (p.wings[0].fold > 0.45 && !o.mirror) wingShadow(ctx, gN, pts, (p.wings[0].fold - 0.45) / 0.55);
   // near wing
   ghosts(0, 1, false);
-  drawWing(ctx, gN, false, wet, p.wings[0].fold);
+  PAPER_WING = !o.mirror; drawWing(ctx, gN, false, wet, p.wings[0].fold); PAPER_WING = false;
   // scapulars: the mantle feathers drape over the top of the folded wing, fading out
   if (p.wings[0].fold > 0.6) {
     const s1 = R(10, -13), s2 = R(-6, -12), mx = (s1[0] + s2[0]) / 2, my = (s1[1] + s2[1]) / 2 + 1, a = (p.wings[0].fold - 0.6) / 0.4;
@@ -2935,14 +3581,14 @@ function drawHead(ctx, p, R, k, wet) {
   }
   // head shape
   const hp = [[8, -4.4], [5, -9.2], [-2, -11.6], [-9, -9], [-11.4, -2], [-9.5, 5], [-2, 8.6], [6, 6.4], [8.6, 3.2]];
-  ctx.beginPath(); pathClosed(ctx, hp, 0.95);
+  ctx.beginPath(); pathClosed(ctx, hp, 0.95); paperSh(ctx, 0.3);
   const hg = ctx.createLinearGradient(0, -12, 0, 9); hg.addColorStop(0, shade(BC.crown, 0.04 - wet * 0.3)); hg.addColorStop(0.5, shade(BC.cheek, -wet * 0.3)); hg.addColorStop(0.78, shade(BC.cheek, 0.12 - wet * 0.3)); hg.addColorStop(1, shade(BC.throat, -wet * 0.3));
-  ctx.fillStyle = hg; ctx.fill();
+  ctx.fillStyle = hg; ctx.fill(); paperSh(ctx, 0);
   ctx.save(); ctx.clip();
   // soft pale throat
   const tg = ctx.createRadialGradient(3, 8, 0.5, 3, 8, 8); tg.addColorStop(0, shade(BC.throat, 0.15 - wet * 0.3, 0.95)); tg.addColorStop(1, shade(BC.throat, -wet * 0.3, 0)); ctx.fillStyle = tg; ctx.fillRect(-12, -2, 24, 14);
   // feather texture on head
-  ctx.strokeStyle = 'rgba(10,25,80,0.13)'; ctx.lineWidth = 0.5; for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(-7 + i * 2.2, -6.5 + (i % 2) * 1.5, 1.6, 0.4, 2.7); ctx.stroke(); }
+  ctx.strokeStyle = 'rgba(10,25,80,0.13)'; ctx.lineWidth = 0.5; if (!STORY.on) for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(-7 + i * 2.2, -6.5 + (i % 2) * 1.5, 1.6, 0.4, 2.7); ctx.stroke(); }
   // lores & eye-line (narrow dark mask)
   ctx.fillStyle = BC.mask; ctx.beginPath(); ctx.moveTo(9, -4.2); ctx.lineTo(9, 1.6); ctx.quadraticCurveTo(5, 1.8, 2.6, 1.6); ctx.quadraticCurveTo(-3, 1.2, -8.6, -1.2); ctx.quadraticCurveTo(-4, -3.0, 0.5, -4.0); ctx.quadraticCurveTo(5, -4.8, 9, -4.2); ctx.fill();
   const mg = ctx.createLinearGradient(-9, 0, 0, 0); mg.addColorStop(0, 'rgba(10,13,22,0)'); mg.addColorStop(1, 'rgba(10,13,22,0)'); ctx.fillStyle = mg;
@@ -2950,9 +3596,9 @@ function drawHead(ctx, p, R, k, wet) {
   ctx.strokeStyle = 'rgba(225,236,255,0.85)'; ctx.lineWidth = 1; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, -5.8); ctx.quadraticCurveTo(2.6, -6.7, 5, -6.0); ctx.stroke();
   ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(200,220,250,0.5)'; ctx.beginPath(); ctx.moveTo(0.5, 2.6); ctx.quadraticCurveTo(2.5, 3.0, 4.2, 2.6); ctx.stroke();
   // fine crown and cheek feathering
-  ctx.lineWidth = 0.28; for (let i = 0; i < 26; i++) { const u = (i * 0.618) % 1, v = (i * 0.383) % 1; const x = -9 + u * 15, y = -10 + v * 9; ctx.strokeStyle = y < -5 ? 'rgba(190,215,255,0.22)' : 'rgba(20,40,110,0.18)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 2.2, y + 0.5); ctx.stroke(); }
+  ctx.lineWidth = 0.28; if (!STORY.on) for (let i = 0; i < 26; i++) { const u = (i * 0.618) % 1, v = (i * 0.383) % 1; const x = -9 + u * 15, y = -10 + v * 9; ctx.strokeStyle = y < -5 ? 'rgba(190,215,255,0.22)' : 'rgba(20,40,110,0.18)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 2.2, y + 0.5); ctx.stroke(); }
   // crown sheen
-  ctx.fillStyle = `rgba(160,200,255,${0.2 * (1 - wet)})`; ctx.beginPath(); ctx.ellipse(-2, -9.6, 6, 2.2, -0.2, 0, TAU); ctx.fill();
+  if (!STORY.on) { ctx.fillStyle = `rgba(160,200,255,${0.2 * (1 - wet)})`; ctx.beginPath(); ctx.ellipse(-2, -9.6, 6, 2.2, -0.2, 0, TAU); ctx.fill(); }
   ctx.restore();
   // eye: dark iris, narrow pale ring
   const ex = 1.7 + yaw * 3.2, ey = -1.2, er = 2.55;
@@ -5244,7 +5890,11 @@ function drawSquirrelTail(ctx, q, wet) {
   const e = tp[n - 1], e2 = tp[n - 2], ex = e.x + (e.x - e2.x) * 1.4, ey = e.y + (e.y - e2.y) * 1.4;
   ctx.beginPath(); pathOpen(ctx, Lp, 0.9); ctx.quadraticCurveTo(ex, ey, Rp[n - 1][0], Rp[n - 1][1]); pathOpen(ctx, Rp.slice().reverse(), 0.9, false); ctx.closePath();
   const g = ctx.createLinearGradient(tp[0].x, tp[0].y, ex, ey); g.addColorStop(0, shade(SQC.tail, -0.15 - wet * 0.3)); g.addColorStop(0.5, shade(SQC.tail, -wet * 0.3)); g.addColorStop(1, shade(SQC.tail, 0.08 - wet * 0.3));
-  ctx.fillStyle = g; ctx.fill();
+  paperSh(ctx, 0.4); ctx.fillStyle = g; ctx.fill(); paperSh(ctx, 0);
+  if (STORY.on) { // paper: a paler sheet laid along the tail's middle instead of hairs
+    ctx.fillStyle = shade(SQC.tailLit, -wet * 0.3); ctx.beginPath(); const M = tp.map((t, i) => { const a = tp[Math.max(0, i - 1)], b = tp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; return [t.x - dy / d * W0(i / (n - 1)) * 0.45, t.y + dx / d * W0(i / (n - 1)) * 0.45]; });
+    const M2 = tp.map((t, i) => { const a = tp[Math.max(0, i - 1)], b = tp[Math.min(n - 1, i + 1)]; let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 1; return [t.x + dy / d * W0(i / (n - 1)) * 0.2, t.y - dx / d * W0(i / (n - 1)) * 0.2]; });
+    pathOpen(ctx, M.slice(2), 0.9); pathOpen(ctx, M2.slice(2).reverse(), 0.9, false); ctx.closePath(); paperSh(ctx, 0.25); ctx.fill(); paperSh(ctx, 0); return; }
   // darker core and a lighter outer fringe of hairs
   ctx.strokeStyle = shade(SQC.dark, 0, 0.35); ctx.lineWidth = 3.2 * fl * SQS; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(tp[1].x, tp[1].y); for (let i = 2; i < n - 1; i++) ctx.lineTo(tp[i].x, tp[i].y); ctx.stroke();
   ctx.lineWidth = 0.75; const hairL = new Path2D(), hairD = new Path2D();
@@ -5276,16 +5926,16 @@ function drawSquirrel(ctx, q, o = {}) {
   const hindLeg = (Lg, far) => {
     const knee = sqIK(Lg.hip, Lg.heel, 10, 11, -1), k = far ? -0.35 : 0;
     if (!far) { // the big haunch
-      const hx = (Lg.hip[0] + knee[0]) / 2, hy = (Lg.hip[1] + knee[1]) / 2; ctx.fillStyle = col(SQC.side, k - 0.02); ctx.beginPath(); ctx.ellipse(hx + 1, hy - 1, 8.5, 7, Math.atan2(knee[1] - Lg.hip[1], knee[0] - Lg.hip[0]), 0, TAU); ctx.fill();
+      const hx = (Lg.hip[0] + knee[0]) / 2, hy = (Lg.hip[1] + knee[1]) / 2; ctx.fillStyle = col(SQC.side, k - 0.02); ctx.beginPath(); ctx.ellipse(hx + 1, hy - 1, 8.5, 7, Math.atan2(knee[1] - Lg.hip[1], knee[0] - Lg.hip[0]), 0, TAU); paperSh(ctx, 0.3); ctx.fill(); paperSh(ctx, 0);
       ctx.fillStyle = col(SQC.lit, -0.05, 0.35); ctx.beginPath(); ctx.ellipse(hx + 2, hy - 4, 5, 2.6, -0.4, 0, TAU); ctx.fill();
     }
     sqLimb(ctx, far ? Lg.hip : knee, Lg.heel, far ? 3 : 2.6, 1.7, col(SQC.side, k - 0.1)); sqLimb(ctx, Lg.heel, Lg.toe, 1.7, 1.1, col(SQC.side, k - 0.15));
-    ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.5; ctx.beginPath(); for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.toe[0] + 0.5, Lg.toe[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.toe[0] + 2.4, Lg.toe[1] + 0.4 + j * 0.4); } ctx.stroke();
+    if (!STORY.on) { ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.5; ctx.beginPath(); } if (!STORY.on) for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.toe[0] + 0.5, Lg.toe[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.toe[0] + 2.4, Lg.toe[1] + 0.4 + j * 0.4); } if (!STORY.on) ctx.stroke();
   };
   const foreLeg = (Lg, far) => {
     const el = sqIK(Lg.sh, Lg.paw, 7.5, 7.5, 1), k = far ? -0.35 : 0;
     sqLimb(ctx, Lg.sh, el, 2.4, 1.6, col(SQC.side, k - 0.05)); sqLimb(ctx, el, Lg.paw, 1.6, 1.2, col(SQC.side, k - 0.12));
-    ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.45; ctx.beginPath(); for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.paw[0] + 0.6, Lg.paw[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.paw[0] + 2.2, Lg.paw[1] + j * 0.5); } ctx.stroke();
+    if (!STORY.on) { ctx.strokeStyle = SQC.claw; ctx.lineWidth = 0.45; ctx.beginPath(); } if (!STORY.on) for (let j = 0; j < 3; j++) { ctx.moveTo(Lg.paw[0] + 0.6, Lg.paw[1] - 0.6 + j * 0.6); ctx.lineTo(Lg.paw[0] + 2.2, Lg.paw[1] + j * 0.5); } if (!STORY.on) ctx.stroke();
   };
   hindLeg(L[1], true); foreLeg(L[3], true);
   // body
@@ -5293,15 +5943,15 @@ function drawSquirrel(ctx, q, o = {}) {
   const pts = [[-9.5, -0.5], [-7.5, -7.5], [Ls * 0.22, -10.5 - ar], [Ls * 0.6, -9.6 - ar * 0.6], [Ls * 0.93, -7.6], [Ls + 4.5, -3], [Ls + 3.6, 4.2], [Ls * 0.65, 8.4 + bel], [Ls * 0.22, 8.8 + bel], [-6, 6.5]].map(([u, v]) => B(u, v));
   const up = B(Ls * 0.45, -11), dn = B(Ls * 0.45, 9);
   const gr = ctx.createLinearGradient(up[0], up[1], dn[0], dn[1]); gr.addColorStop(0, col(SQC.back)); gr.addColorStop(0.42, col(SQC.side)); gr.addColorStop(0.7, col(SQC.side, 0.05)); gr.addColorStop(0.86, col(SQC.belly, -0.05)); gr.addColorStop(1, col(SQC.belly));
-  ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.fillStyle = gr; ctx.fill();
+  ctx.beginPath(); pathClosed(ctx, pts, 1); ctx.fillStyle = gr; paperSh(ctx, 0.35); ctx.fill(); paperSh(ctx, 0);
   ctx.save(); ctx.clip();
   // a soft shadow low on the flank, light along the back
   const sp0 = B(Ls * 0.3, 7), sg = ctx.createRadialGradient(sp0[0], sp0[1], 1, sp0[0], sp0[1], 16); sg.addColorStop(0, 'rgba(50,18,6,0.28)'); sg.addColorStop(1, 'rgba(50,18,6,0)'); ctx.fillStyle = sg; ctx.fillRect(-60, -60, 120, 120);
   ctx.lineWidth = 0.45; ctx.lineCap = 'round'; const fl = new Path2D(), fd = new Path2D();
   for (const [uu, vv, len, lt] of SQ_FUR) { const p = B(uu * Ls, vv * 9), d = B(uu * Ls - len, vv * 9 + 0.6); (lt ? fl : fd).moveTo(p[0], p[1]); (lt ? fl : fd).lineTo(d[0], d[1]); }
-  ctx.lineWidth = 0.34; ctx.strokeStyle = col(SQC.lit, 0, 0.32); ctx.stroke(fl); ctx.strokeStyle = col(SQC.dark, 0, 0.2); ctx.stroke(fd);
+  if (!STORY.on) { ctx.lineWidth = 0.34; ctx.strokeStyle = col(SQC.lit, 0, 0.32); ctx.stroke(fl); ctx.strokeStyle = col(SQC.dark, 0, 0.2); ctx.stroke(fd); }
   ctx.restore();
-  ctx.strokeStyle = `rgba(255,214,160,${0.25 * (1 - W.night) * (1 - wet)})`; ctx.lineWidth = 1.4; ctx.beginPath(); pathOpen(ctx, pts.slice(1, 5), 0.9); ctx.stroke();
+  if (!STORY.on) { ctx.strokeStyle = `rgba(255,214,160,${0.25 * (1 - W.night) * (1 - wet)})`; ctx.lineWidth = 1.4; ctx.beginPath(); pathOpen(ctx, pts.slice(1, 5), 0.9); ctx.stroke(); }
   // near legs
   hindLeg(L[0], false);
   // head
@@ -5323,17 +5973,17 @@ function drawSquirrelHead(ctx, q, h, ha, wet) {
     if (!k) { ctx.fillStyle = col(SQC.ear, 0, 0.8); ctx.beginPath(); ctx.moveTo(-1.6, 0); ctx.quadraticCurveTo(-1.9, -4.5, -0.6, -7.5); ctx.quadraticCurveTo(1, -4.5, 1.3, 0); ctx.closePath(); ctx.fill(); }
     // the ear tuft: a slim brush of darker hair rising from the tip
     ctx.fillStyle = col(SQC.tuft, k, 0.9); ctx.beginPath(); ctx.moveTo(-1.4, -8.4); ctx.quadraticCurveTo(-1.8, -11.5, -0.9, -14.2); ctx.quadraticCurveTo(0, -11.5, 0.3, -8.6); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = col(SQC.tuft, k, 0.8); ctx.lineWidth = 0.32; ctx.lineCap = 'round'; ctx.beginPath(); for (const [dx, len, a] of [[-1, 4.8, -1.75], [-0.4, 5.4, -1.55], [0.1, 4.2, -1.35]]) { ctx.moveTo(dx - 0.4, -9); ctx.lineTo(dx - 0.4 + Math.cos(a) * len, -9 + Math.sin(a) * len); } ctx.stroke();
+    if (!STORY.on) ctx.strokeStyle = col(SQC.tuft, k, 0.8); ctx.lineWidth = 0.32; ctx.lineCap = 'round'; ctx.beginPath(); if (!STORY.on) for (const [dx, len, a] of [[-1, 4.8, -1.75], [-0.4, 5.4, -1.55], [0.1, 4.2, -1.35]]) { ctx.moveTo(dx - 0.4, -9); ctx.lineTo(dx - 0.4 + Math.cos(a) * len, -9 + Math.sin(a) * len); } ctx.stroke();
     ctx.restore();
   };
   ear(2.6, -0.35);
   // skull and muzzle
   const hp = [[-7.2, 0.5], [-6, -4.8], [-1.2, -7.2], [4.6, -6], [9.6, -2.8], [12.2, 0.2], [11.6, 2.4], [7.6, 3.8 + jaw * 2.2], [1.6, 6.2], [-4.4, 5]];
   ctx.beginPath(); pathClosed(ctx, hp, 1);
-  const g = ctx.createLinearGradient(0, -7.5, 0, 6.5); g.addColorStop(0, col(SQC.back)); g.addColorStop(0.5, col(SQC.side, 0.02)); g.addColorStop(0.78, col(SQC.lit, 0.05)); g.addColorStop(1, col(SQC.belly)); ctx.fillStyle = g; ctx.fill();
+  const g = ctx.createLinearGradient(0, -7.5, 0, 6.5); g.addColorStop(0, col(SQC.back)); g.addColorStop(0.5, col(SQC.side, 0.02)); g.addColorStop(0.78, col(SQC.lit, 0.05)); g.addColorStop(1, col(SQC.belly)); ctx.fillStyle = g; paperSh(ctx, 0.3); ctx.fill(); paperSh(ctx, 0);
   ctx.save(); ctx.clip();
   ctx.fillStyle = col(SQC.belly, 0, 0.85); ctx.beginPath(); ctx.ellipse(6.5, 4.2, 6, 2.6, -0.15, 0, TAU); ctx.fill(); // pale cheek and chin
-  ctx.strokeStyle = col(SQC.dark, 0, 0.3); ctx.lineWidth = 0.4; ctx.beginPath(); for (let i = 0; i < 6; i++) { const x = -5 + i * 1.9, y = -5 + (i % 2) * 1.2; ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 0.6); } ctx.stroke();
+  ctx.strokeStyle = col(SQC.dark, 0, 0.3); ctx.lineWidth = 0.4; ctx.beginPath(); if (!STORY.on) for (let i = 0; i < 6; i++) { const x = -5 + i * 1.9, y = -5 + (i % 2) * 1.2; ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 0.6); } ctx.stroke();
   ctx.restore();
   ear(0, 0);
   // mouth, jaw and nose
@@ -5341,7 +5991,7 @@ function drawSquirrelHead(ctx, q, h, ha, wet) {
   if (jaw > 0.15) { ctx.fillStyle = 'rgba(60,20,16,0.85)'; ctx.beginPath(); ctx.ellipse(10.2, 2.6 + jaw, 1.4, 0.4 + jaw * 0.9, -0.2, 0, TAU); ctx.fill(); ctx.fillStyle = '#efe2b8'; ctx.fillRect(11.2, 1.6, 0.9, 1.2 + jaw * 0.6); }
   ctx.fillStyle = SQC.nose; ctx.beginPath(); ctx.ellipse(12 + sniff * 0.4, 0.3, 1.2, 0.95, 0.3, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.arc(12.1, -0.1, 0.35, 0, TAU); ctx.fill();
   // whiskers
-  ctx.strokeStyle = 'rgba(40,24,16,0.55)'; ctx.lineWidth = 0.3; ctx.beginPath(); for (let i = 0; i < 4; i++) { const a = -0.35 + i * 0.24 + sniff * 0.1; ctx.moveTo(10.4, 1.2); ctx.quadraticCurveTo(10.4 + Math.cos(a) * 4, 1.2 + Math.sin(a) * 4 - 0.6, 10.4 + Math.cos(a) * 7.5, 1.2 + Math.sin(a) * 7.5); } ctx.stroke();
+  ctx.strokeStyle = 'rgba(40,24,16,0.55)'; ctx.lineWidth = 0.3; ctx.beginPath(); if (!STORY.on) for (let i = 0; i < 4; i++) { const a = -0.35 + i * 0.24 + sniff * 0.1; ctx.moveTo(10.4, 1.2); ctx.quadraticCurveTo(10.4 + Math.cos(a) * 4, 1.2 + Math.sin(a) * 4 - 0.6, 10.4 + Math.cos(a) * 7.5, 1.2 + Math.sin(a) * 7.5); } ctx.stroke();
   // eye: a dark eye in a pale ring
   const ex = 3.6, ey = -2.4;
   ctx.fillStyle = col(SQC.ring, 0, 0.95); ctx.beginPath(); ctx.ellipse(ex, ey, 3.15, 2.85, -0.1, 0, TAU); ctx.fill();
@@ -6930,7 +7580,7 @@ function drawVisitor(ctx, v, mirror) {
   if (!fly) {
     ctx.fillStyle = C.wing; ctx.beginPath(); ctx.moveTo(3, -2.5); ctx.quadraticCurveTo(-2, -3.6, -8.5, -0.4); ctx.quadraticCurveTo(-3, 2.2, 3.5, 0.8); ctx.closePath(); ctx.fill();
     if (kind === 'goldcap') { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.7; for (const xx of [0.5, -2.5]) { ctx.beginPath(); ctx.moveTo(xx, -2.4); ctx.lineTo(xx - 1.5, 0.8); ctx.stroke(); } ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(-4, -1.2); ctx.lineTo(-8, -0.3); ctx.stroke(); }
-    if (kind === 'emberwren') { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.35; for (let i = -6; i < 2; i += 1.4) { ctx.beginPath(); ctx.moveTo(i, -2.2); ctx.lineTo(i - 0.8, 0.8); ctx.stroke(); } }
+    if (kind === 'emberwren' && !STORY.on) { ctx.strokeStyle = C.bar; ctx.lineWidth = 0.35; for (let i = -6; i < 2; i += 1.4) { ctx.beginPath(); ctx.moveTo(i, -2.2); ctx.lineTo(i - 0.8, 0.8); ctx.stroke(); } }
     if (kind === 'sootwing') { ctx.strokeStyle = 'rgba(120,140,200,0.25)'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(2, -2); ctx.lineTo(-7.5, -0.4); ctx.stroke(); }
   }
   ctx.restore();
@@ -6965,6 +7615,199 @@ function drawVWing(ctx, v, side, flap) { // a spread wing, beating
   ctx.restore();
 }
 function drawVisitors(ctx) { for (const v of VISITORS) drawVisitor(ctx, v, false); }
+
+// ===== 15g_looks.js =====
+// ---------- looks: the scene repainted in a few different ways ----------
+// - storybook (the default): a pop-up book of printed card (see 05c_story.js)
+// - painted: brushwork laid into the scenery as it is drawn (see 05b_paint.js): crisp, at no cost per frame
+// The rest are small shaders run over each finished frame on the GPU:
+//  - oil paint: strokes laid along the forms (directions from the image's own edges), bristle ridges catching the light,
+//    sharpened back against the original so shapes stay crisp
+//  - stained glass: small irregular panes of saturated glass, each coloured from the scene behind it, glowing toward the
+//    middle as if lit from behind, with streaks and ripples in the glass, fitted edge to edge
+//  - cinematic light: the art as it is, with soft glow around bright things (sun, water glints, fireflies, the moon),
+//    a filmic grade (cool shadows, warm highlights), and a little lens softness and colour fringing toward the edges
+// The brush button (top right), the 'w' key or ?style=… steps through or picks one; the choice is remembered. A device
+// that can't keep up with a shader, or has no WebGL, gets the plain look.
+const STYLES = ['storybook', 'off', 'painted', 'oil', 'glass', 'cinematic'];
+const STYLE_NAME = { storybook: 'storybook', off: 'plain', painted: 'painted', oil: 'oil paint', glass: 'stained glass', cinematic: 'cinematic light' };
+const STYLE_PAPER = { oil: true, glass: true }; // (no film grain over these)
+const SH_HEAD = `uniform sampler2D T; uniform sampler2D P; uniform vec2 R; uniform float S; uniform float K; uniform float N; varying vec2 uv;
+float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+`;
+const SH = {
+  oil: `
+// oil paint: strokes laid along the forms (the direction comes from the image's own edges), bristle ridges catching the
+// light, then sharpened back against the original so shapes stay crisp
+void main() {
+  vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S;
+  vec3 c = texture2D(T, uv).rgb, ring = vec3(0.0); vec2 g1 = vec2(0.0), g2 = vec2(0.0);
+  for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982; vec2 d = vec2(cos(a), sin(a));
+    vec3 s1 = texture2D(T, uv + d * px * S * 1.5).rgb; ring += s1; g1 += d * lum(s1); g2 += d * lum(texture2D(T, uv + d * px * S * 5.0).rgb); }
+  ring *= 0.125;
+  vec2 gg = g1 + g2 * 0.7; float gm = length(gg);
+  float na = texture2D(P, fc / 1400.0 + 0.2).a * 6.2832 * 2.0;               // in flat areas, strokes go their own (slowly varying) way
+  vec2 dir = mix(vec2(cos(na), sin(na)), vec2(-gg.y, gg.x) / max(gm, 1e-4), smoothstep(0.02, 0.12, gm));
+  // drag the brush: average along a short stroke through this pixel
+  vec3 acc = vec3(0.0); float ws = 0.0;
+  for (int i = -4; i <= 4; i++) { float t = float(i), w = 1.0 - abs(t) / 5.0; acc += texture2D(T, uv + dir * t * 2.1 * px * S).rgb * w; ws += w; }
+  vec3 col = acc / ws;
+  // bristle ridges along the stroke, lit from the upper left
+  vec2 sp = vec2(dot(fc, dir), dot(fc, vec2(-dir.y, dir.x)));
+  float br = texture2D(P, vec2(sp.x * 0.00018, sp.y * 0.0032)).r, br2 = texture2D(P, vec2(sp.x * 0.00018, sp.y * 0.0032 + 0.0035)).r; // streaks: long along the stroke, fine across it
+  col *= 0.86 + 0.24 * br; col += (br - br2) * 0.28 * (0.6 + 0.4 * dot(vec2(-dir.y, dir.x), vec2(-0.7, 0.7)));
+  vec3 tint = texture2D(P, vec2(sp.x * 0.0001, sp.y * 0.0009) + 0.5).rgb - 0.5; col += vec3(tint.r, tint.g * 0.5, -tint.r) * 0.08; // each stroke a slightly different mix
+  // keep the forms crisp: sharpen back against the original, a richer palette
+  col += (c - ring) * 0.45; col = mix(col, c, 0.08);
+  col = mix(vec3(lum(col)), col, 1.12); col = mix(col, floor(col * 10.0 + 0.5) / 10.0, 0.15);
+  col *= 0.97 + 0.05 * texture2D(P, fc / 300.0).r;                          // the canvas underneath
+  gl_FragColor = vec4(mix(c, clamp(col, 0.0, 1.0), K), 1.0);
+}`,
+  glass: `
+const float TS = 7.5;                                                        // pane size, css pixels
+vec2 hash2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+void main() {
+  vec2 px = 1.0 / R, fc = gl_FragCoord.xy / S, g = fc / TS, gi = floor(g), gf = fract(g);
+  // the nearest two pane centres: irregular pieces of glass
+  float d1 = 9.0, d2 = 9.0; vec2 c1 = vec2(0.0), id1 = vec2(0.0);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 o = vec2(float(x), float(y)), id = gi + o, cp = o + 0.08 + hash2(id) * 0.84, dv = cp - gf; float d = dot(dv, dv);
+    if (d < d1) { d2 = d1; d1 = d; c1 = cp; id1 = id; } else if (d < d2) d2 = d;
+  }
+  float edge = (sqrt(d2) - sqrt(d1)) * TS;                                   // css pixels from the lead
+  // each pane: the colour of the scene around its centre, as saturated glass
+  vec2 cuv = (gi + c1) * TS * S * px; vec3 col = vec3(0.0);
+  for (int i = 0; i < 5; i++) { float a = float(i) * 1.2566; col += texture2D(T, cuv + vec2(cos(a), sin(a)) * px * S * TS * 0.22).rgb; }
+  col = (col + texture2D(T, cuv).rgb * 3.0) / 8.0;
+  col = mix(vec3(lum(col)), col, 1.55); col = mix(col, floor(col * 5.0 + 0.5) / 5.0, 0.35);
+  vec2 r = hash2(id1 + 7.0); col *= 0.88 + 0.24 * r.x;                       // no two panes quite the same
+  // light through the glass: brighter toward the middle of a pane, with streaks and ripples in it
+  float inner = smoothstep(0.0, 3.5, edge);
+  float streak = texture2D(P, vec2(dot(fc, vec2(cos(r.y * 6.28), sin(r.y * 6.28))) * 0.012, r.x)).g;
+  float ripple = texture2D(P, fc / 140.0 + r).r;
+  col *= 0.78 + 0.32 * inner + 0.16 * (streak - 0.5) + 0.12 * (ripple - 0.5);
+  col += vec3(1.0, 0.96, 0.85) * 0.07 * inner * (0.5 + N * 0.5);           // a little glow
+  col = clamp(col, 0.0, 1.0); // (no lead between the panes: they meet glass to glass)
+  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, col, K), 1.0);
+}`,
+  cinematic: `
+void main() {
+  vec2 px = 1.0 / R, q = uv - 0.5; float r2 = dot(q, q);
+  // a touch of colour fringing and softness toward the edges of the frame, as through a lens
+  vec2 ca = q * px * S * 2.5 * r2 * 4.0;
+  vec3 c = vec3(texture2D(T, uv + ca).r, texture2D(T, uv).g, texture2D(T, uv - ca).b);
+  vec3 soft = vec3(0.0), glow = vec3(0.0);
+  float th = mix(0.8, 0.45, N);                                             // what counts as bright (lower at night)
+  for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982 + 0.2; vec2 d = vec2(cos(a), sin(a)) * px * S;
+    soft += texture2D(T, uv + d * 1.5).rgb;
+    glow += max(texture2D(T, uv + d * 5.0).rgb - th, 0.0) * 0.55 + max(texture2D(T, uv + d * 13.0).rgb - th, 0.0) * 0.35 + max(texture2D(T, uv + d * 28.0).rgb - th, 0.0) * 0.22; }
+  soft *= 0.125; glow *= 0.125;
+  c = mix(c, soft, smoothstep(0.08, 0.3, r2) * 0.6);
+  vec3 col = c + glow * vec3(1.0, 0.9, 0.75) * (1.4 + N * 1.2);             // light blooming around bright things
+  // a filmic grade: a soft S-curve, cool shadows, warm highlights, a little more colour
+  float l = lum(col);
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.35);
+  col += mix(vec3(-0.008, 0.0, 0.012), vec3(0.028, 0.01, -0.02), smoothstep(0.2, 0.8, l)) * smoothstep(0.02, 0.15, l); // (true blacks stay black)
+  col = mix(vec3(lum(col)), col, 1.1);
+  gl_FragColor = vec4(mix(texture2D(T, uv).rgb, clamp(col, 0.0, 1.0), K), 1.0);
+}`,
+};
+const WC = {
+  style: 'off', on: false, k: 0, gl: null, cv: null, ok: true, slowT: 0, why: '', progs: {},
+  init() {
+    if (this.gl || !this.ok) return !!this.gl;
+    try {
+      const cv = document.createElement('canvas'); cv.id = 'wc'; canvas.after(cv);
+      const gl = cv.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, premultipliedAlpha: false });
+      if (!gl) throw new Error('no webgl');
+      const hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT); this.prec = hp && hp.precision > 0 ? 'highp' : 'mediump';
+      this.gl = gl; this.cv = cv;
+      this.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      // the frame
+      this.tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+      // the paper
+      const ptex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ptex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, paperTexture(512));
+      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.activeTexture(gl.TEXTURE0);
+      cv.addEventListener('webglcontextlost', e => { e.preventDefault(); this.fail('context lost'); });
+      return true;
+    } catch (err) { console.warn('painted looks off:', err.message); this.fail(err.message); return false; }
+  },
+  program(style) { // compiled the first time a style is used
+    if (this.progs[style]) return this.progs[style];
+    const gl = this.gl;
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(style + ': ' + gl.getShaderInfoLog(s)); return s; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `precision ${this.prec} float;\n` + SH_HEAD + SH[style]));
+    gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(style + ': ' + gl.getProgramInfoLog(pr));
+    gl.useProgram(pr); gl.uniform1i(gl.getUniformLocation(pr, 'T'), 0); gl.uniform1i(gl.getUniformLocation(pr, 'P'), 1);
+    const P = { pr, loc: gl.getAttribLocation(pr, 'p'), uR: gl.getUniformLocation(pr, 'R'), uS: gl.getUniformLocation(pr, 'S'), uK: gl.getUniformLocation(pr, 'K'), uN: gl.getUniformLocation(pr, 'N') };
+    return (this.progs[style] = P);
+  },
+  paper() { return this.k > 0.5 && !!STYLE_PAPER[this.style]; },
+  fail(why) { this.ok = false; if (this.on) { this.on = false; this.style = 'off'; } this.k = 0; this.why = why; if (this.cv) this.cv.style.display = 'none'; WCButton.sync(); },
+  set(style, remember = true) {
+    if (!STYLES.includes(style)) style = 'off';
+    if (SH[style]) { if (!this.init()) style = 'off'; else try { this.program(style); } catch (err) { console.warn(err.message); style = 'off'; } }
+    if (style !== this.style) this.k = 0; // each new look fades in from the plain one
+    this.style = style; this.on = !!SH[style]; this.slowT = 0; PAINT.set(style === 'painted'); STORY.set(style === 'storybook');
+    if (remember) try { localStorage.setItem('azurine.look', style); } catch (e) { }
+    if (this.on && this.cv) this.cv.style.display = 'block'; WCButton.sync();
+  },
+  next() { let i = STYLES.indexOf(this.style); do i = (i + 1) % STYLES.length; while (!this.ok && SH[STYLES[i]]); this.set(STYLES[i]); WCButton.label(STYLE_NAME[this.style]); },
+  // after each frame: repaint it
+  present(src, dt) {
+    if (!this.gl) return;
+    this.k = damp(this.k, this.on ? 1 : 0, 5, dt); if (!this.on) { if (this.k < 0.01) { this.k = 0; this.cv.style.display = 'none'; } return; }
+    const gl = this.gl, cv = this.cv, P = this.program(this.style);
+    if (cv.width !== src.width || cv.height !== src.height) { cv.width = src.width; cv.height = src.height; gl.viewport(0, 0, cv.width, cv.height); }
+    gl.useProgram(P.pr); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.enableVertexAttribArray(P.loc); gl.vertexAttribPointer(P.loc, 2, gl.FLOAT, false, 0, 0);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+    gl.uniform2f(P.uR, cv.width, cv.height); gl.uniform1f(P.uS, View.dpr); gl.uniform1f(P.uK, this.k); gl.uniform1f(P.uN, W.night || 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // a device that can't keep up gets the plain look back (the screen's own rate isn't counted against it)
+    if (Q.ft > 48 && (Q.work || 0) < 30) { this.slowT += dt; if (this.slowT > 6 && !SEARCH.has('style')) { this.set('off', false); this.why = 'slow'; WCButton.label('plain (too slow here)'); } } else this.slowT = Math.max(0, this.slowT - dt);
+  },
+};
+// a seamless sheet of paper: R fine grain, G large soft blotches, B the grain lit from one side, A a smooth wobble field
+function paperTexture(N) {
+  const hash = (x, y, s) => { let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const vn = (x, y, P, s) => { // periodic value noise, period P lattice cells over the sheet
+    const fx = x / N * P, fy = y / N * P, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
+    const a = hash(ix % P, iy % P, s), b = hash((ix + 1) % P, iy % P, s), c = hash(ix % P, (iy + 1) % P, s), d = hash((ix + 1) % P, (iy + 1) % P, s);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+  const grain = new Float32Array(N * N), out = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) grain[y * N + x] = vn(x, y, 256, 1) * 0.45 + vn(x, y, 128, 2) * 0.3 + vn(x, y, 64, 3) * 0.25;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, g = grain[i], gn = grain[((y + 1) % N) * N + (x + 1) % N];
+    const wash = vn(x, y, 4, 5) * 0.55 + vn(x, y, 8, 6) * 0.3 + vn(x, y, 16, 7) * 0.15, wob = vn(x, y, 12, 8) * 0.6 + vn(x, y, 24, 9) * 0.4;
+    out[i * 4] = clamp(g * 255, 0, 255); out[i * 4 + 1] = clamp(wash * 255, 0, 255); out[i * 4 + 2] = clamp(128 + (g - gn) * 900, 0, 255); out[i * 4 + 3] = clamp(wob * 255, 0, 255);
+  }
+  return out;
+}
+// the little brush button (top right): each tap moves to the next look, named briefly beside it
+const WCButton = {
+  el: null, lab: null, t: 0,
+  init() {
+    this.el = document.getElementById('wcb'); this.lab = document.getElementById('wcl'); if (!this.el) return;
+    this.el.addEventListener('pointerdown', e => e.stopPropagation());
+    this.el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); WC.next(); });
+    window.addEventListener('keydown', e => { if (e.key === 'w' || e.key === 'W') WC.next(); });
+    this.sync();
+  },
+  sync() { if (!this.el) return; this.el.classList.toggle('on', WC.style !== 'off' && WC.style !== 'storybook'); this.el.setAttribute('aria-label', 'Look: ' + STYLE_NAME[WC.style] + ' (tap for the next)'); },
+  label(text) { if (!this.lab) return; this.lab.textContent = text; this.lab.classList.add('on'); clearTimeout(this.t); this.t = setTimeout(() => this.lab.classList.remove('on'), 1800); },
+};
+function wcBoot() { // the last look chosen (the storybook the first time), or ?style=… for this visit
+  let want = 'storybook';
+  try { const s = localStorage.getItem('azurine.look'); if (STYLES.includes(s)) want = s; } catch (e) { }
+  if (SEARCH.has('style')) want = SEARCH.get('style');
+  WCButton.init(); WC.set(want, false); WC.k = WC.on ? 1 : 0;
+}
 
 // ===== 16_main.js =====
 // ---------- main: setup, input, camera, persistence, loop ----------
@@ -7247,7 +8090,7 @@ function drawFar(ctx) {
   if (top >= h) return;
   const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); // clear it all: stale rows above 'top' would bleed into the copy as a faint line
   BG.hills.draw(g, k); BG.ridge.draw(g, k);
-  const s = W.sky || skyAt(W.dayT); const t = clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3);
+  const s = W.sky || skyAt(W.dayT); const t = clamp(0.06 + W.night * 0.7 + s.glow * 0.4 + W.rain * 0.3) * (STORY.on ? lerp(0.35, 1, W.night) : 1); // (paper keeps its colour by day)
   g.globalCompositeOperation = 'source-atop'; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = rgbStr(mixRgb(s.bot, s.top, 0.35), t * 0.85); g.fillRect(0, top, w, h - top);
   g.globalCompositeOperation = 'source-over';
   const dpr = v.dpr; v.dpr = dpr * k; fogBand(g, 0.15, 0.35); v.dpr = dpr;
@@ -7261,7 +8104,8 @@ function render() {
   const PR = window.__prof; let pt = PR ? performance.now() : 0; const M = PR ? (k) => { if (window.__sync) ctx.getImageData(0, 0, 1, 1); const n = performance.now(); PR[k] = (PR[k] || 0) + n - pt; pt = n; } : () => {};
   View.frame++; tileBudget = View.frame < 3 ? 999 : 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  drawSky(ctx);
+  const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
+  drawSky(S);
   M('sky');
   Ambient.drawSky(ctx);
   drawStatic(ctx);
@@ -7273,44 +8117,45 @@ function render() {
   PROPS.draw(ctx); worldXform(ctx, 1); drawGrass(ctx, GRASS.base, false);
   M('grassb');
   // things lying under the water are drawn first, so the water itself tints them like the pond bed
-  for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o);
+  for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(S, o);
   // pond with reflections
-  Water.drawBody(ctx);
-  if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(ctx);
+  Water.drawBody(S);
+  if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(S);
   for (const f of FLOCK) { const b = f.b; if (b.cx > W.wx0 - 80 && b.cx < W.wx1 + 80 && b.cy > W.waterY - 260) {
-    ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = b.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; withBird(b, () => drawBird(ctx, p, { mirror: true })); p.cy = save; ctx.restore();
+    ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = b.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; withBird(b, () => drawBird(STORY.on ? storyCtx(ctx, PUP_O) : ctx, p, { mirror: true })); p.cy = save; ctx.restore();
   } }
-  if (SQ.visible && SQ.x > W.wx0 - 70 && SQ.y > W.waterY - 120 && SQ.loc.k !== 'd') { ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; ctx.translate(0, 2 * W.waterY); ctx.scale(1, -1); drawSquirrel(ctx, SQ, { mirror: true }); ctx.restore(); }
+  if (SQ.visible && SQ.x > W.wx0 - 70 && SQ.y > W.waterY - 120 && SQ.loc.k !== 'd') { ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; ctx.translate(0, 2 * W.waterY); ctx.scale(1, -1); drawSquirrel(STORY.on ? storyCtx(ctx, PUP_O) : ctx, SQ, { mirror: true }); ctx.restore(); }
   ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
-  Water.drawSurface(ctx); Water.drawFall(ctx);
+  Water.drawSurface(S); Water.drawFall(S);
   M('water');
   drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); M('flowers');
-  drawJarBack(ctx); for (const o of OBJS) if (o.inJar && !o.held) drawObj(ctx, o); drawJarFront(ctx);
-  drawTin(ctx);
+  drawJarBack(S); for (const o of OBJS) if (o.inJar && !o.held) drawObj(S, o); drawJarFront(S);
+  drawTin(S);
   M('objs');
   // cached items show as tiny mounds
   for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
-  for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(ctx, o); }
+  for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(S, o); }
   // squirrel
-  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); drawSquirrel(ctx, SQ); }
+  if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) drawPuppet(ctx, SQ.x - 85, SQ.y - 115, SQ.x + 85, SQ.y + 25, g => drawSquirrel(g, SQ)); else drawSquirrel(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, SQ); }
   M('squirrel');
   // the nest, then the birds (the main bird last, so it is never hidden behind the others), then the front of the nest
-  drawNestBack(ctx); drawVisitors(ctx);
+  drawNestBack(S);
+  if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 42, v.y - 44, v.x + 42, v.y + 12, g => drawVisitor(g, v, false)); } else drawVisitors(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx);
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
-    const down = sitsIn(b) ? 7 : 0; if (down) { ctx.save(); ctx.translate(0, down); } // settled down into the cup
-    withBird(b, () => drawBird(ctx, b.pose));
-    if (down) ctx.restore();
-    if (b.held) drawObj(ctx, b.held);
+    const down = sitsIn(b) ? 7 : 0; // settled down into the cup
+    if (STORY.on) drawPuppet(ctx, b.cx - 100 * sz, b.cy - 90 * sz + down, b.cx + 100 * sz, b.cy + 72 * sz + down, g => { g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); });
+    else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(PAINT.on ? paintCtx(ctx, { anim: true }) : ctx, b.pose)); if (down) ctx.restore(); }
+    if (b.held) drawObj(S, b.held);
     if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
   }
-  drawNestFront(ctx);
+  drawNestFront(S);
   M('bird');
   drawGrass(ctx, GRASS.front, true);
   M('grassf');
   if (!SK.fol) drawFoliageSprites(ctx);
   M('fol');
-  Hand.draw(ctx); if (Hand.holding) drawObj(ctx, Hand.holding);
+  Hand.draw(S); if (Hand.holding) drawObj(S, Hand.holding);
   M('hand');
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
   if (!SK.shafts) drawShafts(ctx);
@@ -7323,6 +8168,7 @@ function render() {
   if (!SK.grade) drawGrade(ctx);
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
+  if (STORY.on) drawBookFrame(ctx);
   Indicator.draw(ctx);
   if ((Q.work || 0) < 16 && View.frame % 4 === 0) { MAIN.prefetch(260); PROPS.prefetch(260); LIMBS.prefetch(260); }
 }
@@ -7394,6 +8240,7 @@ function frame(ts) {
   } catch (err) { if (stepErrs++ % 120 === 0) console.error(err); if (stepErrs > 180) recoverFromBadState(); }
   try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
   try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
+  try { WC.present(canvas, dt); } catch (err) { console.error(err); WC.fail(err.message); }
   Q.work = lerp(Q.work || 0, performance.now() - w0, 0.05);
   if (DEBUG) try { debugPanel(); } catch (err) { }
 }
@@ -7451,6 +8298,7 @@ function boot() {
   document.getElementById('sub').textContent = fresh ? 'it does not know you yet' : MEM.trust > 0.6 ? 'it remembers you' : MEM.trust > 0.25 ? 'it has seen you before' : MEM.trust < -0.2 ? 'it remembers you, warily' : 'it has seen you before';
   if (SEARCH.has('trust')) MEM.trust = parseFloat(SEARCH.get('trust')) || 0.7;
   if (SEARCH.has('fast')) timeScale = clamp(parseFloat(SEARCH.get('fast')) || 4, 1, 20);
+  wcBoot();
   requestAnimationFrame(frame);
   const intro = document.getElementById('intro');
   const go = (e) => {
@@ -7482,7 +8330,7 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
 

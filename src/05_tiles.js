@@ -16,12 +16,18 @@ class TileLayer {
     for (const b of this.boxes) if (b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0) return false; return true;
   }
   render(tx, ty, res) {
-    const T = this.T, px = Math.round(T * res), c = makeCanvas(px, px), g = c.getContext('2d');
-    g.scale(px / T, px / T); g.translate(-tx * T, -ty * T + this.yoff);
-    const rect = { x0: tx * T - 2, x1: (tx + 1) * T + 2, y0: ty * T - this.yoff - 2, y1: (ty + 1) * T - this.yoff + 2 };
-    g.beginPath(); g.rect(rect.x0 + 2, rect.y0 + 2, T, T); g.clip();
-    this.drawFn(g, rect);
+    const T = this.T, px = Math.round(T * res), k = px / T, c = makeCanvas(px, px), g = c.getContext('2d');
+    this.drawInto(g, tx, ty, k, 0);
+    // the storybook look: the tile is a piece of printed card (fibres, a pale cut edge, a shadow on what's behind)
+    if (STORY.on) storyCut(c, k, (sg, m) => this.drawInto(sg, tx, ty, k, m), tx * T, ty * T - this.yoff, this.cut);
     return c;
+  }
+  drawInto(g, tx, ty, k, m) { // the tile's content, with a margin of m world units all round (for the cut-out's edges)
+    const T = this.T; g.setTransform(k, 0, 0, k, m * k, m * k); g.translate(-tx * T, -ty * T + this.yoff);
+    const rect = { x0: tx * T - 2 - m, x1: (tx + 1) * T + 2 + m, y0: ty * T - this.yoff - 2 - m, y1: (ty + 1) * T - this.yoff + 2 + m };
+    g.beginPath(); g.rect(rect.x0 + 2, rect.y0 + 2, T + 2 * m, T + 2 * m); g.clip();
+    const fn = STORY.on && this.storyFn ? this.storyFn : this.drawFn; // the storybook has its own art for some layers
+    fn.call(this, STORY.on ? storyCtx(g) : PAINT.on ? paintCtx(g) : g, rect); // printed, or with brushwork, by look
   }
   draw(ctx, scale = 1) {
     const v = View, p = this.p, T = this.T, z = v.z, d = v.dpr * scale;

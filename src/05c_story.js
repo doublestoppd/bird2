@@ -1,0 +1,168 @@
+// ---------- the storybook look: a pop-up book made of printed card ----------
+// Three things turn the scene into a pop-up book:
+//  1. printed, not airbrushed: every gradient is printed as two to five flat tones with crisp edges between them (like
+//     screen-printed ink), and soft glows and hazes (gradients that fade to nothing) are simply left out.
+//  2. cut-out card: each cached piece of scenery (the distant hills, the forest, the meadow, the tree, the rocks, the
+//     clouds) is a printed card with a fibre texture, a pale cut edge catching the light, and a soft shadow on whatever
+//     stands behind it, so the layers read as paper standing at different depths.
+//  3. paper puppets: the animals are drawn the same way, each with a pale cut edge all round and a shadow on the page.
+// Atmospherics that read as glossy and generic (floating motes, sunbeams, haze bands, vignette, film grain) are dropped:
+// in a pop-up book, depth comes from paper and shadow.
+const STORY = {
+  on: false,
+  set(on) {
+    if (on === this.on) return; this.on = on;
+    if (typeof storyArt === 'function') storyArt(on); // the storybook's own palette and building blocks
+    for (const L of [MAIN, PROPS, LIMBS, BG.hills, BG.ridge, BG.forest, BG.mid, BG.near]) if (L) L.flush();
+    if (typeof CROWN !== 'undefined' && CROWN.cache) { for (const e of CROWN.cache.values()) e.c.width = e.c.height = 0; CROWN.cache.clear(); CROWN.px = 0; }
+    if (typeof FSPR !== 'undefined') { FSPR.length = 0; initFoliageSprites(); }
+    if (typeof rebuildClouds === 'function') rebuildClouds();
+    if (typeof BGC !== 'undefined') BGC.key = '';
+    if (typeof SBSKY !== 'undefined') SBSKY.key = '';
+  },
+};
+// ---- 1. printing: gradients become flat tones ----
+class PrintGrad {
+  constructor(kind, a, pastel) { this.kind = kind; this.a = a; this.stops = []; this.ok = true; this.pastel = pastel; }
+  addColorStop(o, c) { if (this.pastel && typeof c === 'string') c = pastelStr(c); const p = typeof c === 'string' ? parseCol(c) : null; if (!p) this.ok = false; this.stops.push([o, p, c]); }
+  at(t) { const S = this.stops; if (!S.length) return [0, 0, 0, 0]; if (S.length > 1 && !this.sorted) { S.sort((a, b) => a[0] - b[0]); this.sorted = true; }
+    if (t <= S[0][0]) return S[0][1]; for (let i = 1; i < S.length; i++) if (t <= S[i][0]) { const [o0, c0] = S[i - 1], [o1, c1] = S[i], u = (t - o0) / ((o1 - o0) || 1); return [c0[0] + (c1[0] - c0[0]) * u, c0[1] + (c1[1] - c0[1]) * u, c0[2] + (c1[2] - c0[2]) * u, c0[3] + (c1[3] - c0[3]) * u]; }
+    return S[S.length - 1][1]; }
+  // a glow or a haze: fades to (almost) nothing across its length
+  get fades() { let lo = 1, hi = 0; for (const s of this.stops) { lo = Math.min(lo, s[1][3]); hi = Math.max(hi, s[1][3]); } return lo < 0.06 && hi - lo > 0.04; }
+}
+const pcol = c => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${+c[3].toFixed(3)})`;
+// fill a region (a path, or the canvas inside the current clip) with the gradient printed as n flat bands
+function printBands(g, grad, region, rule, n) {
+  const BIG = 1e5;
+  g.save(); if (region) g.clip(region, rule === 'evenodd' ? 'evenodd' : 'nonzero');
+  if (grad.kind === 'lin') {
+    const [x0, y0, x1, y1] = grad.a, dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, nx = -dy / L * BIG, ny = dx / L * BIG;
+    for (let k = 0; k < n; k++) {
+      const t0 = k === 0 ? -BIG / L : k / n, t1 = k === n - 1 ? BIG / L : (k + 1) / n, tm = (k + 0.5) / n;
+      const a = [x0 + dx * t0, y0 + dy * t0], b = [x0 + dx * t1, y0 + dy * t1], p = new Path2D();
+      p.moveTo(a[0] + nx, a[1] + ny); p.lineTo(b[0] + nx, b[1] + ny); p.lineTo(b[0] - nx, b[1] - ny); p.lineTo(a[0] - nx, a[1] - ny); p.closePath();
+      g.fillStyle = pcol(grad.at(tm)); g.fill(p);
+    }
+  } else {
+    const [x0, y0, r0, x1, y1, r1] = grad.a; const p = new Path2D(); p.rect(-BIG, -BIG, BIG * 2, BIG * 2);
+    g.fillStyle = pcol(grad.at(0.82)); g.fill(p);
+    for (const [t, ti] of [[0.62, 0.45], [0.3, 0.14]]) { const q = new Path2D(); q.arc(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, Math.max(0, r0 + (r1 - r0) * t), 0, TAU); g.fillStyle = pcol(grad.at(ti)); g.fill(q); }
+  }
+  g.restore();
+}
+// the animals' colours, as paper: lifted toward cream, and the near-blacks softened to a deep plum-indigo
+const PASTEL = new Map();
+function pastelStr(s) {
+  let v = PASTEL.get(s); if (v !== undefined) return v;
+  let c = s[0] === '#' && s.length === 4 ? parseCol('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : parseCol(s);
+  if (!c || c.some(x => !isFinite(x))) v = s;
+  else { c = [lerp(c[0], 255, 0.24), lerp(c[1], 246, 0.24), lerp(c[2], 238, 0.24), c[3]]; const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    if (l < 96) { const k = (96 - l) / 96 * 0.55; c = [lerp(c[0], 80, k), lerp(c[1], 64, k), lerp(c[2], 106, k), c[3]]; } v = pcol(c); }
+  if (PASTEL.size > 6000) PASTEL.clear(); PASTEL.set(s, v); return v;
+}
+// wrap a 2D context so whatever is drawn through it comes out printed (o.pastel: in the animals' paper colours too)
+function storyCtx(g, o) {
+  let path = new Path2D(), fillG = null, strokeG = null; const pa = !!(o && o.pastel);
+  const own = {
+    createLinearGradient(x0, y0, x1, y1) { return new PrintGrad('lin', [x0, y0, x1, y1], pa); },
+    createRadialGradient(x0, y0, r0, x1, y1, r1) { return new PrintGrad('rad', [x0, y0, r0, x1, y1, r1], pa); },
+    beginPath() { path = new Path2D(); g.beginPath(); },
+    moveTo(x, y) { path.moveTo(x, y); g.moveTo(x, y); }, lineTo(x, y) { path.lineTo(x, y); g.lineTo(x, y); },
+    quadraticCurveTo(a, b, x, y) { path.quadraticCurveTo(a, b, x, y); g.quadraticCurveTo(a, b, x, y); },
+    bezierCurveTo(a, b, c, d, x, y) { path.bezierCurveTo(a, b, c, d, x, y); g.bezierCurveTo(a, b, c, d, x, y); },
+    arc(x, y, r, a0, a1, ccw) { path.arc(x, y, r, a0, a1, ccw); g.arc(x, y, r, a0, a1, ccw); },
+    arcTo(a, b, c, d, r) { path.arcTo(a, b, c, d, r); g.arcTo(a, b, c, d, r); },
+    ellipse(x, y, rx, ry, rot, a0, a1, ccw) { path.ellipse(x, y, rx, ry, rot, a0, a1, ccw); g.ellipse(x, y, rx, ry, rot, a0, a1, ccw); },
+    rect(x, y, w, h) { path.rect(x, y, w, h); g.rect(x, y, w, h); }, closePath() { path.closePath(); g.closePath(); },
+    fill(a, b) {
+      const G = fillG; if (!G) { if (a && typeof a === 'object') g.fill(a, b); else if (a) g.fill(a); else g.fill(); return; }
+      if (G.fades) return; // glows and hazes are left out
+      const region = a && typeof a === 'object' ? a : path, rule = a && typeof a === 'object' ? b : a;
+      printBands(g, G, region, rule, 3);
+    },
+    fillRect(x, y, w, h) {
+      const G = fillG; if (!G) { g.fillRect(x, y, w, h); return; }
+      if (G.fades) return; const r = new Path2D(); r.rect(x, y, w, h); printBands(g, G, r, 'nonzero', Math.abs(w * h) > 2e5 ? 5 : 3);
+    },
+  };
+  const bound = {};
+  return new Proxy(g, {
+    get(t, k) { if (k === 'fillStyle') return fillG || t.fillStyle; if (k === 'strokeStyle') return strokeG || t.strokeStyle;
+      if (Object.prototype.hasOwnProperty.call(own, k)) return own[k]; const v = t[k]; return typeof v === 'function' ? (bound[k] || (bound[k] = v.bind(t))) : v; },
+    set(t, k, v) {
+      if (pa && typeof v === 'string' && (k === 'fillStyle' || k === 'strokeStyle')) v = pastelStr(v);
+      if (k === 'fillStyle') { if (v instanceof PrintGrad) { if (v.ok) { fillG = v; t.fillStyle = pcol(v.at(0.5)); } else { fillG = null; t.fillStyle = v.stops.length ? v.stops[0][2] : '#000'; } } else { fillG = null; t.fillStyle = v; } return true; }
+      if (k === 'strokeStyle') { if (v instanceof PrintGrad) { strokeG = v; t.strokeStyle = v.ok ? pcol(v.at(0.5)) : '#000'; } else { strokeG = null; t.strokeStyle = v; } return true; }
+      t[k] = v; return true;
+    },
+  });
+}
+// ---- 2. card: paper fibres, a pale cut edge, a soft shadow on the layer behind ----
+// Every sheet of card casts a soft, warm shadow round its edge onto whatever stands behind it: that halo is what makes
+// stacked layers read as paper at different depths. pfill fills a shape as such a sheet; the shadow scales with the
+// current transform, so it looks the same at any zoom and in any cached tile.
+const SB_SHADOW = 'rgba(104,64,88,0.3)';
+const PF = { off: false }; // off while a piece's bare silhouette is drawn (its shadow comes later, from storyCut)
+function shadowOn(g, d = 1, col = SB_SHADOW) {
+  if (PF.off) return; const m = g.getTransform(), k = Math.hypot(m.a, m.b) || 1;
+  g.shadowColor = col; g.shadowBlur = 7 * k * d; g.shadowOffsetX = 0.6 * k * d; g.shadowOffsetY = 2.2 * k * d;
+}
+function pfill(g, P, col, d = 1, rule) { g.save(); shadowOn(g, d); g.fillStyle = col; if (rule) g.fill(P, rule); else g.fill(P); g.restore(); }
+function withShadow(g, d, fn) { g.save(); shadowOn(g, d); fn(); g.restore(); }
+let FIBRE = null;
+function fibrePattern(g) { // a sheet of card: fine, faint mottling and a few fibres, light and dark
+  if (!FIBRE) {
+    const N = 256, c = makeCanvas(N, N), x = c.getContext('2d'), im = x.createImageData(N, N), R = mulberry32(77);
+    for (let i = 0; i < N * N; i++) { const v = R() - 0.5; const lt = v > 0; im.data[i * 4] = lt ? 255 : 90; im.data[i * 4 + 1] = lt ? 250 : 60; im.data[i * 4 + 2] = lt ? 240 : 70; im.data[i * 4 + 3] = Math.abs(v) * 22; }
+    x.putImageData(im, 0, 0);
+    for (let i = 0; i < 110; i++) { const a = R() * TAU, l = 3 + R() * 9, px = R() * N, py = R() * N; x.strokeStyle = R() < 0.5 ? 'rgba(255,250,240,0.14)' : 'rgba(110,70,80,0.08)'; x.lineWidth = 0.6; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(a + 0.6) * l * 0.5, py + Math.sin(a + 0.6) * l * 0.5, px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke(); }
+    FIBRE = c;
+  }
+  return g.createPattern(FIBRE, 'repeat');
+}
+const CUT = { rim: 'rgba(255,248,238,0.5)', rimW: 0.55, sh: 'rgba(96,58,84,0.32)', blur: 9, sx: 0.8, sy: 2.6, margin: 22 };
+const CUT_LEAF = { ...CUT, rim: 'rgba(255,250,240,0.42)', blur: 7, sy: 2.2, sh: 'rgba(60,70,80,0.3)', margin: 18 }, CUT_CLOUD = { ...CUT, rim: 'rgba(255,255,255,0.9)', rimW: 1, sh: 'rgba(96,86,140,0.28)', blur: 10, sy: 4, margin: 22 };
+// c: a printed piece already drawn; k: canvas px per world unit; drawM(g, m) draws the same piece again with a margin
+// of m world units all round; (wx, wy): the piece's world origin, so the fibres stay put across tiles
+function storyCut(c, k, drawM, wx, wy, cut = CUT) {
+  const g = c.getContext('2d'), W = c.width, H = c.height, mp = Math.round(cut.margin * k);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+  // fibres on the printed surface
+  g.globalCompositeOperation = 'source-atop'; const pat = fibrePattern(g), fs = Math.max(0.6, k * 0.8);
+  g.translate(-wx * k % (256 * fs), -wy * k % (256 * fs)); g.scale(fs, fs); g.fillStyle = pat; g.fillRect(0, 0, W / fs + 512, H / fs + 512);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  // the piece's bare silhouette (no shadows of its own), with a margin so edges near the tile border come out right
+  const s = makeCanvas(W + mp * 2, H + mp * 2), sg = s.getContext('2d'); PF.off = true; try { drawM(sg, cut.margin); } finally { PF.off = false; }
+  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-in';
+  // the cut edge: a pale line where the card's top edge catches the light
+  sg.fillStyle = cut.rim; sg.fillRect(0, 0, s.width, s.height);
+  g.globalCompositeOperation = 'destination-over'; g.drawImage(s, -mp, -mp - Math.max(0.75, cut.rimW * k));
+  // and its soft shadow on what stands behind (drawn far off and thrown back, so only the shadow lands)
+  sg.fillStyle = '#000'; sg.fillRect(0, 0, s.width, s.height);
+  const OFF = W + H + mp * 4 + 200; g.shadowColor = cut.sh; g.shadowBlur = cut.blur * k; g.shadowOffsetX = cut.sx * k + OFF; g.shadowOffsetY = cut.sy * k;
+  g.drawImage(s, -mp - OFF, -mp);
+  g.restore(); s.width = s.height = 0;
+}
+// ---- 3. puppets: an animal drawn off the page, then set on it with a cut edge and a shadow ----
+const PUP = { c: null, s: null }, PUP_O = { pastel: true };
+// pieces of a puppet cut as separate sheets (a wing over the body, the head over the neck) cast a soft shadow on the
+// sheet beneath: paperSh(g, d) before such a fill, paperSh(g, 0) after
+function paperSh(g, d) { if (!STORY.on) return; if (d) shadowOn(g, d, 'rgba(70,46,80,0.3)'); else { g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetX = g.shadowOffsetY = 0; } }
+function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
+  const v = View, k = v.z * v.dpr, W = Math.ceil((bx1 - bx0) * k), H = Math.ceil((by1 - by0) * k);
+  if (W < 4 || H < 4 || W > 2400 || H > 2400) { fn(storyCtx(ctx, PUP_O)); return; }
+  if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { PUP.c = makeCanvas(Math.max(W, PUP.c ? PUP.c.width : 0), Math.max(H, PUP.c ? PUP.c.height : 0)); PUP.s = makeCanvas(PUP.c.width, PUP.c.height); }
+  const c = PUP.c, g = c.getContext('2d'), s = PUP.s, sg = s.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W + 2, H + 2);
+  g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O));
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = fibrePattern(g); g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+  sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0);
+  sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
+  const X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * v.dpr * Math.min(1.6, v.z));
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const ga = ctx.globalAlpha;
+  for (const [a, b] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, -r * 1.3], [0, r * 1.3]]) ctx.drawImage(s, 0, 0, W, H, X + a, Y + b, W, H); // the cut edge
+  const zk = v.dpr * Math.min(1.6, v.z); ctx.shadowColor = 'rgba(84,52,76,0.34)'; ctx.shadowOffsetX = 1.5 * zk; ctx.shadowOffsetY = 4 * zk; ctx.shadowBlur = 7 * zk;
+  ctx.globalAlpha = ga; ctx.drawImage(c, 0, 0, W, H, X, Y, W, H);
+  ctx.restore();
+}
