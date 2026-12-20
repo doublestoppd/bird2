@@ -48,6 +48,14 @@ function nearestParent(b, freeOnly) {
 // ---- the nest ----
 const NEST = { surfId: 'branch3', x: 905, y: 0, surf: null };
 function nestInit() { NEST.surf = SURFMAP[NEST.surfId]; NEST.y = NEST.surf.top(NEST.x); }
+// Each new nest goes somewhere new: a branch of the walnut or of the oak, picked at random, set in toward the trunk
+// (a third to three fifths of the way out, where the branch is stout and the leaves close over it), never at the tip.
+function nestSiteOK(id, x) { const s = SURFMAP[id]; return !!s && [...TREE.perches, ...(OAK.perches || [])].includes(s) && Number.isFinite(x) && x >= s.x0 + 12 && x <= s.x1 - 12; }
+function pickNestSite() {
+  const L = [...TREE.perches, ...(OAK.perches || [])].filter(s => s.x1 - s.x0 > 90 && s.id !== NEST.surfId), s = pick(L.length ? L : TREE.perches);
+  const tx = s.id.startsWith('oak') ? OAK.x : TREE.x + 10, inner = Math.abs(s.x0 - tx) < Math.abs(s.x1 - tx) ? s.x0 : s.x1, tip = inner === s.x0 ? s.x1 : s.x0;
+  NEST.surfId = s.id; NEST.x = Math.round(clamp(lerp(inner, tip, rnd(0.32, 0.6)), s.x0 + 20, s.x1 - 20)); nestInit();
+}
 const FAM = { bond: 0.12, nest: null, juvStayed: false, cool: 0, broods: 0, chickVoice: null, t: 0 };
 const INC_T = 220; // seconds of sitting to hatch
 const nestActive = () => FAM.nest && FAM.nest.stage !== 'empty';
@@ -64,7 +72,7 @@ function famUpdate(dt) {
   }
   { const J = roleOf('juv'); if (J) juvGrow(J, dt); } // the young one grows up
   let N = FAM.nest;
-  if ((!N || N.stage === 'empty') && FAM.bond > 0.7 && FAM.cool <= 0 && W.night < 0.3 && A && B) { FAM.nest = N = newNest(N); if (DEBUG) A.m.note('they start a nest'); }
+  if ((!N || N.stage === 'empty') && FAM.bond > 0.7 && FAM.cool <= 0 && W.night < 0.3 && A && B) { pickNestSite(); FAM.nest = N = newNest(null); if (DEBUG) A.m.note('they start a nest'); } /* (a fresh site, so a fresh nest) */
   if (!N) return;
   const sit = nestSitter();
   FAM.bareT = !sit && (N.eggs > 0 && N.stage === 'incubate' || N.stage === 'rear' && N.chicks.some(c => c.g < 0.35)) ? (FAM.bareT || 0) + dt : 0;
@@ -91,7 +99,7 @@ function famUpdate(dt) {
     if (grown === N.chicks.length && N.chicks.length && W.night < 0.3) fledge();
   }
   // twigs come down from the tree now and then while there is building to do
-  if (N.stage === 'build' && chance(dt * 0.06) && OBJS.filter(o => o.type === 'stick' && !o.held && !o.removed).length < 3) spawn('stick', rnd(450, 1150), rnd(420, 560), { noBranch: true });
+  if (N.stage === 'build' && chance(dt * 0.06) && OBJS.filter(o => o.type === 'stick' && !o.held && !o.removed).length < 3) spawn('stick', clamp(NEST.x + rnd(-330, 330), 60, W.w - 60), NEST.y - rnd(60, 180), { noBranch: true }); /* (twigs come down round wherever they are building) */
 }
 function chickPeep(c) {
   if (!FAM.chickVoice) FAM.chickVoice = new Voice({ p: 1.55, r: 0.35, f: 1.25 });
@@ -529,12 +537,13 @@ function famSave() {
   const m2 = roleOf('mate'), j = roleOf('juv'), pos = b => b.grounded && b.surf && b.surf.kind !== 'hand' ? { x: Math.round(b.x), s: b.surf.id } : null;
   const N = FAM.nest;
   return { bond: FAM.bond, juvStayed: FAM.juvStayed, cool: FAM.cool, broods: FAM.broods,
+    nestSite: { s: NEST.surfId, x: NEST.x },
     nest: N ? { stage: N.stage, sticks: N.sticks, need: N.need, eggs: N.eggs, toLay: N.toLay, inc: N.inc, chicks: N.chicks.map(c => ({ g: c.g, h: c.h })) } : null,
     mate: m2 ? { mem: m2.m.mem, pos: pos(m2.b), drives: m2.m.d } : null,
     juv: j ? { mem: j.m.mem, pos: pos(j.b), drives: j.m.d, age: j.b.juv.age, sex: j.b.juv.sex } : null };
 }
 function famLoad(s, fresh) {
-  nestInit();
+  if (s && s.nestSite && nestSiteOK(s.nestSite.s, s.nestSite.x)) { NEST.surfId = s.nestSite.s; NEST.x = s.nestSite.x; nestInit(); } else pickNestSite(); /* (a saved site, or a first one at random) */
   if (s && typeof s === 'object') {
     FAM.bond = clamp(Number.isFinite(s.bond) ? s.bond : 0.12); FAM.juvStayed = !!s.juvStayed; FAM.cool = Number.isFinite(s.cool) ? clamp(s.cool, 0, 2000) : 0; FAM.broods = Number.isFinite(s.broods) ? s.broods : 0;
     const n = s.nest; if (n && typeof n === 'object' && ['build', 'lay', 'incubate', 'rear', 'empty'].includes(n.stage)) {

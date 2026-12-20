@@ -37,8 +37,9 @@ function spawn(type, x, y, o) { const ob = new Obj(type, x, y, o); OBJS.push(ob)
 function removeObj(o) { o.removed = true; const i = OBJS.indexOf(o); if (i >= 0) OBJS.splice(i, 1); if (o.held && o.held.release) o.held.release(o); }
 
 // ---------- jar (Aesop's puzzle) ----------
+// (the glass jar puzzle is retired: the jar stands far off the page, where nothing goes, so none of its code ever fires)
 const Jar = {
-  x: SCN.jar.x, base: SCN.jar.y + 2, iw: 34, h: 118, h0: 40, tip: 0, tipV: 0, tipping: 0,
+  x: -9000, base: SCN.jar.y + 2, iw: 34, h: 118, h0: 40, tip: 0, tipV: 0, tipping: 0,
   get rim() { return this.base - this.h; }, get bottom() { return this.base - 6; },
   get level() { let d = 0; for (const o of OBJS) if (o.inJar && !o.held && !o.def.float && o.def.displace) d += o.def.displace; return Math.max(this.rim + 6, this.bottom - this.h0 - d * 8.5); },
   inside(x, y) { return Math.abs(x - this.x) < this.iw / 2 && y > this.rim - 2 && y < this.base; },

@@ -1,6 +1,6 @@
 // ---------- movement & manipulation helpers ----------
 addSurf(new Surface('bush', [[1180, 990], [1212, 964], [1255, 944], [1292, 958], [1328, 988]], 'leaf', 'branch', 3));
-addSurf(new Surface('jar', [[Jar.x - 20, Jar.rim - 1], [Jar.x + 20, Jar.rim - 1]], 'glass', 'branch', 2));
+SURFMAP.jar = new Surface('jar', [[Jar.x - 20, Jar.rim - 1], [Jar.x + 20, Jar.rim - 1]], 'glass', 'branch', 2); /* (not a place anyone can go: the jar is retired) */
 function waterBetween(x0, x1) { const a = Math.min(x0, x1), b = Math.max(x0, x1); for (let x = a; x <= b; x += 8) if (waterDepth(x) > 12) return true; return false; }
 function standable(x, s) { if (!s || x < s.x0 || x > s.x1) return false; const t = s.top(x); if (t === null) return false; if (s === GROUND && waterDepth(x) > 11) return false; if (s === GROUND && Math.abs(x - Jar.x) < 30) return false; return true; }
 const MEADOWS = [[1060, 1400], [1560, 1660], [2420, 2760], [3160, 3360]];
