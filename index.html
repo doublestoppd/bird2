@@ -8803,13 +8803,21 @@ const Indicator = {
       c.shadowColor = 'rgba(90,58,100,0.26)'; c.shadowBlur = 0; c.shadowOffsetX = 2 * d; c.shadowOffsetY = 3.5 * d;
       c.fillStyle = '#eeaeb2'; tab(-12, R); c.fill(); c.shadowColor = 'transparent';
       c.fillStyle = '#fff6ea'; tab(-12, R - 2.5); c.fill(); c.clip(); /* the portrait stays inside its tab: crests, ears and beaks included */
-      c.translate(D * 0.5 - 1, 2.5); c.rotate(-k.ang); c.scale(k.face * 0.74, 0.74); drawTabHead(c, k.kind);
+      c.translate(D * 0.5, 0); c.rotate(-k.ang); { const B = tabBox(k.kind), sc = Math.min(1, (2 * R - 15) / B.h, (D - 9) / B.w); c.scale(k.face * sc, sc); c.translate(-B.cx, -B.cy); } drawTabHead(c, k.kind); /* the head's own outline, centred in the visible tab */
       c.restore();
     }
   },
 };
 // the faces on the tabs (about 26 px, facing right): the jay blue with a crest and a pale face, its mate grey
 // with a blue crest, the young bird softer blue with the yellow corner of a nestling's mouth, the squirrel face on
+// each portrait's actual outline (crest, ears and beak included), measured once, so it can be centred in its tab
+const TAB_BOX = {};
+function tabBox(kind) { if (TAB_BOX[kind]) return TAB_BOX[kind];
+  const n = 128, k = 3, c = makeCanvas(n, n), g = c.getContext('2d', { willReadFrequently: true }); g.translate(n / 2, n / 2); g.scale(k, k); drawTabHead(g, kind);
+  const d = g.getImageData(0, 0, n, n).data; let x0 = n, y0 = n, x1 = -1, y1 = -1;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (d[(y * n + x) * 4 + 3] > 30) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return { cx: 0, cy: 0, w: 20, h: 20 };
+  return TAB_BOX[kind] = { cx: ((x0 + x1 + 1) / 2 - n / 2) / k, cy: ((y0 + y1 + 1) / 2 - n / 2) / k, w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k }; }
 function drawTabHead(c, kind) {
   const P = (col, f) => { c.fillStyle = col; c.beginPath(); f(); c.fill(); };
   if (kind === 'sq') {
