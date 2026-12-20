@@ -1,4 +1,9 @@
 // ---------- view & cached tile layers ----------
+// Zooming works like the camera moving closer, not like a zoom lens. At the widest view (View.zmin) every layer sits as
+// authored; zooming in, a layer grows less the farther away it is (p: 1 for the main plane, toward 0 at the horizon), so
+// the meadow swells while the far hills hardly grow and the horizon stays near eye level. A camera that moves from
+// distance D1 to D1 - d sees a layer at distance D1 / p magnified by 1 / (1 - p d / D1); the main plane's zoom fixes d.
+function layerZoom(p) { const z = View.z, z0 = Math.min(z, View.zmin || z); return p >= 1 ? z : z0 / (1 - p * (1 - z0 / z)); }
 const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 300, frame: 0 };
 const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2];
 function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
@@ -30,10 +35,10 @@ class TileLayer {
     fn.call(this, STORY.on ? storyCtx(g) : PAINT.on ? paintCtx(g) : g, rect); // printed, or with brushwork, by look
   }
   draw(ctx, scale = 1) {
-    const v = View, p = this.p, T = this.T, z = v.z, d = v.dpr * scale;
+    const v = View, p = this.p, T = this.T, z = layerZoom(p), d = v.dpr * scale, hw = v.sw / 2 / z, hh = v.sh / 2 / z;
     const res = quantRes(z * v.dpr * this.resMul, this.maxRes);
     const lcx = v.cx * p, lcy = v.cy * this.py; // layer-space centre
-    const lx0 = lcx - v.hw, lx1 = lcx + v.hw, ly0 = lcy - v.hh, ly1 = lcy + v.hh;
+    const lx0 = lcx - hw, lx1 = lcx + hw, ly0 = lcy - hh, ly1 = lcy + hh;
     const b = this.b; const bx0 = b[0], bx1 = b[2], by0 = b[1] + this.yoff, by1 = b[3] + this.yoff;
     const tx0 = Math.floor(Math.max(lx0, bx0) / T), tx1 = Math.floor(Math.min(lx1, bx1 - 0.01) / T);
     const ty0 = Math.floor(Math.max(ly0, by0) / T), ty1 = Math.floor(Math.min(ly1, by1 - 0.01) / T);
@@ -54,13 +59,13 @@ class TileLayer {
     }
   }
   prefetch(margin) { // warm one nearby tile per call
-    if (tileBudget <= 0) return; const v = View, T = this.T, res = quantRes(v.z * v.dpr * this.resMul, this.maxRes);
-    margin /= Math.max(1, v.z); // zoomed in, the same screen margin is less world
+    if (tileBudget <= 0) return; const v = View, T = this.T, z = layerZoom(this.p), res = quantRes(z * v.dpr * this.resMul, this.maxRes), hw = v.sw / 2 / z, hh = v.sh / 2 / z;
+    margin /= Math.max(1, z); // zoomed in, the same screen margin is less world
     let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height; const tp = Math.round(T * res) ** 2;
     if (px + tp > this.maxPx * TILE_MEM * 0.8 || this.cache.size >= this.maxTiles - 2) return; // never prefetch into eviction
     const lcx = v.cx * this.p, lcy = v.cy * this.py; const b = this.b;
-    const tx0 = Math.floor(Math.max(lcx - v.hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + v.hw + margin, b[2] - 0.01) / T);
-    const ty0 = Math.floor(Math.max(lcy - v.hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + v.hh + margin, b[3] + this.yoff - 0.01) / T);
+    const tx0 = Math.floor(Math.max(lcx - hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + hw + margin, b[2] - 0.01) / T);
+    const ty0 = Math.floor(Math.max(lcy - hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + hh + margin, b[3] + this.yoff - 0.01) / T);
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       if (this.empty(tx, ty)) continue; const k = this.key(tx, ty, res); if (this.cache.has(k)) continue;
       tileBudget--; this.cache.set(k, { c: this.render(tx, ty, res), r: res, last: v.frame }); this.evict(); return;
@@ -77,7 +82,7 @@ class TileLayer {
 }
 // sets ctx transform for drawing world-space (p = parallax factor)
 function worldXform(ctx, p = 1) {
-  const v = View, z = v.z, d = v.dpr;
+  const v = View, z = layerZoom(p), d = v.dpr;
   const yoff = -W.cy0 * (1 - p);
   ctx.setTransform(z * d, 0, 0, z * d, (v.sw / 2 - v.cx * p * z) * d, (v.sh / 2 - (v.cy * p - yoff) * z) * d);
 }

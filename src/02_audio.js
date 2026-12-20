@@ -258,10 +258,10 @@ const Snd = {
     if (this.leafPan) this.leafPan.pan.setTargetAtTime(Math.sin(t * 0.13) * 0.5, t, 0.5);
     this.rainG.gain.setTargetAtTime(env.rain * 0.18, t, 0.8);
     const ws = this.spatial(env.waterX, env.waterY);
-    this.waterG.gain.setTargetAtTime(0.025 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
-    // trickle bubbles
+    this.waterG.gain.setTargetAtTime(0.012 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
+    // trickle bubbles: sparse, soft and low, so the spring is heard without nagging
     this.nextBubble -= dt;
-    while (this.nextBubble < 0) { this.nextBubble += rnd(0.07, 0.2); if (ws.g > 0.12) this.bubble(env.waterX + rnd(-30, 30), env.waterY, 0.7 * ws.g, rnd(600, 2000)); }
+    while (this.nextBubble < 0) { this.nextBubble += rnd(0.25, 0.7); if (ws.g > 0.12) this.bubble(env.waterX + rnd(-30, 30), env.waterY, 0.35 * ws.g, rnd(450, 1300)); }
     // raindrops
     if (env.rain > 0.05) { this.nextDrop -= dt; while (this.nextDrop < 0) { this.nextDrop += rnd(0.01, 0.08) / env.rain; this.click(this.cam.x + rnd(-1, 1) * this.cam.hw * 2, this.cam.y + rnd(-200, 200), rnd(2500, 7000), 3, 0.012, 0.035 * env.rain, 0.3); } }
     // crickets at night

@@ -48,7 +48,7 @@ function initDynamic() {
   if (STORY.on) rebuildClouds();
   initGrass(); initReeds(); initFlowers(); initFoliageSprites(); Water.init();
 }
-function horizonY() { return (1000 - W.cy0 * (1 - 0.1) - View.cy * 0.1) * View.z + View.sh / 2; }
+function horizonY() { return (1000 - W.cy0 * (1 - 0.1) - View.cy * 0.1) * layerZoom(0.1) + View.sh / 2; }
 function drawSky(ctx) {
   const v = View, s = skyAt(W.dayT); W.sky = s;
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
@@ -64,13 +64,13 @@ function drawSky(ctx) {
     ctx.fillStyle = '#fff';
     for (const [x, y, r, ph] of STARS) {
       const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4);
-      if (a < 0.03) continue; ctx.globalAlpha = a; const sx = ((x * v.sw * 1.3 - v.cx * v.z * 0.01) % (v.sw * 1.3) + v.sw * 1.3) % (v.sw * 1.3); const rr = 0.5 + r * 1.4; ctx.fillRect(sx - rr / 2, y * hy - rr / 2, rr, rr);
+      if (a < 0.03) continue; ctx.globalAlpha = a; const sx = ((x * v.sw * 1.3 - v.cx * layerZoom(0.01) * 0.01) % (v.sw * 1.3) + v.sw * 1.3) % (v.sw * 1.3); const rr = 0.5 + r * 1.4; ctx.fillRect(sx - rr / 2, y * hy - rr / 2, rr, rr);
     }
     ctx.globalAlpha = 1;
   }
   // sun / moon
   const sp = sunPos(W.dayT);
-  const skyX = u => v.sw * u - (v.cx - 1900) * v.z * 0.03;
+  const skyX = u => v.sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
   if (sp.u > -0.05 && sp.u < 1.05) {
     const x = skyX(sp.x), y = hy - Math.sin(clamp(sp.u) * PI) * hy * 0.85 + 20;
     W.sunScreen = [x, y];
@@ -78,7 +78,7 @@ function drawSky(ctx) {
     const GR = v.sh * 0.55, g2 = ctx.createRadialGradient(x, y, 0, x, y, GR);
     g2.addColorStop(0, `rgba(255,236,190,${0.45 * k})`); g2.addColorStop(0.12, `rgba(255,214,150,${0.14 * k})`); g2.addColorStop(1, 'rgba(255,200,150,0)');
     ctx.fillStyle = g2; ctx.fillRect(Math.max(0, x - GR), Math.max(0, y - GR), Math.min(v.sw, x + GR) - Math.max(0, x - GR), Math.min(v.sh, y + GR) - Math.max(0, y - GR));
-    ctx.fillStyle = `rgba(255,250,232,${0.95 * k})`; ctx.beginPath(); ctx.arc(x, y, 15 * Math.min(1.6, v.z), 0, TAU); ctx.fill();
+    ctx.fillStyle = `rgba(255,250,232,${0.95 * k})`; ctx.beginPath(); ctx.arc(x, y, 15 * Math.min(1.6, layerZoom(0)), 0, TAU); ctx.fill();
   } else W.sunScreen = null;
   if (W.night > 0.2) {
     const mu = ((W.dayT + 0.5) % 1 - 0.235) / 0.555;
@@ -94,11 +94,15 @@ function drawSky(ctx) {
   }
   // clouds
   const ca = 0.85 + W.rain * 0.15;
+  // each cloud is a cut-out at its own depth (parallax c.p): it pans and zooms with that depth about the middle of the screen,
+  // sits a fixed height above the horizon, and wraps round a loop of sky wider than the widest view (fixed by the screen's size,
+  // never by the zoom, so zooming can't make the clouds jump)
+  const z0 = v.zmin || v.z, S = Math.ceil((v.sw / z0 + 1300) / 200) * 200, H0 = Math.max(300, v.sh * 0.62), k0 = Math.max(0.7, z0 * 0.8);
   for (const c of CLOUDS) {
     c.x += c.v * (1 + W.wind) * (W.fdt || 0.016); if (c.x > 1e6) c.x -= 1e6;
     if (!c.spr || (c.layer !== 1 && !STORY.on)) continue; // the extra layers belong to the storybook
-    const span = v.sw / v.z + 1400 + (c.layer === 2 ? 900 : 0); let x = ((c.x - v.cx * c.p) % span + span) % span - (c.layer === 2 ? 1150 : 700);
-    const sx = x * v.z, sy = c.y * hy * 1.2, w = c.spr.width * c.s * Math.max(0.7, v.z * 0.8), h = c.spr.height * c.s * Math.max(0.7, v.z * 0.8);
+    const zc = layerZoom(c.p), rel = zc / z0, X = ((c.x - v.cx * c.p + S / 2) % S + S) % S - S / 2, k = k0 * rel;
+    const sx = v.sw / 2 + X * zc, sy = hy - (1 - c.y * 1.2) * H0 * rel, w = c.spr.width * c.s * k, h = c.spr.height * c.s * k;
     if (STORY.on && c.sprN) { ctx.globalAlpha = 1; ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(c.sprN, sx - w / 2, sy - h / 2, w, h); } continue; } // paper is opaque
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
   }

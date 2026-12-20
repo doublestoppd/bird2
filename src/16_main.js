@@ -71,7 +71,7 @@ function resize() {
   View.sw = window.innerWidth; View.sh = window.innerHeight; View.dpr = dpr;
   canvas.width = Math.round(View.sw * dpr); canvas.height = Math.round(View.sh * dpr);
   const zmin = Math.max(View.sh / 1150, View.sw / 3700);
-  Cam.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
+  Cam.zmin = View.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
   if (!Cam.inited) { Cam.inited = true; View.z = Cam.zT = clamp(View.sh / 680, zmin, Cam.zmax); }
   View.z = clamp(View.z, zmin, Cam.zmax); Cam.zT = clamp(Cam.zT, zmin, Cam.zmax);
   clampCam();
@@ -274,7 +274,7 @@ let farC = null, farG = null;
 function drawFar(ctx) {
   const v = View, k = 0.5, w = Math.ceil(v.sw * v.dpr * k), h = Math.ceil(v.sh * v.dpr * k);
   if (!farC || farC.width !== w || farC.height !== h) { farC = makeCanvas(w, h); farG = farC.getContext('2d'); }
-  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * v.z + v.sh / 2) * v.dpr * k); // highest mountain
+  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr * k); // highest mountain
   if (top >= h) return;
   const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); // clear it all: stale rows above 'top' would bleed into the copy as a faint line
   BG.hills.draw(g, k); BG.ridge.draw(g, k);
@@ -522,6 +522,6 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { CLOUDS, layerZoom, WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

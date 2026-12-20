@@ -29,7 +29,7 @@ function sbSky(ctx, hy) {
   const v = View, s = Math.min(2, v.dpr), sw = v.sw, sh = v.sh;
   let [top, mid, bot] = sbSkyCols(W.dayT);
   if (W.rain > 0.02) { const gr = [176, 178, 196], k = W.rain * 0.55; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); }
-  const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * v.z * 0.03;
+  const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
   const sunUp = sp.u > -0.05 && sp.u < 1.05, sx = sunUp ? skyX(sp.x) : sw * 0.5;
   // the dome: centred under the sun, well below the horizon; arcs from just above the land to past the top corners
   const dc = sh * 0.32, R0 = dc + sh * 0.07, R1 = dc + sh * 1.1, mx = Math.round(sw * 0.25), Hc = Math.ceil(R1 - dc + 12);
@@ -51,13 +51,13 @@ function sbSky(ctx, hy) {
   }
   // set the buffer so its horizon lies on the horizon, shifted for the small drift of the sun since it was cut
   ctx.drawImage(SBSKY.c, sx - SBSKY.cx - SBSKY.mx, hy - SBSKY.top, SBSKY.c.width / s, SBSKY.c.height / s);
-  const zk = Math.min(1.6, v.z);
+  const zk = Math.min(1.6, layerZoom(0)); // the sun and moon are at infinity: they don't grow as you move in
   // stars
   if (W.night > 0.05) {
     ctx.fillStyle = '#fbf3dc';
     for (const [x, y, r, ph] of STARS) {
       const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4); if (a < 0.05) continue;
-      const px = ((x * sw * 1.3 - v.cx * v.z * 0.01) % (sw * 1.3) + sw * 1.3) % (sw * 1.3), py = y * hy, rr = 1 + r * 1.6;
+      const px = ((x * sw * 1.3 - v.cx * layerZoom(0.01) * 0.01) % (sw * 1.3) + sw * 1.3) % (sw * 1.3), py = y * hy, rr = 1 + r * 1.6;
       ctx.globalAlpha = a; ctx.beginPath(); ctx.moveTo(px, py - rr * 1.6); ctx.lineTo(px + rr * 0.35, py - rr * 0.35); ctx.lineTo(px + rr * 1.6, py); ctx.lineTo(px + rr * 0.35, py + rr * 0.35);
       ctx.lineTo(px, py + rr * 1.6); ctx.lineTo(px - rr * 0.35, py + rr * 0.35); ctx.lineTo(px - rr * 1.6, py); ctx.lineTo(px - rr * 0.35, py - rr * 0.35); ctx.closePath(); ctx.fill();
     }

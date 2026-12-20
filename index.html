@@ -431,10 +431,10 @@ const Snd = {
     if (this.leafPan) this.leafPan.pan.setTargetAtTime(Math.sin(t * 0.13) * 0.5, t, 0.5);
     this.rainG.gain.setTargetAtTime(env.rain * 0.18, t, 0.8);
     const ws = this.spatial(env.waterX, env.waterY);
-    this.waterG.gain.setTargetAtTime(0.025 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
-    // trickle bubbles
+    this.waterG.gain.setTargetAtTime(0.012 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
+    // trickle bubbles: sparse, soft and low, so the spring is heard without nagging
     this.nextBubble -= dt;
-    while (this.nextBubble < 0) { this.nextBubble += rnd(0.07, 0.2); if (ws.g > 0.12) this.bubble(env.waterX + rnd(-30, 30), env.waterY, 0.7 * ws.g, rnd(600, 2000)); }
+    while (this.nextBubble < 0) { this.nextBubble += rnd(0.25, 0.7); if (ws.g > 0.12) this.bubble(env.waterX + rnd(-30, 30), env.waterY, 0.35 * ws.g, rnd(450, 1300)); }
     // raindrops
     if (env.rain > 0.05) { this.nextDrop -= dt; while (this.nextDrop < 0) { this.nextDrop += rnd(0.01, 0.08) / env.rain; this.click(this.cam.x + rnd(-1, 1) * this.cam.hw * 2, this.cam.y + rnd(-200, 200), rnd(2500, 7000), 3, 0.012, 0.035 * env.rain, 0.3); } }
     // crickets at night
@@ -814,6 +814,11 @@ function windAt(x, t = W.t) { return W.wind * (0.6 + 0.4 * vnoise(x * 0.004 - t 
 
 // ===== 05_tiles.js =====
 // ---------- view & cached tile layers ----------
+// Zooming works like the camera moving closer, not like a zoom lens. At the widest view (View.zmin) every layer sits as
+// authored; zooming in, a layer grows less the farther away it is (p: 1 for the main plane, toward 0 at the horizon), so
+// the meadow swells while the far hills hardly grow and the horizon stays near eye level. A camera that moves from
+// distance D1 to D1 - d sees a layer at distance D1 / p magnified by 1 / (1 - p d / D1); the main plane's zoom fixes d.
+function layerZoom(p) { const z = View.z, z0 = Math.min(z, View.zmin || z); return p >= 1 ? z : z0 / (1 - p * (1 - z0 / z)); }
 const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 300, frame: 0 };
 const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2];
 function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
@@ -845,10 +850,10 @@ class TileLayer {
     fn.call(this, STORY.on ? storyCtx(g) : PAINT.on ? paintCtx(g) : g, rect); // printed, or with brushwork, by look
   }
   draw(ctx, scale = 1) {
-    const v = View, p = this.p, T = this.T, z = v.z, d = v.dpr * scale;
+    const v = View, p = this.p, T = this.T, z = layerZoom(p), d = v.dpr * scale, hw = v.sw / 2 / z, hh = v.sh / 2 / z;
     const res = quantRes(z * v.dpr * this.resMul, this.maxRes);
     const lcx = v.cx * p, lcy = v.cy * this.py; // layer-space centre
-    const lx0 = lcx - v.hw, lx1 = lcx + v.hw, ly0 = lcy - v.hh, ly1 = lcy + v.hh;
+    const lx0 = lcx - hw, lx1 = lcx + hw, ly0 = lcy - hh, ly1 = lcy + hh;
     const b = this.b; const bx0 = b[0], bx1 = b[2], by0 = b[1] + this.yoff, by1 = b[3] + this.yoff;
     const tx0 = Math.floor(Math.max(lx0, bx0) / T), tx1 = Math.floor(Math.min(lx1, bx1 - 0.01) / T);
     const ty0 = Math.floor(Math.max(ly0, by0) / T), ty1 = Math.floor(Math.min(ly1, by1 - 0.01) / T);
@@ -869,13 +874,13 @@ class TileLayer {
     }
   }
   prefetch(margin) { // warm one nearby tile per call
-    if (tileBudget <= 0) return; const v = View, T = this.T, res = quantRes(v.z * v.dpr * this.resMul, this.maxRes);
-    margin /= Math.max(1, v.z); // zoomed in, the same screen margin is less world
+    if (tileBudget <= 0) return; const v = View, T = this.T, z = layerZoom(this.p), res = quantRes(z * v.dpr * this.resMul, this.maxRes), hw = v.sw / 2 / z, hh = v.sh / 2 / z;
+    margin /= Math.max(1, z); // zoomed in, the same screen margin is less world
     let px = 0; for (const e of this.cache.values()) px += e.c.width * e.c.height; const tp = Math.round(T * res) ** 2;
     if (px + tp > this.maxPx * TILE_MEM * 0.8 || this.cache.size >= this.maxTiles - 2) return; // never prefetch into eviction
     const lcx = v.cx * this.p, lcy = v.cy * this.py; const b = this.b;
-    const tx0 = Math.floor(Math.max(lcx - v.hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + v.hw + margin, b[2] - 0.01) / T);
-    const ty0 = Math.floor(Math.max(lcy - v.hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + v.hh + margin, b[3] + this.yoff - 0.01) / T);
+    const tx0 = Math.floor(Math.max(lcx - hw - margin, b[0]) / T), tx1 = Math.floor(Math.min(lcx + hw + margin, b[2] - 0.01) / T);
+    const ty0 = Math.floor(Math.max(lcy - hh - margin, b[1] + this.yoff) / T), ty1 = Math.floor(Math.min(lcy + hh + margin, b[3] + this.yoff - 0.01) / T);
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       if (this.empty(tx, ty)) continue; const k = this.key(tx, ty, res); if (this.cache.has(k)) continue;
       tileBudget--; this.cache.set(k, { c: this.render(tx, ty, res), r: res, last: v.frame }); this.evict(); return;
@@ -892,7 +897,7 @@ class TileLayer {
 }
 // sets ctx transform for drawing world-space (p = parallax factor)
 function worldXform(ctx, p = 1) {
-  const v = View, z = v.z, d = v.dpr;
+  const v = View, z = layerZoom(p), d = v.dpr;
   const yoff = -W.cy0 * (1 - p);
   ctx.setTransform(z * d, 0, 0, z * d, (v.sw / 2 - v.cx * p * z) * d, (v.sh / 2 - (v.cy * p - yoff) * z) * d);
 }
@@ -1635,7 +1640,7 @@ const NEAR_TURF = [[4, 9, 0, 5, 'rgba(150,160,80,0.4)'], [11, 12, 0.5, 6, 'rgba(
 function fogBand(ctx, p, a) {
   if (STORY.on) return; // the storybook keeps depth with paper and shadow, not haze
   const v = View, s = W.sky || skyAt(W.dayT); const yoff = -W.cy0 * (1 - p);
-  const sy = (baseY(p) + yoff - v.cy * p) * v.z + v.sh / 2, h = Math.max(60, 260 * v.z * p + 40);
+  const zp = layerZoom(p), sy = (baseY(p) + yoff - v.cy * p) * zp + v.sh / 2, h = Math.max(60, 260 * zp * p + 40);
   const col = mixRgb(s.bot, s.top, 0.15); const k = a * (1 - W.night * 0.5);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   const g = ctx.createLinearGradient(0, sy - h, 0, sy + h * 0.5); g.addColorStop(0, rgbStr(col, 0)); g.addColorStop(0.75, rgbStr(col, k)); g.addColorStop(1, rgbStr(col, k * 0.5));
@@ -2292,7 +2297,7 @@ function initDynamic() {
   if (STORY.on) rebuildClouds();
   initGrass(); initReeds(); initFlowers(); initFoliageSprites(); Water.init();
 }
-function horizonY() { return (1000 - W.cy0 * (1 - 0.1) - View.cy * 0.1) * View.z + View.sh / 2; }
+function horizonY() { return (1000 - W.cy0 * (1 - 0.1) - View.cy * 0.1) * layerZoom(0.1) + View.sh / 2; }
 function drawSky(ctx) {
   const v = View, s = skyAt(W.dayT); W.sky = s;
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
@@ -2308,13 +2313,13 @@ function drawSky(ctx) {
     ctx.fillStyle = '#fff';
     for (const [x, y, r, ph] of STARS) {
       const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4);
-      if (a < 0.03) continue; ctx.globalAlpha = a; const sx = ((x * v.sw * 1.3 - v.cx * v.z * 0.01) % (v.sw * 1.3) + v.sw * 1.3) % (v.sw * 1.3); const rr = 0.5 + r * 1.4; ctx.fillRect(sx - rr / 2, y * hy - rr / 2, rr, rr);
+      if (a < 0.03) continue; ctx.globalAlpha = a; const sx = ((x * v.sw * 1.3 - v.cx * layerZoom(0.01) * 0.01) % (v.sw * 1.3) + v.sw * 1.3) % (v.sw * 1.3); const rr = 0.5 + r * 1.4; ctx.fillRect(sx - rr / 2, y * hy - rr / 2, rr, rr);
     }
     ctx.globalAlpha = 1;
   }
   // sun / moon
   const sp = sunPos(W.dayT);
-  const skyX = u => v.sw * u - (v.cx - 1900) * v.z * 0.03;
+  const skyX = u => v.sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
   if (sp.u > -0.05 && sp.u < 1.05) {
     const x = skyX(sp.x), y = hy - Math.sin(clamp(sp.u) * PI) * hy * 0.85 + 20;
     W.sunScreen = [x, y];
@@ -2322,7 +2327,7 @@ function drawSky(ctx) {
     const GR = v.sh * 0.55, g2 = ctx.createRadialGradient(x, y, 0, x, y, GR);
     g2.addColorStop(0, `rgba(255,236,190,${0.45 * k})`); g2.addColorStop(0.12, `rgba(255,214,150,${0.14 * k})`); g2.addColorStop(1, 'rgba(255,200,150,0)');
     ctx.fillStyle = g2; ctx.fillRect(Math.max(0, x - GR), Math.max(0, y - GR), Math.min(v.sw, x + GR) - Math.max(0, x - GR), Math.min(v.sh, y + GR) - Math.max(0, y - GR));
-    ctx.fillStyle = `rgba(255,250,232,${0.95 * k})`; ctx.beginPath(); ctx.arc(x, y, 15 * Math.min(1.6, v.z), 0, TAU); ctx.fill();
+    ctx.fillStyle = `rgba(255,250,232,${0.95 * k})`; ctx.beginPath(); ctx.arc(x, y, 15 * Math.min(1.6, layerZoom(0)), 0, TAU); ctx.fill();
   } else W.sunScreen = null;
   if (W.night > 0.2) {
     const mu = ((W.dayT + 0.5) % 1 - 0.235) / 0.555;
@@ -2338,11 +2343,15 @@ function drawSky(ctx) {
   }
   // clouds
   const ca = 0.85 + W.rain * 0.15;
+  // each cloud is a cut-out at its own depth (parallax c.p): it pans and zooms with that depth about the middle of the screen,
+  // sits a fixed height above the horizon, and wraps round a loop of sky wider than the widest view (fixed by the screen's size,
+  // never by the zoom, so zooming can't make the clouds jump)
+  const z0 = v.zmin || v.z, S = Math.ceil((v.sw / z0 + 1300) / 200) * 200, H0 = Math.max(300, v.sh * 0.62), k0 = Math.max(0.7, z0 * 0.8);
   for (const c of CLOUDS) {
     c.x += c.v * (1 + W.wind) * (W.fdt || 0.016); if (c.x > 1e6) c.x -= 1e6;
     if (!c.spr || (c.layer !== 1 && !STORY.on)) continue; // the extra layers belong to the storybook
-    const span = v.sw / v.z + 1400 + (c.layer === 2 ? 900 : 0); let x = ((c.x - v.cx * c.p) % span + span) % span - (c.layer === 2 ? 1150 : 700);
-    const sx = x * v.z, sy = c.y * hy * 1.2, w = c.spr.width * c.s * Math.max(0.7, v.z * 0.8), h = c.spr.height * c.s * Math.max(0.7, v.z * 0.8);
+    const zc = layerZoom(c.p), rel = zc / z0, X = ((c.x - v.cx * c.p + S / 2) % S + S) % S - S / 2, k = k0 * rel;
+    const sx = v.sw / 2 + X * zc, sy = hy - (1 - c.y * 1.2) * H0 * rel, w = c.spr.width * c.s * k, h = c.spr.height * c.s * k;
     if (STORY.on && c.sprN) { ctx.globalAlpha = 1; ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h); if (W.night > 0.02) { ctx.globalAlpha = W.night; ctx.drawImage(c.sprN, sx - w / 2, sy - h / 2, w, h); } continue; } // paper is opaque
     ctx.globalAlpha = ca * (1 - W.night * 0.5); ctx.drawImage(c.spr, sx - w / 2, sy - h / 2, w, h);
   }
@@ -2791,7 +2800,7 @@ const Ambient = {
     if (!this.flocks.length) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); const hy = horizonY();
     ctx.strokeStyle = `rgba(40,48,60,${0.55 * this.day()})`; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
     for (const f of this.flocks) for (const [ox, oy, ph] of f.off) {
-      const x = (f.x + ox) * v.sw - (v.cx - 1900) * v.z * 0.03, y = (f.y + oy) * hy, w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
+      const x = (f.x + ox) * v.sw - (v.cx - 1900) * layerZoom(0.03) * 0.03, y = (f.y + oy) * hy, w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
       ctx.beginPath(); ctx.moveTo(x - s, y - w); ctx.quadraticCurveTo(x - s * 0.4, y - 0.5, x, y); ctx.quadraticCurveTo(x + s * 0.4, y - 0.5, x + s, y - w); ctx.stroke();
     }
   },
@@ -2884,7 +2893,7 @@ function sbSky(ctx, hy) {
   const v = View, s = Math.min(2, v.dpr), sw = v.sw, sh = v.sh;
   let [top, mid, bot] = sbSkyCols(W.dayT);
   if (W.rain > 0.02) { const gr = [176, 178, 196], k = W.rain * 0.55; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); }
-  const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * v.z * 0.03;
+  const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
   const sunUp = sp.u > -0.05 && sp.u < 1.05, sx = sunUp ? skyX(sp.x) : sw * 0.5;
   // the dome: centred under the sun, well below the horizon; arcs from just above the land to past the top corners
   const dc = sh * 0.32, R0 = dc + sh * 0.07, R1 = dc + sh * 1.1, mx = Math.round(sw * 0.25), Hc = Math.ceil(R1 - dc + 12);
@@ -2906,13 +2915,13 @@ function sbSky(ctx, hy) {
   }
   // set the buffer so its horizon lies on the horizon, shifted for the small drift of the sun since it was cut
   ctx.drawImage(SBSKY.c, sx - SBSKY.cx - SBSKY.mx, hy - SBSKY.top, SBSKY.c.width / s, SBSKY.c.height / s);
-  const zk = Math.min(1.6, v.z);
+  const zk = Math.min(1.6, layerZoom(0)); // the sun and moon are at infinity: they don't grow as you move in
   // stars
   if (W.night > 0.05) {
     ctx.fillStyle = '#fbf3dc';
     for (const [x, y, r, ph] of STARS) {
       const a = W.night * (1 - W.rain) * (0.55 + 0.45 * Math.sin(W.t * (1 + ph) + ph)) * (y < 0.6 ? 1 : 0.4); if (a < 0.05) continue;
-      const px = ((x * sw * 1.3 - v.cx * v.z * 0.01) % (sw * 1.3) + sw * 1.3) % (sw * 1.3), py = y * hy, rr = 1 + r * 1.6;
+      const px = ((x * sw * 1.3 - v.cx * layerZoom(0.01) * 0.01) % (sw * 1.3) + sw * 1.3) % (sw * 1.3), py = y * hy, rr = 1 + r * 1.6;
       ctx.globalAlpha = a; ctx.beginPath(); ctx.moveTo(px, py - rr * 1.6); ctx.lineTo(px + rr * 0.35, py - rr * 0.35); ctx.lineTo(px + rr * 1.6, py); ctx.lineTo(px + rr * 0.35, py + rr * 0.35);
       ctx.lineTo(px, py + rr * 1.6); ctx.lineTo(px - rr * 0.35, py + rr * 0.35); ctx.lineTo(px - rr * 1.6, py); ctx.lineTo(px - rr * 0.35, py - rr * 0.35); ctx.closePath(); ctx.fill();
     }
@@ -7883,7 +7892,7 @@ function resize() {
   View.sw = window.innerWidth; View.sh = window.innerHeight; View.dpr = dpr;
   canvas.width = Math.round(View.sw * dpr); canvas.height = Math.round(View.sh * dpr);
   const zmin = Math.max(View.sh / 1150, View.sw / 3700);
-  Cam.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
+  Cam.zmin = View.zmin = zmin; Cam.zmax = Math.max(zmin * 1.5, View.sh / 260);
   if (!Cam.inited) { Cam.inited = true; View.z = Cam.zT = clamp(View.sh / 680, zmin, Cam.zmax); }
   View.z = clamp(View.z, zmin, Cam.zmax); Cam.zT = clamp(Cam.zT, zmin, Cam.zmax);
   clampCam();
@@ -8086,7 +8095,7 @@ let farC = null, farG = null;
 function drawFar(ctx) {
   const v = View, k = 0.5, w = Math.ceil(v.sw * v.dpr * k), h = Math.ceil(v.sh * v.dpr * k);
   if (!farC || farC.width !== w || farC.height !== h) { farC = makeCanvas(w, h); farG = farC.getContext('2d'); }
-  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * v.z + v.sh / 2) * v.dpr * k); // highest mountain
+  const top = Math.max(0, Math.floor(((baseY(0.06) - 190 - W.cy0 * (1 - 0.06)) - v.cy * 0.06) * layerZoom(0.06) + v.sh / 2) * v.dpr * k); // highest mountain
   if (top >= h) return;
   const g = farG; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); // clear it all: stale rows above 'top' would bleed into the copy as a faint line
   BG.hills.draw(g, k); BG.ridge.draw(g, k);
@@ -8334,7 +8343,7 @@ function boot() {
   window.addEventListener('resize', () => { resize(); MAIN.flush && 0; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { saveMem(); if (Snd.ctx) Snd.ctx.suspend(); } else if (Snd.ctx && started) Snd.ctx.resume(); });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { CLOUDS, layerZoom, WC, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
 
