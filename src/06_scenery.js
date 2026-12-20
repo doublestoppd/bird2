@@ -576,7 +576,8 @@ function drawGroundTile(g, r) {
 // interior and the trunk; the sprays are cached as separate sprites drawn each frame with their own sway, and the
 // rigid limbs (the bird's perches) sit in their own tile layer drawn between them.
 function drawTreeBack(g, r) {
-  if (r.y0 < 800) { if (STORY.on) { const P = new Path2D(); pathClosed(P, CANOPY_CORE, 0.8); for (const [x, y, rr] of [...CANOPY.flat(), ...CANOPY_BACK]) { const k = rr * 1.12; P.moveTo(x + k, y); P.ellipse(x, y, k, k * 0.88, 0, 0, TAU); } pfill(g, P, CANOPY_BACK_C.dk, 0.7); }
+  if (r.y0 < 800) { if (STORY.on) { if (walnutBare()) { drawTrunk(g); return; } /* (bare in winter: no backing card, 06d) */
+      const P = new Path2D(), lk = SART.leaf; if (lk > 0.75) pathClosed(P, CANOPY_CORE, 0.8); for (const [x, y, rr] of [...CANOPY.map(c => crownLobes(c)).flat(), ...(lk > 0.75 ? CANOPY_BACK : [])]) { const k = rr * 1.12; P.moveTo(x + k, y); P.ellipse(x, y, k, k * 0.88, 0, 0, TAU); } pfill(g, P, CANOPY_BACK_C.dk, 0.7); }
     else leafMass(g, CANOPY_BACK, CANOPY_BACK_C, { n: 10, leaf: 8.5 }); }
   drawTrunk(g);
 }
@@ -590,10 +591,12 @@ const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 40, 
     // the trunk's foot stays in the static layer, under the soil line: this layer's trunk stops at the ground, so its
     // lower edge (and the shadow it casts) is the ground line itself, not a seam across the bark
     g.save(); g.beginPath(); g.moveTo(r.x0 - 2, r.y0 - 2); g.lineTo(r.x1 + 2, r.y0 - 2); for (let x = r.x1 + 2; x >= r.x0 - 6; x -= 4) g.lineTo(x, Math.min(r.y1 + 2, groundAt(x) + 1)); g.closePath(); g.clip();
-    const limbs = TREE.limbs;
+    const limbs = TREE.limbs, bare = STORY.on && walnutBare();
+    if (bare) walnutTwigs(g); /* (bare in winter: its twig sprigs show, 06d) */
     for (let i = 1; i < limbs.length; i++) { const l = limbs[i];
-      if (STORY.on && !l.perch && i > 1) { barkFill(g, l.pts.slice(0, -1), l.w.slice(0, -2).concat([3]), i, 1); continue; } // the leader (no perch) ends inside the crown, not poking past it
-      barkFill(g, l.pts, l.w, i, 1); if (STORY.on) sbTipTuft(g, l.pts[l.pts.length - 1], l.pts[l.pts.length - 2], 15, CANOPY_C); } /* (a tuft of leaves at each branch's end) */
+      if (STORY.on && !l.perch && i > 1 && !bare) { barkFill(g, l.pts.slice(0, -1), l.w.slice(0, -2).concat([3]), i, 1); continue; } // the leader (no perch) ends inside the crown, not poking past it
+      barkFill(g, l.pts, l.w, i, 1); if (STORY.on) limbTip(g, l, 15, CANOPY_C); } /* (a tuft of leaves at each branch's end; bare, a fork of twigs) */
+    if (STORY.on && SART.snow > 0.05) treeSnow(g, limbs); /* (snow along the limbs' upper edges) */
     if (!STORY.on) for (const t of TREE.twigs) { g.beginPath(); taperPath(g, t.pts, t.w0, t.w1); g.fillStyle = '#4e3f33'; g.fill(); } // (the storybook has no bare twigs)
     drawTrunk(g); g.restore();
   } });
@@ -617,7 +620,7 @@ const CROWN = { spr: [], cache: new Map(), px: 0, renders: 0 };
 {
   const core = [660, 560];
   CANOPY.forEach((c, i) => { const b = CANOPY_BOX[i], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-    CROWN.spr.push({ id: 'm' + i, front: false, box: [b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4], piv: [lerp(cx, core[0], 0.45), lerp(cy, core[1], 0.45)], amp: 0.75, ph: i * 1.7, f: 1.15 + (i % 4) * 0.17, j: 0, jv: 0, draw: g => leafMass(g, c, CANOPY_C, { n: 10, leaf: 9 }) }); });
+    CROWN.spr.push({ id: 'm' + i, front: false, box: [b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4], piv: [lerp(cx, core[0], 0.45), lerp(cy, core[1], 0.45)], amp: 0.75, ph: i * 1.7, f: 1.15 + (i % 4) * 0.17, j: 0, jv: 0, draw: g => leafMass(g, STORY.on ? crownLobes(c) : c, CANOPY_C, { n: 10, leaf: 9 }) }); }); /* (the season's leaf: 06d) */
   TREE.twigs.forEach((t, i) => { let a = 1e9, b = -1e9, d = 1e9, e = -1e9; for (const [x, y] of t.pts) { a = Math.min(a, x); b = Math.max(b, x); d = Math.min(d, y); e = Math.max(e, y); }
     CROWN.spr.push({ id: 't' + i, front: true, legacy: true, box: [a - 24, d - 24, b + 24, e + 24], piv: t.pts[0], amp: 2.3, ph: i * 2.3 + 0.5, f: 1.8 + (i % 3) * 0.23, j: 0, jv: 0, draw: g => drawSpray(g, t) }); });
 }
@@ -664,7 +667,7 @@ function drawCrown(ctx) {
     const pass = (front) => {
       g.setTransform(1, 0, 0, 1, -bx0, -by0);
       for (const sp of CROWN.spr) {
-        if (sp.front !== front || (sp.legacy && STORY.on)) continue; const [x0, y0, x1, y1] = sp.box; // (the storybook drops the twig sprays)
+        if (sp.front !== front || (sp.legacy && STORY.on) || (STORY.on && !sp.front && walnutBare())) continue; const [x0, y0, x1, y1] = sp.box; // (the storybook drops the twig sprays; a bare walnut has no crown)
         if (x1 < v.cx - v.hw - 10 || x0 > v.cx + v.hw + 10 || y1 < v.cy - v.hh - 10 || y0 > v.cy + v.hh + 10) continue;
         // wind sway: a slow lean plus a quicker flutter, each spray on its own rhythm, plus any knock
         const a = sp.amp * ((0.006 + 0.028 * w) * Math.sin(t * sp.f + sp.ph) + 0.008 * w * Math.sin(t * sp.f * 2.7 + sp.ph * 1.3) + 0.018 * gu * Math.sin(t * 3.1 + sp.ph * 2) + 0.012 * w) + sp.j;

@@ -559,6 +559,7 @@ function render() {
   M('hand');
   Bees.draw(ctx); /* (the bees in flight: 15j) */
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
+  if (!SK.parts) seasonFxDraw(ctx); /* the season's leaves and petals (07d_season_fx.js) */
   if (!SK.shafts) drawShafts(ctx);
   M('parts');
   drawMist(ctx);
@@ -569,6 +570,7 @@ function render() {
     SCREEN.setTransform(1, 0, 0, 1, 0, 0); SCREEN.drawImage(LAND.c, 0, 0); ctx = SCREEN; }
   else if (!SK.grade && !STORY.on) drawGrade(ctx);
   Rain.draw(ctx); /* over land and sky alike, in the room's light */
+  Snow.draw(ctx); /* winter's snow, likewise (07d_season_fx.js) */
   Thoughts.draw(ctx); /* thought bubbles over the animals (src/15k_thoughts.js): after the light, so they stay bright at night */
   M('grade');
   worldXform(ctx, 1); ctx.globalCompositeOperation = 'lighter'; Ambient.drawGlow(ctx); owlEyeShine(ctx); /* (15i_owl.js) */ if (W.night > 0.2) Parts.draw(ctx, true); ctx.globalCompositeOperation = 'source-over';
@@ -600,6 +602,7 @@ function step(dt) {
     if (best) { const pb = bird, pm = mind; bird = best.b; mind = best.m; try { sqMind.update(dt); SQ.update(dt); } finally { bird = pb; mind = pm; } } }
   physics(dt); bushUpdate(dt); Tin.update(dt); Jar.tipping = Math.max(0, Jar.tipping - dt);
   Water.update(dt); Parts.update(dt); Parts.ambient(dt); Ambient.update(dt); Spawner.update(dt);
+  seasonFxUpdate(dt); /* the season's leaves and petals (07d_season_fx.js) */
   Snd.ambience(dt, { wind: W.wind, rain: W.rain, night: W.night, waterX: 2380, waterY: 1100, onDistant: sp => mind.hearDistant(sp) });
   if (bird.held && bird.held.type === 'feather') { }
 }
@@ -779,6 +782,7 @@ function placeSnd() {
 // ---------- boot ----------
 function boot() {
   MEM = loadMem(); MEM.sessions++;
+  SEASON.init(); /* the season from the player's date and hemisphere (04b) */
   if (MEM.sessions > 1 && MEM.trust < 0) MEM.trust *= 0.7; // time apart softens a bad impression
   initDynamic(); Ambient.init(); Hand.init();
   bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
@@ -863,6 +867,6 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { SIG, REL, KNOW, FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { SEASON, SIG, REL, KNOW, FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

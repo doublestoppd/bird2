@@ -242,6 +242,8 @@ const JH = {
   worms() { return { k: 'worms', pri: 1, icon: 'bug', text: 'After the rain the worms came up, and the jays went down to the grass for them.' }; },
   hawk(d) { if ((d.n || 0) < 5) return null; return { k: 'hawk', pri: 1, icon: 'bug', text: `${d.who === 'sootwing' ? 'The sootwing' : jName(d.who)} hawked ${d.pond ? 'midges over the pond' : 'gnats'} and caught ${jNum(Math.min(12, d.n))}${d.n > 12 ? ' or more' : ''}.` }; },
   away(d) { return { k: 'away', pri: 3, icon: d.night ? 'moon' : 'sun', text: d.text }; },
+  // the year's turning points (15p), each once a season: first snow, the pond freezing, blossom, the first walnuts, ...
+  season(d) { return d.text && d.key ? { k: 'season:' + d.ev, pri: 3, once: true, first: d.key, icon: d.icon || 'note', text: d.text } : null; },
 };
 // the API: tell the journal something happened (kind: a key of JH)
 function journal(kind, data) {

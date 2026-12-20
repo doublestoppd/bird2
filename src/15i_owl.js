@@ -60,7 +60,7 @@ function owlArrive() {
   let x = px + side * rnd(500, 800); if (x < -100 || x > W.w + 100) { side = -side; x = px + side * rnd(500, 800); }
   let y = Math.min(rnd(260, 420), py - 140);
   if (onScreen(x, y, 90)) { const ex = side > 0 ? v.cx + v.hw + 110 : v.cx - v.hw - 110; if (Math.abs(ex - px) < 1300) x = ex; else y = rnd(40, 100); } /* from beyond the edge of the view */
-  Object.assign(O, { here: true, mode: 'fly', perch: null, x, y, vx: -side * 60, vy: 10, F: -side, fear: 0, flushN: 0, mobbed: 0, presentT: 0, disc: 0, stayFor: rnd(900, 3600) * (0.6 + owlPreyLevel() * 0.8), theta: 0.2, beats: 0, glideT: 0, legs: 0, pitch: 0, held: 0, task: null, taskName: '' });
+  Object.assign(O, { here: true, mode: 'fly', perch: null, x, y, vx: -side * 60, vy: 10, F: -side, fear: 0, flushN: 0, mobbed: 0, presentT: 0, disc: 0, stayFor: rnd(900, 3600) * (0.6 + owlPreyLevel() * 0.8) * seasonK('owl'), theta: 0.2, beats: 0, glideT: 0, legs: 0, pitch: 0, held: 0, task: null, taskName: '' });
   O.start('arrive', owlRunArrive(p)); owlNote('arrives, heading for ' + p.surf.id + ' x' + Math.round(px));
 }
 OWL.start = function (name, gen) { if (this.task) { try { this.task.return(); } catch (e) { } } this.taskName = name; this.task = gen; };
@@ -68,7 +68,7 @@ function owlUpdate(dt) {
   const O = OWL; O.dt = dt; O.t += dt;
   const nid = W.dayT >= 0.5 ? W.day : W.day - 1; /* one night runs from evening to the next morning */
   if (nid !== O.nightKey) { O.nightKey = nid; O.gone = false; O.awayN = 0; O.next = rnd(10, 40); O.leaveT = chance(0.7) ? rnd(0.2, 0.235) : rnd(0.24, 0.262); /* some nights it lingers into the first light */
-    O.early = chance(0.3); O.catches = 0; O.strikes = 0; owlMemLoad(); { const M = owlMem(); M.nights = (Number.isFinite(M.nights) ? M.nights : 0) + 1; } } /* (some evenings it is out before dark) */
+    O.early = chance(0.3 + 0.3 * (seasonK('owl') - 1)); O.catches = 0; O.strikes = 0; owlMemLoad(); { const M = owlMem(); M.nights = (Number.isFinite(M.nights) ? M.nights : 0) + 1; } } /* (some evenings it is out before dark) */
   if (!O.here) { if (owlNight() && !O.gone && W.rain < 0.75 && (W.night > 0.75 || O.early && W.dayT > 0.762)) { O.next -= dt; if (O.next < 0) owlArrive(); } return; }
   owlSocial(dt);
   O.presentT += dt; O.fear = Math.max(0, O.fear - dt * 0.08); O.mobbed = Math.max(0, O.mobbed - dt * 0.15);
@@ -195,7 +195,7 @@ function* owlRunSit() { // a long, still spell on the perch
     if (r < 0.3) yield* owlLookRound(rnd(3, 7));
     else if (r < 0.34) yield* owlPreen();
     else if (r < 0.42) { O.puff = 1; O.shake = 0.6; yield* owlWait(rnd(1.2, 2)); } /* a ruffle */
-    else if (r < 0.58 && O.t - (O.hootT || -99) > (O.hootGap || 30) && W.night > 0.4) yield* owlHootBout();
+    else if (r < 0.42 + 0.16 * Math.min(1.8, seasonK('owl')) && O.t - (O.hootT || -99) > (O.hootGap || 30) && W.night > 0.4) yield* owlHootBout(); /* (in winter it calls more: 15p) */
     else if (r < 0.63) yield* owlStretch();
     else if (r < 0.655 && O.perch && O.perch.surf !== GROUND) { O.F = -O.F; O.hop = 0.25; owlNote('turns round'); yield* owlWait(rnd(2, 4)); }
     else { O.yawT = damp(O.yawT, 0, 1, 1); O.lidT = rnd(0.35, 0.75); yield* owlWait(rnd(3, 9)); } } /* still, eyes half shut */
@@ -205,7 +205,7 @@ function* owlPreen() { const O = OWL, side = chance(0.5) ? -1 : 1, e = O.t + rnd
   O.preenT = 0; O.yawT = 0; O.downT = 0; O.puff = 0.8; O.shake = 0.4; yield* owlWait(0.6); }
 function* owlStretch() { const O = OWL, i = chance(0.5) ? 0 : 1; O.openT[i] = 1; yield* owlWait(rnd(1, 1.8)); O.openT[i] = 0; yield* owlWait(0.6); }
 function* owlHootBout() {
-  const O = OWL; O.hootT = O.t; O.hootGap = rnd(80, 240); const n = rndi(2, 4), trill = chance(0.25); /* (a bout every few minutes) */ owlNote(trill ? 'trills' : 'hoots');
+  const ok = seasonK('owl'); const O = OWL; O.hootT = O.t; O.hootGap = rnd(80, 240) / (ok * ok); const n = rndi(2, 4) + (ok > 1.5 ? rndi(0, 2) : 0), trill = chance(0.25); /* (a bout every few minutes; in winter, its courting season, far more often and longer: 15p) */ owlNote(trill ? 'trills' : 'hoots'); seasonTally('owl.hoot');
   SIG.emit('song', O.x, O.y - 30, O, { about: 'owl', s: 0.6, life: 8 });
   for (let i = 0; i < n; i++) { O.yawT = rnd(-0.6, 0.6); O.lidT = 0.2; const d = owlCall(trill ? 'trill' : 'hoot');
     const e = O.t + d; while (O.t < e) { O.hoot = 1; yield; } yield* owlWait(rnd(2.2, 4.5)); }

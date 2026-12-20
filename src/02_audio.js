@@ -238,7 +238,10 @@ const Snd = {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.22 * s, t + 0.06); g.gain.setTargetAtTime(0, t + dur * 0.6, dur * 0.18);
     n.connect(bp); bp.connect(am); am.connect(g); g.connect(this.out(x, y, 1, 0.15));
   },
+  // on the frozen pond, what would splash only taps the ice
+  onIce(x, y) { return typeof Water !== 'undefined' && Water.ice > 0.02 && Math.abs(y - W.waterY) < 40 && isWater(x) && Water.iceAt(x); },
   plunk(x, y, s = 1) {
+    if (this.onIce(x, y)) return this.knock(x, y, 0.35 * s);
     this.tone(x, y, rnd(700, 1100) , rnd(220, 320), 0.09, 0.22 * s, 'sine', 0.3);
     this.burst(x, y, 1600, 1, 0.08, 0.1 * s);
     setTimeout(() => this.bubble(x, y, 0.4 * s), rnd(40, 120));
@@ -251,7 +254,7 @@ const Snd = {
     o.connect(g); g.connect(this.out(x, y, 1, 0.35, this.amb)); o.start(t); o.stop(t + d + 0.02);
   },
   splash(x, y, s = 1) {
-    if (!this.ok) return; const ctx = this.ctx, t = this.t() + 0.002;
+    if (!this.ok) return; if (this.onIce(x, y)) return this.click(x, y, rnd(2600, 3400), 4, 0.03, 0.18 * s); const ctx = this.ctx, t = this.t() + 0.002;
     const n = this.noiseSrc(this.white, t, 0.5); const lp = this.filt('lowpass', 4000, 0.7); const g = ctx.createGain();
     lp.frequency.setValueAtTime(5000, t); lp.frequency.exponentialRampToValueAtTime(700, t + 0.35);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.35 * s, t + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
@@ -311,6 +314,9 @@ const Snd = {
   ambience(dt, env) { // env: {wind, gust, rain, night, waterX, waterY, dayT}
     if (!this.ok) return; const t = this.t();
     const wind = env.wind;
+    // the year: winter is crisp and quiet (no insects, no frogs, bare branches, snow that falls without a sound, the pond
+    // under ice); summer evenings are full of crickets; spring and autumn in between
+    const SW = SEASON.w, wi = SW.winter, snow = W.snow || 0, ice = typeof Water !== 'undefined' ? Water.ice : 0, bugs = SW.summer + SW.spring * 0.45 + SW.autumn * 0.6;
     // gusts: every so often (more often when it is windy), a breath of wind rises over two or three seconds, holds, and
     // fades over four or five, with a light stir of leaves riding on it; between them, all but silence
     const wk = Math.min(wind, 1.2);
@@ -319,28 +325,29 @@ const Snd = {
     let e = 0; const P = this.puff;
     if (P) { P.t += dt; e = P.t < P.up ? Math.sin(P.t / P.up * PI / 2) ** 2 : P.t < P.up + P.hold ? 1 : Math.cos(clamp((P.t - P.up - P.hold) / P.down) * PI / 2) ** 2; if (P.t > P.dur) this.puff = null; }
     this.windG.gain.setTargetAtTime(0.0015 + (P ? P.lvl * e : 0), t, 0.25);
-    if (P) { this.windBP.frequency.setTargetAtTime(P.f * (0.85 + 0.3 * e), t, 0.4); if (this.windPan) this.windPan.pan.setTargetAtTime(P.pan * (1 - e * 0.3), t, 0.6); }
-    this.leafG.gain.setTargetAtTime(P ? 0.006 * e * e * (0.5 + wk * 0.5) : 0, t, 0.3);
+    if (P) { this.windBP.frequency.setTargetAtTime(P.f * (0.85 + 0.3 * e) * (1 + 0.25 * wi), t, 0.4); /* (a thinner, colder wind in winter) */ if (this.windPan) this.windPan.pan.setTargetAtTime(P.pan * (1 - e * 0.3), t, 0.6); }
+    this.leafG.gain.setTargetAtTime(P ? 0.006 * e * e * (0.5 + wk * 0.5) * (1 - 0.8 * wi) : 0, t, 0.3); /* (bare twigs hardly rustle) */
     this.leafBP.frequency.setTargetAtTime(2600 + 800 * e, t, 0.5);
     if (this.leafPan && P) this.leafPan.pan.setTargetAtTime(P.pan * 0.8, t, 0.5);
-    this.rainG.gain.setTargetAtTime(env.rain * 0.03, t, 1.2); /* a soft hush, under everything */
+    this.rainG.gain.setTargetAtTime(env.rain * 0.03 * (1 - 0.88 * snow), t, 1.2); /* a soft hush, under everything (snow: the faintest hush) */
     const ws = this.spatial(env.waterX, env.waterY);
-    this.waterG.gain.setTargetAtTime(0.012 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
+    this.waterG.gain.setTargetAtTime(0.012 * ws.g * (1 - 0.5 * ice), t, 0.3); /* (under ice only the spring's own trickle) */ if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
     // trickle bubbles: sparse, soft and low, so the spring is heard without nagging
     this.nextBubble -= dt;
-    while (this.nextBubble < 0) { this.nextBubble += rnd(0.25, 0.7); if (ws.g > 0.12) this.bubble(env.waterX + rnd(-30, 30), env.waterY, 0.35 * ws.g, rnd(450, 1300)); }
+    while (this.nextBubble < 0) { this.nextBubble += rnd(0.25, 0.7) * (1 + ice); if (ws.g > 0.12) this.bubble(env.waterX + rnd(-30, 30), env.waterY, 0.35 * ws.g, rnd(450, 1300)); }
     // raindrops
-    if (env.rain > 0.05) { this.nextDrop -= dt; while (this.nextDrop < 0) { this.nextDrop += rnd(0.01, 0.08) / env.rain; this.click(this.cam.x + rnd(-1, 1) * this.cam.hw * 2, this.cam.y + rnd(-200, 200), rnd(2500, 7000), 3, 0.012, 0.016 * env.rain, 0.3); } }
-    // crickets at night
-    if (env.night > 0.4) {
-      this.nextCricket -= dt;
-      if (this.nextCricket < 0) { this.nextCricket = rnd(0.5, 1.3); this.cricket(rnd(-1, 1), rnd(3900, 4700), env.night); }
-      this.nextFrog -= dt; if (this.nextFrog < 0) { this.nextFrog = rnd(9, 30); this.frog(env.waterX - 300, env.waterY); }
+    if (env.rain * (1 - snow) > 0.05) { this.nextDrop -= dt; while (this.nextDrop < 0) { this.nextDrop += rnd(0.01, 0.08) / env.rain; this.click(this.cam.x + rnd(-1, 1) * this.cam.hw * 2, this.cam.y + rnd(-200, 200), rnd(2500, 7000), 3, 0.012, 0.016 * env.rain, 0.3); } }
+    // crickets at night (and from dusk on a summer evening); frogs by the pond while it is open
+    const eve = SW.summer * smoothstep(0.7, 0.78, env.dayT === undefined ? W.dayT : env.dayT), ck = Math.max(env.night, eve * 0.8);
+    if (ck > 0.4 && bugs > 0.05 && env.rain < 0.6) {
+      this.nextCricket -= dt * bugs * (1 + SW.summer * 0.6);
+      if (this.nextCricket < 0) { this.nextCricket = rnd(0.5, 1.3); this.cricket(rnd(-1, 1), rnd(3900, 4700), ck * Math.min(1, 0.4 + bugs * 0.6)); }
     }
+    if (env.night > 0.4 && ice < 0.3 && SW.winter < 0.5) { this.nextFrog -= dt * (1 - SW.autumn * 0.7); if (this.nextFrog < 0) { this.nextFrog = rnd(9, 30); this.frog(env.waterX - 300, env.waterY); } }
     // distant birds by day
     this.nextDistant -= dt;
     if (this.nextDistant < 0) {
-      this.nextDistant = rnd(7, 22) * (env.rain > 0.3 ? 3 : 1);
+      this.nextDistant = rnd(7, 22) * (env.rain > 0.3 ? 3 : 1) * (1 + 0.9 * wi) * (1 - 0.25 * SW.spring); /* (a quieter winter, a busier spring) */
       if (env.night < 0.3 && env.rain < 0.5) { const sp = this.distantSong(); if (env.onDistant) env.onDistant(sp); }
     }
   },

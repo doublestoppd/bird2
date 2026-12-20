@@ -197,9 +197,10 @@ function sunPos(t) { // returns {x,y} in [0,1] screen-ish sky space and elevatio
   return { u, x: lerp(0.95, 0.05, u), el: Math.sin(clamp(u) * PI), up: u > 0 && u < 1 };
 }
 // the time of day on the player's own clock, as a fraction of the day (6 am 0.25, noon 0.5, 6 pm 0.75)
-function localDayT() { const d = new Date(); return (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000) / 86400; }
+function localDayT() { const d = new Date(); return SEASON.warp((d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000) / 86400, d); } /* (warped so the real sunrise and sunset fall on the meadow's dawn and dusk: 04b) */
 function updateWorld(dt) {
   W.t += dt;
+  if (W.t % 60 < dt) SEASON.update(); /* the calendar moves on (a session left open for days turns with it) */
   if (W.realTime) { const T = localDayT(); if (T < W.dayT - 0.5) W.day++; W.dayT = T; } /* the player's own clock: their night is the meadow's night */
   else { const night = W.dayT < 0.2 || W.dayT > 0.83;
   W.dayT += dt / DAYLEN * (night ? 3.2 : 1);
@@ -208,14 +209,17 @@ function updateWorld(dt) {
   W.night = 1 - smoothstep(0.2, 0.27, W.dayT) * smoothstep(0.83, 0.76, W.dayT);
   W.sunUp = s.up; W.sunEl = s.el; W.sunX = s.x;
   W.light = clamp(1 - W.night * 0.85 - W.rain * 0.25);
-  // weather
+  // weather. In winter the wet spells fall as snow (W.snow: the share of it that is snow, from the season; 07d draws it),
+  // and come more often and linger longer than summer's showers; now and then only a light flurry
+  const wi = SEASON.at('winter'); W.snow = smoothstep(0.25, 0.75, wi);
   W.rainTimer -= dt;
   if (W.rainTimer < 0) {
-    if (W.rainTarget > 0) { W.rainTarget = 0; W.rainTimer = rnd(240, 600); }
-    else if (chance(0.45)) { W.rainTarget = rnd(0.35, 1); W.rainTimer = rnd(50, 140); }
-    else W.rainTimer = rnd(120, 300);
+    if (W.rainTarget > 0) { W.rainTarget = 0; W.rainTimer = rnd(240, 600) * (1 - 0.4 * wi); }
+    else if (chance(0.45 + 0.25 * wi)) { W.rainTarget = chance(0.4 * wi) ? rnd(0.2, 0.34) : rnd(0.35, 1) * (1 - 0.15 * wi); W.rainTimer = rnd(50, 140) * (1 + 0.7 * wi); } /* (a flurry stays under the 0.35 that sends the birds to shelter) */
+    else W.rainTimer = rnd(120, 300) * (1 - 0.3 * wi);
   }
-  if (SEARCH.has('rain')) W.rainTarget = 1;
+  if (SEARCH.has('rain') || SEARCH.has('snow')) W.rainTarget = 1;
+  if (SEARCH.has('dry')) { W.rainTarget = 0; W.rain = 0; } /* (for screenshots: clear weather) */
   W.rain = damp(W.rain, W.rainTarget, 0.12, dt);
   const baseWind = 0.18 + 0.22 * (0.5 + 0.5 * vnoise(W.t * 0.011)) + W.rain * 0.25;
   W.gust = Math.max(0, vnoise(W.t * 0.09 + 3) * 1.4 - 0.35) * (0.6 + W.rain);

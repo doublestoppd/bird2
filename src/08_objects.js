@@ -64,7 +64,7 @@ function bushUpdate(dt) {
   for (const an of Bush.anchors) {
     if (an.berry && (an.berry.removed || an.berry.bush !== an)) an.berry = null;
     if (!an.berry) { an.grow += dt / rnd(50, 110) * ecoFruitSet(an, dt); /* (15n: a flower waits for a bee) */ if (an.grow > 1) { an.grow = 0; const o = spawn('berry', an.x, an.y); o.bush = an; o.ripe = 0; an.berry = o; } }
-    else if (an.berry.ripe < 1) an.berry.ripe = Math.min(1, an.berry.ripe + dt / 40);
+    else if (an.berry.ripe < 1) an.berry.ripe = Math.min(1, an.berry.ripe + dt / 40 * (ECO.on ? 0.005 + 0.995 * seasonK('ripen') : 1)); /* (green all spring; they colour from late summer: 15p) */
     else ecoRipe(an, dt); /* (15n: an overripe berry drops) */
   }
 }
@@ -129,6 +129,11 @@ function physics(dt) {
     const light = o.def.light;
     if (light) { const w = windAt(o.x); o.vy = damp(o.vy + G * dt * 0.1, 28, 3, dt); o.vx = damp(o.vx, w * 40 + Math.sin(o.age * 3 + o.ph) * 18, 1.5, dt); o.av = Math.sin(o.age * 2.4 + o.ph) * 2; }
     else o.vy += G * dt;
+    // the frozen pond: things land on the ice and lie there (they don't sink through it)
+    if (Water.ice > 0.02 && isWater(o.x) && !o.inWater && Water.iceAt(o.x) && o.vy >= 0 && o.y + o.r >= W.waterY - 2) {
+      const v = o.vy; o.y = W.waterY - 2 - o.r; o.vy = v > 90 ? -v * 0.18 : 0; o.vx *= Math.exp(-1.2 * dt); o.av *= Math.exp(-3 * dt);
+      if (v > 90) Snd.peck(o.x, o.y, 'stone', clamp(v / 500, 0.15, 0.5));
+    }
     // water
     if (isWater(o.x) && o.y + o.r * 0.3 > W.waterY) {
       if (!o.inWater) { o.inWater = true; o.wet = 1; const v = Math.hypot(o.vx, o.vy); if (v > 60) { Snd.plunk(o.x, W.waterY, clamp(v / 400, 0.2, 1)); Water.disturb(o.x, v * 0.25 * (o.def.weight || 1)); Water.ripple(o.x, 0.6); for (let i = 0; i < 5; i++) Parts.add({ kind: 'drop', x: o.x, y: W.waterY, vx: rnd(-60, 60), vy: rnd(-200, -60), life: 1 }); World_onSound && World_onSound('plunk', o.x, o.y, 0.7, o); } }

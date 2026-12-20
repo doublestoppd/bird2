@@ -242,7 +242,8 @@ class Visitor {
     }
   }
   *runDrink() { // a sip at the pond's edge
-    const side = chance(0.5); let x = side ? W.wx0 + 4 : W.wx1 - 4; for (let k = 0; k < 30; k++) { const d = waterDepth(x); if (d > 0.5 && d < 3) break; x += (side ? 1 : -1) * 2; }
+    const side = Water.ice > 0.02 ? false : chance(0.5); let x = side ? W.wx0 + 4 : W.wx1 - 4; for (let k = 0; k < 30; k++) { const d = waterDepth(x); if (d > 0.5 && d < 3) break; x += (side ? 1 : -1) * 2; } /* (in a freeze, at the spring's open corner) */
+    if (Water.ice > 0.02 && Water.iceAt && Water.iceAt(x)) return;
     const sx = x - (side ? 1 : -1) * 6; if (!standable(sx, GROUND)) return; yield* this.flyTo({ surf: GROUND, x: sx }); this.F = side ? 1 : -1;
     for (let i = 0; i < rndi(2, 4); i++) { this.peck = 1; yield* this.wait(0.25); Water.ripple(x, 0.15); this.peck = -0.4; yield* this.wait(0.45); }
   }

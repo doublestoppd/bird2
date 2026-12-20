@@ -208,7 +208,7 @@ BEH({ name: 'eat', score: m => {
   yield* m.orient(o, alt && alt.arg);
   if (!(yield* m.fetch(o))) return;
   if (Hand.present && m.hand.d < m.tolerance() * 1.5 && m.mem.trust < 0.45) { const p = m.safePerch(Hand.x, Hand.y); yield* m.goTo(p.x, p.surf); }
-  if (m.d.hunger < 0.22 && o.type !== 'berry' && chance(0.7)) { yield* m.cacheHeld(); return; }
+  if (m.d.hunger < 0.22 + 0.2 * seasonK('hoard') && o.type !== 'berry' && chance(0.7)) { yield* m.cacheHeld(); return; } /* (in autumn they store more of what they find: 15p) */
   yield* m.eatHeld();
 } });
 BEH({ name: 'berries', score: m => {
@@ -261,7 +261,8 @@ BEH({ name: 'forage', lock: 4, score: m => (W.night > 0.6 || W.rain > 0.6) ? nul
   m.d.explore = clamp(m.d.explore - 0.2);
 } });
 BEH({ name: 'drink', score: m => m.d.thirst > 0.28 && W.night < 0.7 ? { s: m.d.thirst * 0.9 * (1 - m.e.fear) * (0.35 + 0.65 * m.near(2030, 1600)) } : null, run: function* (m) {
-  const b = m.b; const opts = [{ x: W.wx0 - 2, dir: 1 }, { x: W.wx1 + 2, dir: -1 }, { x: 1980, surf: SURFMAP.step, dir: chance(0.5) ? 1 : -1 }];
+  const b = m.b; let opts = [{ x: W.wx0 - 2, dir: 1 }, { x: W.wx1 + 2, dir: -1 }, { x: 1980, surf: SURFMAP.step, dir: chance(0.5) ? 1 : -1 }];
+  if (Water.ice > 0.02 && Water.iceAt) { opts = opts.filter(o => !Water.iceAt(o.x + o.dir * 22)); if (!opts.length) return; } /* (in a freeze, only where the water is open: 07_dynamic) */
   const o = Hand.present ? opts.sort((p, q) => Math.abs(q.x - Hand.x) - Math.abs(p.x - Hand.x))[0] : weightedPick(opts, p => 1 / (1 + Math.abs(p.x - b.x) / 200)); // usually the nearer bank
   let sx = o.surf ? o.x : o.x - o.dir * 12; const surf = o.surf || GROUND;
   if (!o.surf) for (let k = 0; k < 30 && !standable(sx, GROUND); k++) sx -= o.dir * 3;
@@ -409,13 +410,13 @@ BEH({ name: 'collect', score: m => {
   return best ? { s: bs, arg: best } : null;
 }, run: function* (m, o) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; yield* m.stashHeld(); } });
 BEH({ name: 'cache', score: m => { // a spare bit of food lying about: the nearest worth having, carried off and buried
-  if (m.d.hunger > 0.3 || W.night > 0.6) return null; let best = null, bs = 0;
+  if (m.d.hunger > 0.3 + 0.25 * seasonK('hoard') || W.night > 0.6) return null; let best = null, bs = 0; /* (the autumn urge to store overrides a little hunger) */
   for (const o of OBJS) { if (!hasFood(o) || o.type === 'berry' || !settled(o) || (Hand.present && dist(o.x, o.y, Hand.x, Hand.y) < m.tolerance())) continue;
     const s = (0.75 + clamp(m.likes(o), 0, 1) * 0.25) * m.near(o.x, 700); if (s > bs) { bs = s; best = o; } }
   return best ? { s: 0.25 * (1 - m.d.hunger) * (1 - m.e.fear) * (0.3 + 0.7 * bs), arg: best } : null;
 }, run: function* (m, o) { yield* m.orient(o); if (!(yield* m.fetch(o))) return; yield* m.cacheHeld(); } });
 BEH({ name: 'retrieve', score: m => { // dig up a store: the nearest one it remembers (a far one only when it is really hungry)
-  if (!m.mem.caches.length || m.d.hunger < 0.35 || W.night > 0.6) return null; let best = null, bs = 0;
+  if (!m.mem.caches.length || m.d.hunger < 0.35 - 0.15 * seasonK('cold') || W.night > 0.6) return null; let best = null, bs = 0; /* (in the cold the stores are what they live on) */
   for (const c of m.mem.caches) { const s = m.near(c.x, 900) * rnd(0.85, 1.15); if (s > bs) { bs = s; best = c; } }
   return { s: m.d.hunger * 0.75 * (1 - m.e.fear) * (0.35 + 0.65 * bs) * (m.d.hunger > 0.7 ? 1.2 : 1), arg: best };
 }, run: function* (m, c) {
@@ -517,7 +518,7 @@ BEH({ name: 'crackNut', lock: 6, score: m => {
       if (m.socShow) m.socShow('cracked', d.x, d.y, { r: 700 });
       const k = d.kernel; const p = m.spotNear(k.x, k.y, 14); if (p) yield* m.goTo(p.x, p.surf);
       if (chance(0.6)) yield* m.glanceViewer(1);
-      if (yield* m.fetch(k)) { if (m.d.hunger > 0.15 || chance(0.6)) yield* m.eatHeld(); else yield* m.cacheHeld(); }
+      if (yield* m.fetch(k)) { if (m.d.hunger > 0.15 + 0.25 * seasonK('hoard') || chance(0.6 - 0.35 * seasonK('hoard'))) yield* m.eatHeld(); else yield* m.cacheHeld(); }
       return;
     }
     sk.nut = Math.min(1, sk.nut + 0.02); m.e.frustr = clamp(m.e.frustr + 0.12);

@@ -42,7 +42,7 @@ function sunHead(s) { return flowerHead(s); }
 function drawEast(ctx) {
   const v = View; if (v.cx + v.hw < 3600) return;
   // ants over the anthill
-  if (W.night < 0.5 && onScreen(SCN.ants.x, groundAt(SCN.ants.x), 60)) { const { x, r } = SCN.ants, gy = groundAt(x) + 3; ctx.fillStyle = '#5b3a44';
+  if (W.night < 0.5 && SEASON.at('winter') < 0.5 /* (ants stay below ground in winter) */ && onScreen(SCN.ants.x, groundAt(SCN.ants.x), 60)) { const { x, r } = SCN.ants, gy = groundAt(x) + 3; ctx.fillStyle = '#5b3a44';
     for (let i = 0; i < 14; i++) { const u = (W.t * (0.05 + (i % 4) * 0.012) + i * 0.137) % 1, px = x - r + u * 2 * r * (i % 2 ? 1 : -1) + (i % 2 ? 0 : 2 * r), k = (px - x) / r, py = gy + 1 - ANT_H * Math.pow(Math.max(0, 1 - k * k), 0.75) * 0.97;
       ctx.beginPath(); ctx.ellipse(px, py, 1.3, 0.8, 0, 0, TAU); ctx.fill(); } }
   // water in the birdbath
@@ -126,7 +126,7 @@ const eastG = {
   ant() { return { name: 'ant', dur: rnd(1.6, 2.4), fn(b, u, T) { const k = Math.sin(u * PI * 5); T.crouch = 0.6; T.out = 0.5 + 0.3 * k; T.foldN = 0.55; T.droop = 0.5; T.tailA = -0.35; T.tailSp = 0.5; T.fluff = 0.6;
     T.headWorld = b.bodyToW(-4 + k * 6, 8); T.haOver = 1.2; T.lid = 0.4; } }; },
 };
-BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || !W.sunUp || m.e.fear > 0.3 || m.antT && m.t - m.antT < 700) ? null : { s: (0.1 + m.d.dirt * 0.5) * smoothstep(0.35, 0.9, W.sunEl) * nearFactor(m, SCN.ants.x) }, run: function* (m) { // a warm, still day's treat, now and then
+BEH({ name: 'anting', lock: 6, score: m => (!dryDay() || !W.sunUp || SEASON.at('winter') > 0.5 || m.e.fear > 0.3 || m.antT && m.t - m.antT < 700) ? null : { s: (0.1 + m.d.dirt * 0.5) * smoothstep(0.35, 0.9, W.sunEl) * nearFactor(m, SCN.ants.x) }, run: function* (m) { // a warm, still day's treat, now and then
   m.antT = m.t; const b = m.b, x = SCN.ants.x, side = b.x < x ? -1 : 1; yield* m.goTo(x + side * 34, GROUND); yield* m.face(x);
   m.lockGaze({ x, y: groundAt(x) - 10 }, 1.2, 2); yield* m.wait(rnd(0.6, 1.2));
   for (let i = 0; i < rndi(3, 6); i++) {

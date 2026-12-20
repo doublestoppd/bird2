@@ -27,7 +27,9 @@ function hiveInit() {
   for (let i = 0; i < BEE_N; i++) BEES.push({ st: 'in', t: rnd(0, 6), x: HIVE.ax, y: HIVE.ay + 40, vx: 0, vy: 0, F: 1, ph: rnd(TAU), lx: 0, ly: 0, fl: null, visits: 0, loop: 0, la: 0, r: rnd(25, 75), w: rnd(2, 4) * (chance(0.5) ? 1 : -1), s: rnd(0.9, 1.1) });
 }
 // how busy the hive is (0..1): bees fly in warmth and light, not at night or in the rain
-function beeActivity() { const d = W.dayT; return smoothstep(0.25, 0.4, d) * smoothstep(0.78, 0.64, d) * (1 - W.night) * (1 - smoothstep(0.12, 0.35, W.rain)); }
+function beeActivity() { const d = W.dayT; return smoothstep(0.25, 0.4, d) * smoothstep(0.78, 0.64, d) * (1 - W.night) * (1 - smoothstep(0.12, 0.35, W.rain)) * beeSeason(); }
+// the year (15p): busiest in summer, fewer in autumn, all at home in winter except, some days, one out in the noon sun
+function beeSeason() { const k = seasonK('bees'); if (k > 0.1) return k; const noon = Math.exp(-(((W.dayT - 0.5) / 0.05) ** 2)) * (1 - W.rain) * (W.day % 3 === 0 ? 1 : 0); return Math.max(k, 0.09 * noon); }
 // flowers the bees visit: the wildflowers and turf flowers of the near meadows
 let BEE_FL = null;
 function beeFlowers() {
@@ -80,7 +82,7 @@ function beeUpdate(dt) {
   if (HAND_ON && Hand.present && Hand.vis > 0.6 && H.pokeCD <= 0) { const [cx, cy] = hiveW(0, 30); if (Math.abs(Hand.x - cx) < 17 * HIVE_S && Math.abs(Hand.y - cy) < 26 * HIVE_S) beePoke(Hand.x, Hand.y, true); }
   // how many are out, and on the doorstep
   let out = 0, porch = 0; for (const b of BEES) { if (b.st === 'out' || b.st === 'sip') out++; else if (b.st === 'porch') porch++; }
-  const wantOut = Math.round(11 * A), wantPorch = W.night > 0.6 ? 0 : Math.round(3 * Math.max(A, 0.3 * (1 - W.night)) * (1 - W.rain));
+  const wantOut = Math.round(11 * A), wantPorch = W.night > 0.6 ? 0 : Math.round(3 * Math.max(A, 0.3 * (1 - W.night) * Math.min(1, beeSeason() * 3)) * (1 - W.rain)); /* (no one on the doorstep in winter) */
   const home = A < 0.05; // night, or rain: everyone in
   const [dx, dy] = hiveW(HIVE_DOOR[0], HIVE_DOOR[1]);
   H.relT = (H.relT || 0) - dt;

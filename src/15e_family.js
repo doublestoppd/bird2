@@ -72,7 +72,7 @@ function famUpdate(dt) {
   }
   { const J = roleOf('juv'); if (J) juvGrow(J, dt); } // the young one grows up
   let N = FAM.nest;
-  if ((!N || N.stage === 'empty') && FAM.bond > 0.7 && FAM.cool <= 0 && W.night < 0.3 && A && B) { pickNestSite(); FAM.nest = N = newNest(null); if (DEBUG) A.m.note('they start a nest'); } /* (a fresh site, so a fresh nest) */
+  if ((!N || N.stage === 'empty') && FAM.bond > 0.7 && FAM.cool <= 0 && W.night < 0.3 && A && B && seasonK('breed') > 0.5) { pickNestSite(); FAM.nest = N = newNest(null); seasonTally('nest.start'); chronicle('family: a new nest is begun in the breeding season (' + SEASON.name + ', bond ' + FAM.bond.toFixed(2) + ')'); if (DEBUG) A.m.note('they start a nest'); } /* (a fresh site, so a fresh nest; only from late winter to midsummer: 15p. A brood already under way when the season turns is seen through) */
   if (!N) return;
   const sit = nestSitter();
   FAM.bareT = !sit && (N.eggs > 0 && N.stage === 'incubate' || N.stage === 'rear' && N.chicks.some(c => c.g < 0.35)) ? (FAM.bareT || 0) + dt : 0;

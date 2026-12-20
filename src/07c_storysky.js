@@ -27,20 +27,33 @@ const SB_LAND = [[0, '#4a4c9a', 0.58], [0.19, '#4a4c9a', 0.55], [0.235, '#f2a7b5
 function sbLandTint(t) {
   for (let i = 0; i < SB_LAND.length - 1; i++) { const a = SB_LAND[i], b = SB_LAND[i + 1];
     if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); let c = mixRgb(hexToRgb(a[1]), hexToRgb(b[1]), u), k = lerp(a[2], b[2], u);
-      if (W.rain > 0.02) { c = mixRgb(c, [118, 128, 168], W.rain * 0.8); k = Math.max(k, W.rain * 0.32); } return [c, k]; } } /* rain: a cool slate-lilac sheet over the land */
+      const au = SEASON.at('autumn'); if (au > 0.01) { const g = au * sbGolden(t); if (g > 0.01) { c = mixRgb(c, [255, 196, 128], g * 0.6); k += g * 0.07; } } /* (autumn's late afternoons: a little more gold on the land) */
+      if (W.rain > 0.02) { const sn = W.snow || 0, wc = mixRgb([118, 128, 168], mixRgb([214, 220, 242], [110, 116, 168], W.night), sn); c = mixRgb(c, wc, W.rain * 0.8); k = Math.max(k, W.rain * lerp(0.32, 0.2, sn)); } return [c, k]; } } /* rain: a cool slate-lilac sheet over the land; snow: a paler, cooler one */
   return [hexToRgb('#4a4c9a'), 0.58];
+}
+// ---- the sky through the year (the table above is summer's) ----
+// Winter's sky is paler and cooler (less blush, a whiter horizon, a quieter blue overhead), most of all at midday; its
+// sunsets keep their colour. Autumn's late afternoon and sunset go golden. Spring is summer's sky.
+function sbGolden(t) { return smoothstep(0.56, 0.68, t) * smoothstep(0.81, 0.75, t); }
+const SB_WINTER = [[176, 200, 232], [222, 224, 242], [241, 241, 247], [226, 222, 240]], SB_WINTER_N = [[34, 42, 96], [50, 60, 118], [92, 100, 158], [72, 80, 138]], SB_GOLD = [[150, 176, 222], [242, 204, 184], [255, 220, 164], [252, 190, 146]];
+function sbSeasonSky(c, t) {
+  const wi = SEASON.at('winter'), au = SEASON.at('autumn'); if (wi + au < 0.01) return c;
+  if (wi > 0.01) { const dayN = smoothstep(0.2, 0.27, t) * smoothstep(0.83, 0.76, t), mid = smoothstep(0.27, 0.36, t) * smoothstep(0.72, 0.62, t), k = wi * (0.16 + 0.34 * mid);
+    c = c.map((x, i) => mixRgb(x, mixRgb(SB_WINTER_N[i], SB_WINTER[i], dayN), k)); }
+  if (au > 0.01) { const k = au * (0.08 + 0.42 * sbGolden(t)) * smoothstep(0.3, 0.45, t); if (k > 0.01) c = c.map((x, i) => mixRgb(x, SB_GOLD[i], k)); }
+  return c;
 }
 function sbSkyCols(t) {
   for (let i = 0; i < SB_SKYK.length - 1; i++) { const a = SB_SKYK[i], b = SB_SKYK[i + 1];
-    if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); return [1, 2, 3, 4].map(k => mixRgb(hexToRgb(a[k]), hexToRgb(b[k]), u)); } }
-  return SB_SKYK[0].slice(1).map(hexToRgb);
+    if (t >= a[0] && t <= b[0]) { const u = ease((t - a[0]) / (b[0] - a[0])); return sbSeasonSky([1, 2, 3, 4].map(k => mixRgb(hexToRgb(a[k]), hexToRgb(b[k]), u)), t); } }
+  return sbSeasonSky(SB_SKYK[0].slice(1).map(hexToRgb), t);
 }
 const SBSKY = { c: null, key: '', cx: 0, top: 0, mx: 0 };
 const SB_ARCS = 7;
 function sbSky(ctx, hy) {
   const v = View, s = Math.min(3, v.dpr), sw = v.sw, sh = v.sh;
   let [top, mid, bot, warm] = sbSkyCols(W.dayT);
-  if (W.rain > 0.02) { const gr = [150, 156, 190], k = W.rain * 0.7; top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); warm = mixRgb(warm, gr, k); }
+  if (W.rain > 0.02) { const sn = W.snow || 0, gr = mixRgb([150, 156, 190], mixRgb([214, 216, 236], [96, 98, 146], W.night), sn), k = W.rain * (0.7 - 0.1 * sn); /* (snow: a paler, cooler lilac-grey) */ top = mixRgb(top, gr, k); mid = mixRgb(mid, gr, k); bot = mixRgb(bot, gr, k); warm = mixRgb(warm, gr, k); }
   const sp = sunPos(W.dayT), skyX = u => sw * u - (v.cx - 1900) * layerZoom(0.03) * 0.03;
   const sunUp = sp.u > -0.05 && sp.u < 1.05, sx = sunUp ? skyX(sp.x) : sw * 0.5;
   // the dome: centred under the sun, well below the horizon; arcs from just above the land to past the top corners
