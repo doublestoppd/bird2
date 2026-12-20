@@ -779,6 +779,7 @@ function placeSnd() {
 // ---------- boot ----------
 function boot() {
   MEM = loadMem(); MEM.sessions++;
+  SEASON.init(); /* the season from the player's date and hemisphere (04b) */
   if (MEM.sessions > 1 && MEM.trust < 0) MEM.trust *= 0.7; // time apart softens a bad impression
   initDynamic(); Ambient.init(); Hand.init();
   bird = new Bird(MEM.voice); mind = new Mind(bird, MEM); bird.voice.heard = MEM.heard || {};
@@ -863,6 +864,6 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else back(); });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { SIG, REL, KNOW, FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { SEASON, SIG, REL, KNOW, FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }

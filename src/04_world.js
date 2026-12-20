@@ -197,9 +197,10 @@ function sunPos(t) { // returns {x,y} in [0,1] screen-ish sky space and elevatio
   return { u, x: lerp(0.95, 0.05, u), el: Math.sin(clamp(u) * PI), up: u > 0 && u < 1 };
 }
 // the time of day on the player's own clock, as a fraction of the day (6 am 0.25, noon 0.5, 6 pm 0.75)
-function localDayT() { const d = new Date(); return (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000) / 86400; }
+function localDayT() { const d = new Date(); return SEASON.warp((d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000) / 86400, d); } /* (warped so the real sunrise and sunset fall on the meadow's dawn and dusk: 04b) */
 function updateWorld(dt) {
   W.t += dt;
+  if (W.t % 60 < dt) SEASON.update(); /* the calendar moves on (a session left open for days turns with it) */
   if (W.realTime) { const T = localDayT(); if (T < W.dayT - 0.5) W.day++; W.dayT = T; } /* the player's own clock: their night is the meadow's night */
   else { const night = W.dayT < 0.2 || W.dayT > 0.83;
   W.dayT += dt / DAYLEN * (night ? 3.2 : 1);

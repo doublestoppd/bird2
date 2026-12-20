@@ -13,6 +13,10 @@ const STORY = {
   set(on) {
     if (on === this.on) return; this.on = on;
     if (typeof storyArt === 'function') storyArt(on); // the storybook's own palette and building blocks
+    this.repaint();
+  },
+  // redraw every cached piece of scenery (after the palettes change: the storybook turning on, or the season turning)
+  repaint() {
     for (const L of [MAIN, PROPS, LIMBS, BG.hills, BG.ridge, BG.forest, BG.mid, BG.near]) if (L) L.flush();
     if (typeof CROWN !== 'undefined' && CROWN.cache) { for (const e of CROWN.cache.values()) e.c.width = e.c.height = 0; CROWN.cache.clear(); CROWN.px = 0; }
     if (typeof FSPR !== 'undefined') { FSPR.length = 0; initFoliageSprites(); }
