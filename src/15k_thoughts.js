@@ -280,3 +280,7 @@ const Thoughts = {
   what(key) { const a = thAnimals().find(a => a.key === key); return !a ? null : a.asleep ? 'asleep' : a.kind === 'jay' ? thJay(a.o) : a.kind === 'sq' ? thSq() : thVis(a.o); }, /* what it would think now */
   S: THINK, icons: TH_ICONS, sprite: thSprite,
 };
+// ---- (emergent behaviour: the squirrel's, the visitors' new motives) ----
+Object.assign(TH_SQ, { recache: 'walnut', followJay: 'jay', handWait: 'hand', freeze: 'alarm', scoldOwl: 'alarm' });
+Object.assign(TH_VIS, { mobOwl: 'alarm' });
+{ const T0 = thSq; thSq = function () { const L = T0(); if (sqMind && sqMind.task && sqMind.task.name === 'flee' && sqMind.fleeWho && sqMind.fleeWho !== 'bird') for (const t of L) if (t.icon === 'jay' && t.why.startsWith('task')) t.icon = 'alarm'; return L; }; } /* (fleeing the owl or on an alarm: not the jay) */

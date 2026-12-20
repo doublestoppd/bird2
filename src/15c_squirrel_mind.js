@@ -9,6 +9,9 @@ function sqDefaultMemory() {
     caches: [], know: {}, skills: { gnaw: 0, tin: 0 }, anvil: null,
     bird: { fam: 0, val: 0, robbed: 0, stole: 0, chased: 0, mobbed: 0, played: 0, tails: 0 }, handTrust: 0,
     birdCaches: [], counts: { nuts: 0, cached: 0, recovered: 0, pilfered: 0, lost: 0, fakes: 0, kernels: 0 }, drives: null, pos: null,
+    // its social life (see 'the squirrel among the others' below): how far it trusts each caller's alarms, what each jay has
+    // done to it (or for it), and what the hand has done
+    soc: { calls: {}, jays: {}, hand: { fed: 0, scared: 0 }, recached: 0 },
   };
 }
 // The day as a squirrel lives it: out of the den a little after sunrise, busiest through the morning and again in the
@@ -43,6 +46,8 @@ class SqMind {
     this.bird = { d: 999, appr: 0, seen: false, threat: 0, prevD: 999 }; this.lastStartle = -99; this.vocalT = rnd(12, 30); this.notes = [];
     this.dug = []; // where it has dug recently (the bird may suspect it)
     this.side = 0; this.crossT = -999; this.eastT = -999; this.day = sqDay(); this.napDay = -1; // which side of the pond it is on, when it last crossed and was last over there; the day
+    q.relId = this.relId = 'squirrel'; this.socT = rnd(0.3); this.sigT = 0; this.scarce = 0; this.scarceT = 0; this.denHold = -1; this.pendAlarm = null; this.owlSeen = null; // (its social mind)
+    try { this.socLoad(); } catch (err) { console.error('sq soc load', err); }
   }
   // which side of the pond a place is on (0 the tree's, 1 the east); and how much an errand there appeals from here: the
   // far side is a trip it makes now and then, not back and forth: never straight back after crossing; the east draws it
@@ -77,7 +82,7 @@ class SqMind {
     let th = 0, startle = 0;
     if (B.seen && flying && d < 150) { const k = clamp((B.appr - 60) / 260) * clamp(1 - d / 150); if (aimed || mobbing) th = k * 1.6 + (sp > 200 && d < 70 ? 0.4 : 0); else startle = k * (1 - this.rel.fam * 0.7); }
     if (B.seen && d < 40 && !flying && bird.grounded && B.appr > 40) th = Math.max(th, 0.35);
-    th *= 1 - clamp(this.rel.val, 0, 1) * 0.5 - this.rel.fam * 0.15; if (mobbing && d < 220) th = Math.max(th, 0.4); if (mobbing && flying && d < 130) th = Math.max(th, 0.75 - this.rel.fam * 0.15);
+    th *= 1 - clamp(this.rel.val, 0, 1) * 0.5 - this.rel.fam * 0.15; { const J = this.jrel(); th *= 1 + J.fear * 0.7 - Math.max(0, J.like) * 0.3; startle *= 1 + J.fear * 0.6; } /* (this jay in particular: one that has mobbed it looms larger) */ if (mobbing && d < 220) th = Math.max(th, 0.4); if (mobbing && flying && d < 130) th = Math.max(th, 0.75 - this.rel.fam * 0.15);
     if (startle > 0.4 && this.t - this.lastStartle > 2) { this.lastStartle = this.t; this.e.surprise = 0.7; q.flick(0.8); q.sp.hip.kick(-40); this.e.fear = clamp(this.e.fear + startle * 0.15); }
     B.threat = th; this.rel.fam = Math.min(1, this.rel.fam + (B.seen && d < 400 ? dt * 0.0015 : 0));
   }
@@ -85,12 +90,12 @@ class SqMind {
   perceiveHand(dt) {
     const q = this.q, h = this.hand || (this.hand = { d: 999, appr: 0, prevD: 999, calmT: 0 });
     if (typeof Hand === 'undefined' || !Hand.present || Hand.vis < 0.3 || (q.inDen && q.peek < 0.3)) { h.d = 999; h.prevD = 999; h.appr = 0; return; }
-    const d = dist(Hand.x, Hand.y, q.headW[0], q.headW[1]); if (h.prevD < 900) h.appr = damp(h.appr, (h.prevD - d) / Math.max(dt, 1e-3), 8, dt); h.prevD = d; h.d = d;
-    const tr = clamp(this.mem.handTrust || 0), tol = lerp(230, 60, tr) * (1.2 - this.P.bold * 0.4) * (1 + this.e.fear * 0.6);
+    const d = dist(Hand.x, Hand.y, q.headW[0], q.headW[1]); if (h.prevD < 900) h.appr = damp(h.appr, ((Hand.vx || 0) * (q.headW[0] - Hand.x) + (Hand.vy || 0) * (q.headW[1] - Hand.y)) / Math.max(d, 1), 8, dt); h.prevD = d; h.d = d; /* (how fast the hand itself comes at it: its own running up to a hand is no threat) */
+    const tr = clamp(this.mem.handTrust || 0), hr = REL.get(q, 'hand'), tol = lerp(230, 60, tr) * (1.2 - this.P.bold * 0.4) * (1 + this.e.fear * 0.6) * (1 - 0.4 * clamp(hr.like) + 0.4 * hr.fear); /* (a hand that has fed it may come nearer; one that has grabbed at it, less near) */
     const fast = Hand.speed > 170 - tr * 80 || h.appr > 90 - tr * 40;
     if (d < tol && (fast || d < tol * 0.45) && !(this.task && this.task.pri >= 9) && this.t - (this.handStartle || -9) > 1.5) {
       this.handStartle = this.t; this.e.fear = clamp(this.e.fear + 0.5); this.e.surprise = 1; q.flick(1.3);
-      this.mem.handTrust = clamp(tr - 0.03, -1, 1); if (q.held && chance(0.6)) q.drop(0, -40); this.flee(Hand.x, Hand.y, fast ? 0.8 : 0.6, 'hand'); return;
+      this.mem.handTrust = clamp(tr - 0.03, -1, 1); if (q.held && chance(0.6)) q.drop(0, -40); this.handScared(fast); this.flee(Hand.x, Hand.y, fast ? 0.8 : 0.6, 'hand'); return;
     }
     if (d < 420 && Hand.speed < 60 && this.e.fear < 0.3) { h.calmT += dt; this.mem.handTrust = clamp(tr + dt * 0.0015, -1, 0.8); } else h.calmT = 0;
     if (d < tol * 1.6) this.e.wary = clamp(this.e.wary + dt * 0.1);
@@ -108,16 +113,23 @@ class SqMind {
   hearBird(type, x, y) { // the bird's calls: alarms make it take cover, scolding at it makes it angry or scared
     const q = this.q, d = dist(x, y, q.x, q.y); if (d > 900) return;
     if (type === 'alarm' || type === 'squawk') {
-      const mine = mind && mind.task && mind.task.name === 'mobSquirrel';
-      this.e.fear = clamp(this.e.fear + (mine ? 0.25 : 0.4) * (1 - this.P.bold * 0.5)); this.lockGaze({ x, y }, 1.2, 2); q.flick(1);
-      if (!mine && this.e.fear > 0.45 && !(this.task && this.task.pri >= 9) && !q.inDen) this.flee(x, y, 0.6);
+      const tn = mind && mind.task ? mind.task.name : '', f = typeof memberOf === 'function' && memberOf(bird), cm = mind, cb = bird;
+      // what the call is about, as far as anyone can tell from where the caller is, what it is doing and looking at
+      const near = (px, py, r) => dist(px, py, x, y) < r, H = typeof Hand !== 'undefined' && Hand.present && Hand.vis > 0.3;
+      const mine = /Squirrel$/.test(tn) || tn === 'evade' || (cm && cm.att && cm.att.kind === 'sq') || (cm && cm.gazeLock && cm.gazeLock.target === 'sq' && cm.gazeLock.until > cm.t);
+      const about = mine ? 'squirrel' : tn === 'mobOwl' || (typeof OWL !== 'undefined' && OWL.here && near(OWL.x, OWL.y, 500)) ? 'owl' : H && near(Hand.x, Hand.y, 260) ? 'hand' : null;
+      // (the jay's call goes out into the world as a signal for the others too, unless the jay's own mind has already put one there)
+      this.later(0.3, () => { if (!SIG.list.some(g => (g.from === cb || g.from === cm) && W.t - g.t < 1.2 && (g.kind === 'alarm' || g.kind === 'scold'))) SIG.emit('alarm', x, y, cb, { about, s: type === 'squawk' ? 0.7 : 1, life: 5, data: { bridge: 1 } }); });
+      if (mine) { this.e.fear = clamp(this.e.fear + 0.25 * (1 - this.P.bold * 0.5)); this.lockGaze({ x, y }, 1.2, 2); q.flick(1); if (f) this.spotted = { by: jayKey(f), t: this.t }; return; } /* (about itself: it has been seen) */
+      this.jayCallT = this.t; this.onAlarm({ kind: 'alarm', x, y, s: type === 'squawk' ? 0.8 : 1, about, data: null }, f ? jayKey(f) : 'jay');
     } else if (type === 'rattle' && d < 350) { if (this.P.bold > 0.5) this.e.anger = clamp(this.e.anger + 0.15); else this.e.fear = clamp(this.e.fear + 0.12); this.lockGaze({ x, y }, 1, 1); }
     else if (d < 500 && chance(0.4)) this.lockGaze({ x, y }, 0.8, 1);
   }
   sawCache(who, o, x) { // the bird buried something
     if (who !== 'bird' || !this.bird.seen || this.bird.d > 480 || this.q.sleeping > 0.5) return;
-    const watching = this.att === 'bird' || chance(0.5 + this.P.curious * 0.3); if (!watching) return;
-    this.mem.birdCaches.push({ id: o.id, x: x + rnd(-6, 6), t: Date.now() }); if (this.mem.birdCaches.length > 6) this.mem.birdCaches.shift();
+    const f = typeof memberOf === 'function' && memberOf(bird), by = f ? jayKey(f) : null, src = by ? this.jr(by).src : 0; // (a jay whose caches have paid off before gets watched closely)
+    const watching = this.att === 'bird' || (this.task && this.task.name === 'followJay') || chance(0.5 + this.P.curious * 0.3 + src * 0.3); if (!watching) return;
+    this.mem.birdCaches.push({ id: o.id, x: x + rnd(-6, 6), t: Date.now(), by }); if (this.mem.birdCaches.length > 6) this.mem.birdCaches.shift(); socCount('sq.sawJayCache');
     this.lockGaze({ x, y: groundAt(x) }, 1.5, 2); if (DEBUG) this.note('saw the bird bury something at ' + Math.round(x));
   }
   // ---- emotions → body ----
@@ -135,15 +147,17 @@ class SqMind {
     if ((this.task && this.task.pri >= 9) || (q.inDen && q.peek < 0.3)) return;
     if (B.threat > 0.55 && this.t - this.lastStartle > 1.2) {
       this.lastStartle = this.t; this.e.fear = clamp(this.e.fear + B.threat * 0.6); this.e.surprise = 1; q.flick(1.3); q.sp.hip.kick(-60); q.sp.ears.kick(-8);
-      if (mind && mind.task && mind.task.name === 'mobSquirrel') this.rel.val = clamp(this.rel.val - 0.03, -1, 1);
+      if (mind && mind.task && mind.task.name === 'mobSquirrel') { this.rel.val = clamp(this.rel.val - 0.03, -1, 1); this.jayDid('mobbed', { fear: 0.06, like: -0.03 }); }
       if (q.held && chance(0.5)) { const o = q.drop(rnd(-40, 40), -60); if (o) this.lostTo = { o, t: this.t }; }
       if (this.e.fear > 0.5 || q.loc.k === 's' && q.loc.s === GROUND) this.flee(bird.cx, bird.cy, B.threat);
       else this.startTask('standoff', this.runStandoff(), 8);
     }
   }
-  flee(x, y, s, who = 'bird') { this.startTask('flee', this.runFlee(x, y, s, who), 9); }
-  *runFlee(x, y, s, who) {
-    const q = this.q; this.say(s > 0.7 ? 'chuk' : 'chatter', { n: rndi(3, 5) });
+  flee(x, y, s, who = 'bird', hop = 0) { this.startTask('flee', this.runFlee(x, y, s, who, hop), 9); }
+  *runFlee(x, y, s, who, hop = 0) {
+    const q = this.q; this.fleeWho = who; this.say(s > 0.7 ? 'chuk' : 'chatter', { n: rndi(3, 5) });
+    // its alarm is a signal for everyone about: a bark and a flag of the tail, about whatever sent it running
+    if (who !== 'alarm' || (s > 0.6 && hop < 2)) this.sigAlarm(who === 'bird' ? 'jay' : who === 'alarm' ? this.relayAbout : who, s, hop);
     if (q.held && chance(0.6)) q.drop(0, -30);
     // already safe in the hollow: duck down and stay put
     if (q.loc.k === 'd' || q.inDen) { q.peekT = 0; yield* this.wait(rnd(3, 6)); q.peekT = 1; yield* this.wait(rnd(2, 4)); return; }
@@ -156,8 +170,8 @@ class SqMind {
       yield* this.goTo(tgt, { fast: true });
     } else if (s > 0.75 || this.e.fear > 0.7) yield* this.goTo({ k: 'd' }, { fast: true });
     else yield* this.goTo({ k: 't', y: clamp(q.y - rnd(100, 220), SQNAV.top + 20, SQNAV.base - 60) }, { fast: true });
-    const H = typeof Hand !== 'undefined' ? Hand : null, foe = who === 'hand' && H ? { get x() { return H.x; }, get y() { return H.y; } } : 'bird';
-    const near = () => who === 'hand' ? !!(this.hand && this.hand.d < 520) : this.bird.seen && this.bird.d < 400;
+    const H = typeof Hand !== 'undefined' ? Hand : null, foe = who === 'hand' && H ? { get x() { return H.x; }, get y() { return H.y; } } : who === 'owl' && typeof owlHead === 'function' ? owlHead() : who === 'alarm' ? { x, y } : 'bird';
+    const near = () => who === 'hand' ? !!(this.hand && this.hand.d < 520) : who === 'owl' ? typeof OWL !== 'undefined' && OWL.here && dist(OWL.x, OWL.y, q.x, q.y) < 520 : who === 'alarm' ? false : this.bird.seen && this.bird.d < 400;
     this.lockGaze(foe, 3, 3);
     if (this.q.inDen) { // ducked down; then a look out, and a few barks at it from the doorway if it is still there
       this.q.peekT = 0; yield* this.wait(rnd(2, 5)); this.q.peekT = 1; yield* this.wait(rnd(0.8, 1.5));
@@ -305,6 +319,7 @@ class SqMind {
     q.paws = 1; const end = this.t + dur; const g = q.gesture('chew', dur, SG.chew(dur).fn);
     while (this.t < end) { if (q.held !== o) { g.done = true; return false; } if (chance(0.12)) { Sqs.gnaw(q.mouthW[0], q.mouthW[1], 0.5); if (chance(0.3)) Parts.add({ kind: 'crumb', x: q.mouthW[0], y: q.mouthW[1], vx: rnd(-30, 30), vy: rnd(-40, 10), life: 1.5, c: '#d8c690' }); } o.a += 0.05; yield; }
     if (q.held === o) { q.held = null; o.held = null; removeObj(o); }
+    if (o.droppedBy === 'hand' || o.fromHand) this.fedByHand(o);
     this.d.hunger = clamp(this.d.hunger - (o.type === 'kernel' ? 0.4 : o.food * 1.6)); this.e.joy = clamp(this.e.joy + 0.12); this.know(o.type).edible = true;
     if (o.type === 'kernel') this.mem.counts.kernels++;
     if (chance(0.4)) yield* this.doG(SG.groom(rnd(1, 2)));
@@ -324,7 +339,7 @@ class SqMind {
     g.done = true; if (q.held !== o) return false;
     q.held = null; o.held = null; removeObj(o); this.mem.counts.nuts++; sk.gnaw = Math.min(1, sk.gnaw + 0.08);
     for (const sx of [-1, 1]) spawn('shell', q.mouthW[0] + sx * 3, q.mouthW[1] + 2, { vx: sx * rnd(20, 60), vy: rnd(-80, -30) });
-    const k = spawn('kernel', q.mouthW[0], q.mouthW[1], {}); q.grab(k); q.paws = 1;
+    const k = spawn('kernel', q.mouthW[0], q.mouthW[1], {}); q.grab(k); q.paws = 1; if (o.droppedBy === 'hand' || o.fromHand) k.fromHand = true;
     this.e.joy = clamp(this.e.joy + 0.2); if (chance(0.3)) this.say('muk');
     return yield* this.eatHeld();
   }
@@ -333,23 +348,30 @@ class SqMind {
     const q = this.q, o = q.held; if (!o) return false;
     for (let attempt = 0; attempt < 3; attempt++) {
       let best = null, bs = -1e9;
-      for (let i = 0; i < 6; i++) { const x = q.x > 2094 ? (chance(0.5) ? rnd(2560, 3150) : rnd(4150, 5600)) : chance(0.55) ? rnd(200, 1080) : rnd(1080, 1660); if (!sqStandable(x, GROUND)) continue; const bd = this.bird.seen ? Math.abs(x - bird.cx) : 600; const old = this.mem.caches.some(c => Math.abs(c.x - x) < 30);
-        const s = Math.min(bd, 500) * (0.5 + this.rel.robbed * 0.2) - Math.abs(x - q.x) * 0.25 - (old ? 180 : 0) + rnd(0, 120); if (s > bs) { bs = s; best = x; } }
+      const W0 = this.watchers(600), theft = KNOW.m.squirrel || [];
+      for (let i = 0; i < 6; i++) { const x = q.x > 2094 ? (chance(0.5) ? rnd(2560, 3150) : rnd(4150, 5600)) : chance(0.55) ? rnd(200, 1080) : rnd(1080, 1660); if (!sqStandable(x, GROUND)) continue; let bd = this.bird.seen ? Math.abs(x - bird.cx) : 600; for (const w of W0) bd = Math.min(bd, Math.abs(x - w.f.b.cx) / (0.6 + w.w * 0.4)); const old = this.mem.caches.some(c => Math.abs(c.x - x) < 30);
+        let s = Math.min(bd, 500) * (0.5 + this.rel.robbed * 0.2) - Math.abs(x - q.x) * 0.25 - (old ? 180 : 0) + rnd(0, 120);
+        for (const e of theft) if (e.what === 'theft' && Math.abs(e.x - x) < 90) s += e.v * 260; /* (not where its caches have been stolen before) */
+        if (s > bs) { bs = s; best = x; } }
       if (best === null) return false;
       if (!(yield* this.goTo({ k: 's', s: GROUND, x: best }))) return false;
       // look round: is it being watched?
       yield* this.doG(SG.alert(rnd(0.5, 0.9))); this.lockGaze('bird', 0.6, 2); yield* this.wait(0.3);
-      const watched = typeof bird !== 'undefined' && bird && this.bird.seen && this.bird.d < 420 && mind && mind.task && mind.task.name !== 'sleep';
-      if (watched && attempt < 2 && chance(clamp(0.15 + this.rel.robbed * 0.3 + this.rel.stole * 0.05))) {
+      // who is watching, and what has each of them done before? A known thief close by makes it pretend, or take the nut
+      // somewhere else; a jay that has only ever sat about makes little difference
+      const Wt = this.watchers(420), risk = Wt.reduce((a, w) => a + w.w, 0), worst = Wt.reduce((a, w) => !a || w.w > a.w ? w : a, null), who = worst ? worst.key : '';
+      if (Wt.length && attempt < 2 && chance(clamp(0.06 + risk * 0.32 + this.rel.robbed * 0.03 - this.scarce * 0.1))) {
         // a feint: dig, pretend to bury, keep the nut and go elsewhere
         const site = q.x + q.F * 12; yield* this.doG(SG.dig(rnd(1.2, 1.8), site)); this.mem.counts.fakes++; this.dug.push({ x: site, t: this.t }); if (this.dug.length > 8) this.dug.shift();
+        socCount('sq.fakeCache'); chronicle('squirrel fakes a burial at x=' + Math.round(site) + ': ' + who + ' watching (thefts ' + (worst ? worst.thief : 0) + ', risk ' + risk.toFixed(2) + ')');
         if (DEBUG) this.note('fake cache: the bird is watching'); World_onCache && World_onCache('sqFake', o, site); continue;
       }
+      if (worst && worst.thief >= 2 && worst.d < 260 && attempt < 2 && chance(0.6)) { socCount('sq.carryOff'); chronicle('squirrel carries its ' + o.type + ' away from ' + who + '\'s eyes (thefts ' + worst.thief + ')'); yield* this.doG(SG.alert(rnd(0.4, 0.8))); continue; }
       const site = q.x + q.F * 12; if (!sqStandable(site, GROUND)) continue;
       yield* this.doG(SG.dig(rnd(1.3, 2), site)); if (q.held !== o) return false;
       const ob = q.drop(); ob.x = site; ob.y = groundAt(site) - 1; ob.vx = ob.vy = 0; ob.cached = 1; ob.rest = true; ob.cacheOwner = 'sq';
       yield* this.doG(SG.dig(0.6, site)); for (let i = 0; i < 3; i++) Parts.add({ kind: 'leaf', x: site + rnd(-5, 5), y: groundAt(site) - 2, vx: 0, vy: 0, a: rnd(TAU), av: 0, ph: rnd(TAU), life: 30, c: pick(['#9a6a32', '#b88a3a', '#7a5a2a']), landed: true });
-      this.mem.caches.push({ id: ob.id, x: site + rnd(-8, 8), t: Date.now() }); if (this.mem.caches.length > 10) { const old = this.mem.caches.shift(), q2 = OBJS.find(q2 => q2.id === old.id && q2.cached && q2.cacheOwner === 'sq'); if (q2) { q2.cached = 0; q2.rest = false; } }
+      this.mem.caches.push({ id: ob.id, x: site + rnd(-8, 8), t: Date.now(), seen: Wt.length ? Wt.map(w => w.key) : undefined, risk: Wt.length ? +risk.toFixed(2) : undefined }); if (this.mem.caches.length > 10) { const old = this.mem.caches.shift(), q2 = OBJS.find(q2 => q2.id === old.id && q2.cached && q2.cacheOwner === 'sq'); if (q2) { q2.cached = 0; q2.rest = false; } }
       this.mem.counts.cached++; this.d.hoard = clamp(this.d.hoard - 0.35); this.e.content = clamp(this.e.content + 0.06);
       World_onCache && World_onCache('sq', ob, site);
       return true;
@@ -376,20 +398,22 @@ class SqMind {
     if (!(yield* this.goTo({ k: 's', s: GROUND, x: k.x + (q.x < k.x ? -SQ_REACH : SQ_REACH) }, { fast: true }))) return;
     if (k.removed || k.held) { this.e.frustr = clamp(this.e.frustr + 0.2); this.say('chatter', { dur: 0.6 }); return; }
     if (!(yield* this.fetch(k))) return;
-    this.rel.stole++; this.e.joy = clamp(this.e.joy + 0.3); this.mem.skills.gnaw = this.mem.skills.gnaw; if (DEBUG) this.note('stole a kernel from the bird');
+    this.rel.stole++; this.e.joy = clamp(this.e.joy + 0.3); if (DEBUG) this.note('stole a kernel from the bird');
+    { const f = typeof memberOf === 'function' && memberOf(bird); if (f) { const J = this.jr(jayKey(f)); J.src = clamp(J.src + 0.15 * (1 - J.src)); socCount('sq.grabKernel'); chronicle('squirrel snatches the kernel ' + jayKey(f) + ' just cracked (that jay as a food source ' + J.src.toFixed(2) + ')'); } }
     if (mind && mind.onSquirrelTook) mind.onSquirrelTook(k);
     const p = this.pickSpot('perch', p => Math.min(300, dist(p.x, this.locY(p), bird.cx, bird.cy)) * 0.6 - dist(p.x, this.locY(p), q.x, q.y) * 0.3); if (p) yield* this.goTo(p, { fast: true });
     if (q.held === k) yield* this.eatHeld();
   }
   // ---- events from the bird ----
   onRobbed(o) { // the bird snatched something from it
-    this.rel.robbed++; this.rel.val = clamp(this.rel.val - 0.12, -1, 1); this.e.anger = clamp(this.e.anger + 0.6); this.e.surprise = 1; this.q.flick(1.4);
+    this.rel.robbed++; this.jayDid('stole', { like: -0.2, fear: 0.05 }, 'snatched its ' + o.type); this.rel.val = clamp(this.rel.val - 0.12, -1, 1); this.e.anger = clamp(this.e.anger + 0.6); this.e.surprise = 1; this.q.flick(1.4);
     this.say('chatter', { dur: 1.4 }); this.later(0.6, () => { if (!(this.task && this.task.pri >= 8) && this.P.bold > 0.35) this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'robbed'), 7); });
   }
   onCacheRaided(o) { // it saw the bird dig up one of its caches
     const c = this.mem.caches.find(c => c.id === o.id); if (c) this.mem.caches.splice(this.mem.caches.indexOf(c), 1);
     if (!this.bird.seen || this.bird.d > 520 || this.q.sleeping > 0.5) return;
     this.rel.robbed++; this.rel.val = clamp(this.rel.val - 0.12, -1, 1); this.e.anger = clamp(this.e.anger + 0.55); this.lockGaze('bird', 2.5, 3); this.q.flick(1.3);
+    this.jayDid('raided', { like: -0.2, fear: 0.03 }, 'dug up its cache'); KNOW.note(this.q, 'theft', o.x, groundAt(o.x), -1);
     this.later(0.2, () => this.say('chatter', { dur: 1.4 })); if (DEBUG) this.note('saw the bird dig up its cache');
     if (this.P.bold + this.e.anger * 0.4 > 0.6 && !(this.task && this.task.pri >= 8)) this.later(0.8, () => { if (!(this.task && this.task.pri >= 8)) this.startTask('chaseBird', SQB.find(b => b.name === 'chaseBird').run(this, 'robbed'), 7); });
   }
@@ -404,7 +428,7 @@ class SqMind {
     this.t += dt; const q = this.q;
     if (q.loc.k !== 'a' && !(q.loc.k === 's' && sqCross().some(c => c[0] === q.loc.s))) { const sd = q.loc.k === 's' ? this.sideOf(q.x) : 0; if (sd !== this.side) { this.side = sd; this.crossT = this.t; } } if (this.side) this.eastT = this.t;
     this.day = sqDay(); if (W.day !== this.napDay) { this.napDay = W.day; this.napToday = chance(0.4); } // some days it naps in the den at midday, others out on a branch
-    this.updateDrives(dt); this.perceive(dt); this.perceiveHand(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
+    this.updateDrives(dt); this.perceive(dt); this.perceiveHand(dt); this.social(dt); this.reflexes(dt); this.updateEmotion(dt); this.attention(dt); this.decide(dt); this.stepTask(); this.runTimers(); this.ambientVocal(dt);
     q.peek = damp(q.peek, q.inDen ? (q.peekT || 0) : 0, 3, dt);
     // uneasy, it keeps flicking its tail even while it sits still
     if (this.e.wary > 0.45 && !q.action && q.loc.k !== 'd' && q.flickT <= 0 && chance(dt * (this.e.wary - 0.3) * 1.5)) q.flick(0.35 + this.e.wary * 0.4);
@@ -412,6 +436,129 @@ class SqMind {
     if (this.bird.seen && this.bird.d < 420 && this.e.fear < 0.2 && this.e.anger < 0.2) this.rel.val = clamp(this.rel.val + dt * 0.0009, -1, 0.6);
   }
 }
+
+// ---------- the squirrel among the others: whose alarms it trusts, who steals from it, who feeds it ----------
+// Everything here comes from what actually happens to it. It hears the alarms of the jays and the small birds (and the
+// signals the world carries: SIG), weighs each by how often that caller has been right before (it checks for itself
+// afterwards: an owl, the hand, a jay diving; a caller that keeps crying wolf stops being heeded), and freezes, edges to
+// the trunk or bolts; its own alarm (a bark and a flag of the tail) goes out into the world for the others in turn. It
+// keeps an account of each jay (REL, and a small ledger saved with it): which one robbed it, dug up its caches, mobbed it,
+// and which one's caches or kernels have fed it; it fakes or moves its burials when a known thief is watching, comes back
+// later to re-bury a nut a jay saw it hide, follows a jay that has proved a good source of food, and comes to wait under
+// a hand that has fed it. When food runs short it grows bolder. It notices the owl at first light, barks at it, and from
+// a safe height chatters at it with the small birds.
+const SOCN = {}; const socCount = k => { SOCN[k] = (SOCN[k] || 0) + 1; }; // (counts of each social event, for testing: window.__soc)
+if (typeof window !== 'undefined') window.__soc = SOCN;
+let SQ_UID = 0;
+const jayKey = f => 'jay:' + (f.role === 'main' || f.role === 'mate' ? f.role : f.role + (f.b.uid || (f.b.uid = 900 + (++SQ_UID))));
+const jayByKey = k => typeof FLOCK === 'undefined' ? null : FLOCK.find(f => f.m && jayKey(f) === k) || null;
+// who gave a signal, as a listener tells them apart: a jay by name, a small bird by its kind, otherwise its kind of thing
+function callerKey(from) {
+  if (!from) return 'other'; if (typeof from === 'string') return from;
+  if (typeof SQ !== 'undefined' && from === SQ) return 'squirrel'; if (typeof OWL !== 'undefined' && from === OWL) return 'owl';
+  if (from.S && from.kind && VSPEC[from.kind]) return from.kind;
+  const f = typeof FLOCK !== 'undefined' && FLOCK.find(f => f.b === from || f.m === from); if (f) return jayKey(f);
+  return from.kind || from.role || 'other';
+}
+const SQ_HEAR = ['alarm', 'scold', 'flee', 'hunt', 'song', 'food'];
+const SQ_DANGER = { owl: 0.95, hawk: 1, 'cat-like': 1, cat: 1, hand: 0.6, jay: 0.22, sound: 0.35, squirrel: 0 };
+Object.assign(SqMind.prototype, {
+  // its ledger on one jay (by key; by default the one it is dealing with now), and its feelings toward that jay (REL)
+  jr(k) { if (!k) { const f = typeof memberOf === 'function' && typeof bird !== 'undefined' && bird && memberOf(bird); k = f ? jayKey(f) : 'jay:main'; }
+    const J = this.mem.soc.jays; return J[k] || (J[k] = { stole: 0, raided: 0, mobbed: 0, chasedOff: 0, src: 0 }); },
+  jrel(b) { b = b || (typeof bird !== 'undefined' ? bird : null); const f = b && typeof memberOf === 'function' && memberOf(b); return f ? REL.get(this.q, jayKey(f)) : { fam: 0, like: 0, fear: 0 }; },
+  jayDid(what, d, note, key) { const f = key ? jayByKey(key) : typeof memberOf === 'function' && typeof bird !== 'undefined' && bird && memberOf(bird); const k = key || (f ? jayKey(f) : 'jay:main');
+    const J = this.jr(k); J[what] = (J[what] || 0) + 1; socCount('sq.jay.' + what);
+    if (f) { const r = REL.add(this.q, k, Object.assign({ fam: 0.05 }, d), note || what); if (what === 'stole' || what === 'raided') chronicle('squirrel: ' + k + ' ' + (note || what) + ' → distrust ' + (-r.like).toFixed(2) + ', thefts ' + (J.stole + J.raided)); } },
+  // the jays that are looking its way just now, each weighed by what it has done before
+  watchers(r = 450) { const q = this.q, L = []; if (typeof FLOCK === 'undefined') return L;
+    for (const f of FLOCK) { if (!f.m || f.role === 'leaver') continue; const b = f.b, m = f.m, d = dist(b.cx, b.cy, q.x, q.y); if (d > r || (m.task && m.task.name === 'sleep')) continue;
+      const looking = (m.att && m.att.kind === 'sq') || (m.task && /Squirrel$/.test(m.task.name)) || (sign(q.x - b.cx) === b.F && d < 300); if (!looking) continue;
+      const key = jayKey(f), J = this.jr(key), thief = J.stole + J.raided, sp = this.spotted && this.spotted.by === key && this.t - this.spotted.t < 30;
+      L.push({ f, d, key, thief, w: 0.2 + Math.min(3, thief) * 0.25 + (sp ? 0.25 : 0) + Math.max(0, -REL.get(q, key).like) * 0.3 }); }
+    return L; },
+  // ---- every quarter of a second or so: listen, check what it heard against what it sees, look out for the owl ----
+  social(dt) {
+    this.socT -= dt; if (this.socT > 0) return; this.socT = rnd(0.22, 0.32);
+    try { this.listen(); this.validate(); this.owlWatch(); if (this.t > this.scarceT) { this.scarceT = this.t + 5; this.scarceUpd(); for (const k in this.mem.soc.jays) { const J = this.mem.soc.jays[k]; J.src *= 0.9985; } } } catch (err) { console.error('sq social', err); } /* (a jay's worth as a source fades unless renewed: ~half in an hour) */
+  },
+  listen() {
+    const q = this.q, asleep = q.sleeping > 0.5, L = SIG.near(q.x, q.y, 750, SQ_HEAR, 2); let best = null, bi = 0, bk = '';
+    for (const g of L) { if (g.t <= this.sigT || g.from === q) continue; const ck = callerKey(g.from);
+      if (g.about === 'owl' && (g.kind === 'hunt' || g.kind === 'song') && dist(g.x, g.y, SQNAV.den.x, SQNAV.den.y) < (g.kind === 'hunt' ? 450 : 300) && W.night > 0.3) { // the owl, heard from the den in the night
+        KNOW.note(q, 'danger', g.x, g.y, -0.6); if (this.denHold < this.t + 30 && chance(1.1 - this.P.bold)) { this.denHold = this.t + rnd(40, 90); this.denHeldBy = 'it heard the owl ' + (g.kind === 'hunt' ? 'hunting' : 'hooting') + ' near its tree in the night'; socCount('sq.heardOwl'); } continue; }
+      if (asleep) continue;
+      if (g.kind === 'food') { this.heardFood = { g, ck, t: this.t }; continue; }
+      if (g.about === 'squirrel') { if (ck.startsWith('jay:')) this.spotted = { by: ck, t: this.t }; continue; } // about itself: it has been seen
+      if (ck.startsWith('jay:') && this.t - (this.jayCallT || -9) < 1.5) continue; // (already heard as that jay's call)
+      if (g.kind === 'song') continue;
+      const I = this.alarmI(g, ck); if (I > bi) { bi = I; best = g; bk = ck; } }
+    this.sigT = W.t; if (best && bi > 0.08) this.onAlarm(best, bk, bi);
+  },
+  callRel(ck) { const c = this.mem.soc.calls; return c[ck] === undefined ? (ck.startsWith('jay:') ? 0.6 : 0.5) : c[ck]; },
+  alarmI(g, ck) { const q = this.q, base = SQ_DANGER[g.about] ?? 0.5, k = clamp(1 - dist(g.x, g.y, q.x, q.y) / 750);
+    return base * this.callRel(ck) * (0.35 + 0.65 * k) * (g.s ?? 1) * (g.kind === 'scold' ? 0.55 : g.kind === 'hunt' ? 1.2 : 1); },
+  // an alarm heard: how it reacts depends on how loud, how near, how far it trusts that caller, and where it is
+  onAlarm(g, ck, I) {
+    const q = this.q; if (I === undefined) I = this.alarmI(g, ck);
+    this.alLoad = (this.alLoad || 0) * Math.exp(-(this.t - (this.alLoadT || 0)) / 40) + I; this.alLoadT = this.t; I /= 1 + Math.max(0, this.alLoad - I) * 0.6; /* (one alarm after another, nothing to be seen: it stops jumping at each) */
+    if (I < 0.05) return;
+    if (!this.pendAlarm || this.t - this.pendAlarm.t > 3) this.pendAlarm = { ck, about: g.about, t: this.t, x: g.x, y: g.y, I };
+    socCount('sq.heard.' + ck.split(':')[0]); this.lockGaze({ x: g.x, y: g.y - 20 }, 1.2, 2); q.flick(0.6 + I * 0.6); this.e.wary = clamp(this.e.wary + I * 0.4);
+    if (q.inDen) { if (I > 0.3) { this.denHold = Math.max(this.denHold, this.t + 20 * I); q.peekT = 0; } return; }
+    if (this.task && this.task.pri >= 8) return;
+    this.e.fear = clamp(this.e.fear + I * 0.55 * (1.15 - this.P.bold * 0.5) * (1 - this.scarce * 0.3));
+    const ground = q.loc.k === 's' && q.loc.s === GROUND, H = typeof Hand !== 'undefined' && Hand.present;
+    const [tx, ty] = g.about === 'owl' && typeof OWL !== 'undefined' && OWL.here ? [OWL.x, OWL.y] : g.about === 'hand' && H ? [Hand.x, Hand.y] : [g.x, g.y];
+    if (I > 0.45 && (ground || g.about === 'owl' || this.e.fear > 0.6)) { socCount('sq.alarmBolt'); this.relayAbout = g.about; if (I > 0.5) chronicle('squirrel bolts for the trunk on ' + ck + '\'s alarm about ' + (g.about || '?') + ' (trust ' + this.callRel(ck).toFixed(2) + ')');
+      this.flee(tx, ty, clamp(I + 0.1, 0.5, 0.9), 'alarm', (g.data && g.data.hop || 0) + 1); }
+    else if (I > 0.26) { socCount('sq.alarmFreeze'); this.startTask('freeze', this.runFreeze(tx, ty, I), 8); }
+  },
+  *runFreeze(x, y, I) { // still as a stone, ears back, tail flat; then up tall to look; then on, or off to the trunk
+    const q = this.q; this.lockGaze({ x, y: y - 30 }, 2.5, 3); yield* this.doG(SG.freeze(rnd(1.2, 2.4) + I * 2));
+    this.lockGaze({ x, y: y - 30 }, 1.5, 2); yield* this.doG(SG.alert(rnd(0.8, 1.6))); q.flick(0.9);
+    if (this.e.fear > 0.4 && q.loc.k === 's' && q.loc.s === GROUND && Math.abs(q.x - SQNAV.T[0][0]) < 700) yield* this.goTo({ k: 't', y: clamp(q.y - rnd(80, 160), SQNAV.top + 20, SQNAV.base - 60) }, { fast: true });
+  },
+  // did it see for itself what the caller called about? Callers that are right get heeded more, false alarms less
+  threatSeen(about) { const q = this.q, O = typeof OWL !== 'undefined' ? OWL : null;
+    const owl = O && O.here && dist(O.x, O.y, q.x, q.y) < 700, hand = this.hand && this.hand.d < 380, jay = this.bird.threat > 0.3 || this.t - this.lastStartle < 6;
+    return about === 'owl' ? owl : about === 'hand' ? hand : about === 'jay' ? jay : owl || hand || jay; },
+  validate() { const P = this.pendAlarm; if (!P) return; const c = this.mem.soc.calls, r0 = this.callRel(P.ck);
+    if (this.threatSeen(P.about)) { c[P.ck] = clamp(r0 + 0.08 * (1 - r0) * 2, 0.1, 0.95); this.pendAlarm = null; socCount('sq.alarmTrue'); if (P.about) KNOW.note(this.q, 'danger', P.x, P.y, -0.5, 'heard'); }
+    else if (this.t - P.t > 9) { c[P.ck] = clamp(r0 - 0.05, 0.1, 0.95); this.pendAlarm = null; socCount('sq.alarmFalse'); }
+    else return;
+    const r1 = c[P.ck]; if (r0 >= 0.35 && r1 < 0.35) chronicle('squirrel has learnt to ignore ' + P.ck + '\'s alarms (trust ' + r1.toFixed(2) + ')'); if (r0 < 0.8 && r1 >= 0.8) chronicle('squirrel now heeds ' + P.ck + '\'s alarms at once (trust ' + r1.toFixed(2) + ')'); },
+  // its own alarm call: a bark, a flag of the tail, and a signal for whoever is listening
+  sigAlarm(about, s = 0.8, hop = 0) { if (this.t - (this.alarmT || -99) < 5) return; this.alarmT = this.t; const q = this.q; q.flick(1.3);
+    SIG.emit('alarm', q.x, q.y - 14, q, { about: about || null, s, life: 6, data: { hop } }); socCount('sq.alarmCall.' + (about || 'x')); },
+  // the owl: seen at first light (or flying past at dusk) it is a shock; once known, it keeps an eye on it
+  owlWatch() { const O = typeof OWL !== 'undefined' ? OWL : null, q = this.q; if (!O || !O.here) { this.owlSeen = null; return; }
+    if (this.owlSeen || q.sleeping > 0.5 || (q.inDen && q.peek < 0.4) || !q.visible && !q.inDen) return; const d = dist(O.x, O.y, q.headW[0], q.headW[1]); if (d > 650) return;
+    const p = (O.mode === 'fly' ? 0.5 : 0.12) * (1 - d / 700) * (1 + this.e.wary); if (!chance(p)) return;
+    this.owlSeen = O.t; this.e.fear = clamp(this.e.fear + 0.5); this.e.surprise = 1; KNOW.note(q, 'danger', O.x, O.y, -1); socCount('sq.sawOwl');
+    chronicle('squirrel spots the owl on ' + (O.perch ? O.perch.surf.id : 'the wing') + ' at x=' + Math.round(O.x) + ' (' + Math.round(d) + ' away): barks the alarm');
+    if (q.inDen) { this.say('chuk', { n: 3 }); this.sigAlarm('owl', 0.9); this.denHold = Math.max(this.denHold, this.t + 60); this.denHeldBy = 'it saw the owl from the den door'; q.peekT = 0; return; }
+    if (!(this.task && this.task.pri >= 9)) this.flee(O.x, O.y, d < 350 ? 0.85 : 0.6, 'owl'); else this.sigAlarm('owl', 0.9); },
+  // how lean the times are (0 plenty .. 1 nothing about): what it can find lying about, the feeder and the seed heads, its
+  // own stores; the shared ecology's word on it, if there is one
+  scarceUpd() { let n = 0; for (const o of OBJS) if ((o.type === 'walnut' || o.type === 'acorn' || o.type === 'kernel' || o.type === 'berry') && !o.held && !o.cached && !o.removed && !o.inJar && !o.bush) n++;
+    if (typeof EAST !== 'undefined') { n += EAST.feeder.seeds / 10; for (const s of EAST.sun) n += s.seeds / 24; }
+    if (typeof Bush !== 'undefined') for (const a of Bush.anchors) if (a.berry && a.berry.ripe >= 1) n += 0.4; n += this.mem.caches.length * 0.4;
+    let sc = clamp(1 - n / 12);
+    if (typeof ECO !== 'undefined' && ECO && ECO.on) try { const x = this.q.x, plenty = 0.4 * Math.max(ECO.mast('walnut'), ECO.mast('acorn')) + 0.25 * clamp((ECO.stock('walnut') + ECO.stock('acorn')) / 6) + 0.2 * clamp(ECO.stock('feeder') / 30) + 0.15 * clamp(ECO.stock('sunseed') / 60);
+      if (Number.isFinite(plenty)) sc = 0.5 * sc + 0.5 * clamp(1 - plenty * 1.3); } catch (err) { } /* (the trees' mast and the stores the ecology keeps) */
+    if (this.scarce < 0.7 && sc >= 0.7) { socCount('sq.leanTimes'); chronicle('squirrel: food is scarce (' + sc.toFixed(2) + '): it grows bolder at the feeder and the jays\' caches'); }
+    this.scarce = damp(this.scarce, sc, 1, 1); },
+  fedByHand(o) { const H = this.mem.soc.hand; H.fed++; this.mem.handTrust = clamp((this.mem.handTrust || 0) + 0.06, -1, 0.9); const r = REL.add(this.q, 'hand', { like: 0.18, fam: 0.1 }, 'ate the ' + o.type + ' it gave');
+    socCount('sq.fedByHand'); chronicle('squirrel eats a ' + o.type + ' from the hand (fed ' + H.fed + 'x; liking ' + r.like.toFixed(2) + ', trust ' + this.mem.handTrust.toFixed(2) + ')'); },
+  // what it remembers of the others, from its saved ledger, becomes its feelings toward them again (a little blurred)
+  socLoad() { const S = this.mem.soc; if (!S || typeof S !== 'object') return; const H = S.hand || {}, fed = +H.fed || 0, sc = +H.scared || 0;
+    if (fed || sc) { const r = REL.get(this.q, 'hand'); r.like = clamp((Math.min(6, fed) * 0.12 - Math.min(6, sc) * 0.03) * 0.7, -0.6, 0.6); r.fam = clamp((fed + sc) * 0.05); }
+    for (const k in S.jays) { const J = S.jays[k]; if (!J || typeof J !== 'object') { delete S.jays[k]; continue; } for (const f of ['stole', 'raided', 'mobbed', 'chasedOff', 'src']) if (!Number.isFinite(J[f])) J[f] = 0;
+      const r = REL.get(this.q, k); r.like = clamp(-(J.stole + J.raided) * 0.08, -0.6, 0); r.fear = clamp(J.mobbed * 0.04, 0, 0.3); r.fam = 0.3; }
+    for (const k in S.calls) if (!Number.isFinite(S.calls[k])) delete S.calls[k]; },
+  handScared(fast) { this.mem.soc.hand.scared++; REL.add(this.q, 'hand', { fear: fast ? 0.2 : 0.05, like: fast ? -0.08 : -0.02 }, fast ? 'grabbed at' : 'came too close'); socCount('sq.handScared'); },
+});
 
 // ---------- the squirrel's behaviours ----------
 const SQB = [];
@@ -441,7 +588,7 @@ SQBEH({ name: 'den', pri: 2, lock: 20, score: m => {
   const q = m.q; yield* m.goTo({ k: 'd' }); if (q.loc.k !== 'd') return;
   // it stays in for the night (and through heavy rain, or until rested); a midday nap lasts out the heat of the day
   const nap = m.day.bed < 0.05 && W.night < 0.1 && m.day.siesta > 0.3 ? m.t + rnd(45, 100) : 0;
-  const stay = () => m.day.bed > 0.05 || W.night > 0.12 || W.rain > 0.4 || m.d.energy < 0.85 || (m.t < nap && m.day.siesta > 0.2);
+  const stay = () => m.day.bed > 0.05 || W.night > 0.12 || W.rain > 0.4 || m.d.energy < 0.85 || (m.t < nap && m.day.siesta > 0.2) || (m.t < m.denHold && m.d.hunger < 0.85) || (typeof OWL !== 'undefined' && OWL.here && m.owlSeen && dist(OWL.x, OWL.y, SQNAV.den.x, SQNAV.den.y) < 700);
   while (stay()) {
     q.sleeping = 1; q.peekT = 0; yield* m.waitFor(() => !stay() && W.night < 0.3, rnd(20, 50)); q.sleeping = 0;
     if (m.d.hunger > 0.85 && W.night < 0.5 && m.day.bed < 0.5) break;
@@ -450,6 +597,7 @@ SQBEH({ name: 'den', pri: 2, lock: 20, score: m => {
     if (W.night < 0.3) { q.peekT = 1; m.lockGaze({ x: q.x + rnd(-300, 300), y: q.y + rnd(-50, 200) }, 2, 1); yield* m.wait(rnd(2, 5)); q.peekT = 0; }
   }
   if (nap) m.napToday = false; // (one nap a day)
+  if (m.denHeldBy) { socCount('sq.denHeld'); chronicle('squirrel comes out late (dayT ' + W.dayT.toFixed(3) + '): ' + m.denHeldBy); m.denHeldBy = null; }
   // waking: a long look out of the hole before it comes out
   q.peekT = 1; for (let i = 0, n = rndi(2, 4); i < n; i++) { m.lockGaze({ x: q.x + rnd(-400, 400), y: q.y + rnd(-120, 260) }, 1.5, 1); yield* m.wait(rnd(0.8, 2)); }
   m.say('muk');
@@ -517,16 +665,21 @@ SQBEH({ name: 'retrieve', busy: true, score: m => { if (!m.mem.caches.length || 
   if (f) { m.mem.counts.recovered++; if (f.type === 'walnut') { yield* m.settleToEat(); yield* m.gnawHeld(); } else if (f.def.edible) yield* m.eatHeld(); return; }
   // gone. Who took it? If it saw the bird near there lately, it knows
   m.mem.counts.lost++; m.e.frustr = clamp(m.e.frustr + 0.3);
-  const suspect = mind && mind.dugNear && mind.dugNear(c.x);
+  const suspect = mind && mind.dugNear && mind.dugNear(c.x), seer = c.seen && c.seen[0];
+  KNOW.note(m.q, 'theft', c.x, groundAt(c.x), -0.7);
+  if (suspect || seer) { const f = suspect && typeof memberOf === 'function' && memberOf(bird), k = f ? jayKey(f) : seer; m.jayDid('raided', { like: -0.15 }, 'its cache was gone', k); socCount('sq.blames'); chronicle('squirrel finds its cache at x=' + Math.round(c.x) + ' empty and blames ' + k + (f ? ' (seen digging there)' : ' (it watched the burial)'));
+  }
   if (suspect) { m.rel.robbed++; m.rel.val = clamp(m.rel.val - 0.1, -1, 1); m.e.anger = clamp(m.e.anger + 0.4); m.lockGaze('bird', 2, 2); m.say('chatter', { dur: 1.2 }); m.q.flick(1.2); if (DEBUG) m.note('the bird stole its cache'); }
   else yield* m.doG(SG.alert(1));
 } });
 SQBEH({ name: 'pilfer', busy: true, lock: 4, score: m => {
   if (!m.mem.birdCaches.length || W.night > 0.6 || m.e.fear > 0.35) return null; const c = m.mem.birdCaches[m.mem.birdCaches.length - 1];
-  const watched = m.bird.seen && m.bird.d < 300; return { s: (0.3 + m.d.hunger * 0.35 + m.d.hoard * 0.15) * (watched ? 0.3 : 1) * (0.6 + m.P.bold * 0.5) * m.sideK(c.x), arg: c };
+  const watched = m.bird.seen && m.bird.d < 300; return { s: (0.3 + m.d.hunger * 0.35 + m.d.hoard * 0.15) * (watched ? 0.3 + m.scarce * 0.4 : 1) * (0.6 + m.P.bold * 0.5) * m.sideK(c.x), arg: c };
 }, run: function* (m, c) {
-  if (m.bird.seen && m.bird.d < 300) { yield* m.doG(SG.alert(1)); if (m.bird.d < 220) return; }
-  const f = yield* m.search(c.x, 2); { const ci = m.mem.birdCaches.indexOf(c); if (ci >= 0) m.mem.birdCaches.splice(ci, 1); } if (!f) return;
+  if (m.bird.seen && m.bird.d < 300) { yield* m.doG(SG.alert(1)); if (m.bird.d < 220 - m.scarce * 120) return; }
+  const f = yield* m.search(c.x, 2); { const ci = m.mem.birdCaches.indexOf(c); if (ci >= 0) m.mem.birdCaches.splice(ci, 1); }
+  if (!f) { if (c.by) { const J = m.jr(c.by); J.src = clamp(J.src - 0.06); } return; } /* (nothing there: perhaps that jay only pretended) */
+  if (c.by) { const J = m.jr(c.by); J.src = clamp(J.src + 0.22 * (1 - J.src)); KNOW.note(m.q, 'food', c.x, groundAt(c.x), 0.6); socCount('sq.pilferWatched'); chronicle('squirrel digs up the ' + f.type + ' it watched ' + c.by + ' bury at x=' + Math.round(c.x) + ' (' + c.by + ' as a food source ' + J.src.toFixed(2) + ')'); }
   m.mem.counts.pilfered++; m.e.joy = clamp(m.e.joy + 0.25); if (mind && mind.onCacheRaided) mind.onCacheRaided(f, 'sq');
   if (f.type === 'walnut') { if (m.d.hunger > 0.4) { yield* m.settleToEat(); yield* m.gnawHeld(); } else yield* m.cacheHeld(); } else if (f.def.edible) yield* m.eatHeld(); else yield* m.drop();
 } });
@@ -552,8 +705,9 @@ SQBEH({ name: 'chaseBird', pri: 1, lock: 4, score: m => {
   const nearDen = dist(bird.cx, bird.cy, SQNAV.den.x, SQNAV.den.y) < 120, onMyTree = bird.surf && bird.surf.kind === 'branch' && Math.abs(bird.cy - m.q.y) < 120 && m.bird.d < 160;
   const atMyCache = bird.grounded && m.mem.caches.some(c => Math.abs(c.x - bird.x) < 40);
   const play = m.rel.val > 0.2 && m.d.play > 0.5 && m.bird.d < 260;
-  const s = (nearDen ? 0.45 : 0) + (onMyTree ? 0.25 : 0) + (atMyCache ? 0.45 : 0) + m.e.anger * 0.6 + (play ? m.d.play * m.P.play * 0.5 : 0);
-  return s > 0.15 ? { s: s * (0.4 + m.P.terr * 0.4 + m.P.bold * 0.4) * (1 - m.e.fear), arg: play && !nearDen && !atMyCache ? 'play' : 'drive' } : null;
+  const J = m.jrel(), jr = m.jr(), thief = Math.min(3, jr.stole + jr.raided);
+  const s = (nearDen ? 0.45 : 0) + (onMyTree ? 0.25 : 0) + (atMyCache ? 0.45 + thief * 0.1 : 0) + m.e.anger * 0.6 + (play ? m.d.play * m.P.play * 0.5 : 0) + (thief && m.bird.d < 200 ? thief * 0.06 : 0);
+  return s > 0.15 ? { s: s * (0.4 + m.P.terr * 0.4 + m.P.bold * 0.4) * (1 - m.e.fear) * (1 - J.fear * 0.7), arg: play && !nearDen && !atMyCache && J.like > -0.2 ? 'play' : 'drive' } : null;
 }, run: function* (m, why) {
   const q = m.q, playful = why === 'play'; m.rel.chased++;
   if (!playful) { yield* m.doG(SG.stomp()); m.say('chatter', { dur: rnd(0.6, 1.2) }); q.flick(1.3); } else m.say('squeak');
@@ -571,10 +725,10 @@ SQBEH({ name: 'chaseBird', pri: 1, lock: 4, score: m => {
   }
   m.lockGaze('bird', 2, 2); yield* m.face(bird.cx);
   if (playful) { m.e.joy = clamp(m.e.joy + 0.2); m.d.play = clamp(m.d.play - 0.3); m.rel.played++; m.rel.val = clamp(m.rel.val + 0.03, -1, 1); yield* m.doG(SG.hop()); if (chance(0.5)) m.say('squeak'); }
-  else { m.e.anger = clamp(m.e.anger - 0.4); yield* m.doG(SG.alert(1)); m.say('chuk', { n: 2 }); q.flick(1); }
+  else { m.e.anger = clamp(m.e.anger - 0.4); yield* m.doG(SG.alert(1)); m.say('chuk', { n: 2 }); q.flick(1); if (m.bird.d > 140 || bird.mode === 'fly') m.jayDid('chasedOff', { fear: -0.06 }); } /* (it saw that one off: a little less in awe of it) */
 } });
 SQBEH({ name: 'scold', score: m => m.bird.seen && m.e.anger > 0.3 && m.bird.d < 400 ? { s: m.e.anger * 0.8 } : null, run: function* (m) {
-  const q = m.q; m.lockGaze('bird', 3, 2); yield* m.face(bird.cx);
+  const q = m.q; m.lockGaze('bird', 3, 2); yield* m.face(bird.cx); SIG.emit('scold', q.x, q.y - 14, q, { about: 'jay', s: 0.6, data: { at: bird } });
   for (let i = 0; i < rndi(2, 4); i++) { yield* m.doG(SG.freeze(0.4)); m.say(chance(0.6) ? 'chatter' : 'chuk', { dur: rnd(0.6, 1.3), n: 3 }); q.flick(1.2); yield* m.doG(SG.stomp()); yield* m.wait(rnd(0.3, 0.8)); }
   m.e.anger = clamp(m.e.anger - 0.35);
 } });
@@ -625,4 +779,69 @@ SQBEH({ name: 'tin', busy: true, lock: 5, score: m => {
     if (chance(0.05 + sk.tin * 0.3)) { Tin.open(); sk.tin = Math.min(1, sk.tin + 0.15); m.e.joy = clamp(m.e.joy + 0.4); const t = spawn('treat', Tin.x - 6, Tin.y - 26, { vx: -30, vy: -100 }); yield* m.wait(0.5); if (yield* m.fetch(t)) yield* m.eatHeld(); return; }
   }
   sk.tin = Math.min(1, sk.tin + 0.03);
+} });
+// ---- the squirrel's social behaviours (see 'the squirrel among the others') ----
+// a nut a jay watched it bury: once that jay has gone, back to dig it up and hide it again somewhere else
+SQBEH({ name: 'recache', busy: true, lock: 5, score: m => {
+  if (W.night > 0.5 || m.e.fear > 0.3 || m.d.hunger > 0.7 || (m.recacheT && m.t - m.recacheT < 40)) return null;
+  const c = m.mem.caches.find(c => c.seen && c.seen.length && m.sideOf(c.x) === m.side); if (!c) return null;
+  const W0 = m.watchers(520); if (W0.some(w => c.seen.includes(w.key))) return null; // (not while one of them is still looking)
+  return { s: (0.22 + m.d.hoard * 0.2 + Math.min(1, c.risk || 0.3) * 0.25) * (0.6 + m.P.curious * 0.5) * m.sideK(c.x), arg: c };
+}, run: function* (m, c) {
+  m.recacheT = m.t; const who = c.seen.join(', ');
+  const f = yield* m.search(c.x, 2); { const ci = m.mem.caches.indexOf(c); if (ci >= 0) m.mem.caches.splice(ci, 1); }
+  if (!f) { m.mem.counts.lost++; m.jayDid('raided', { like: -0.15 }, 'took the nut it watched it bury', c.seen[0]); socCount('sq.recacheGone'); chronicle('squirrel goes back for the nut ' + who + ' saw it bury: already gone. Blames ' + c.seen[0]); return; }
+  m.mem.soc.recached++; socCount('sq.recache'); chronicle('squirrel digs up the ' + f.type + ' ' + who + ' saw it bury at x=' + Math.round(c.x) + ', and hides it again elsewhere');
+  if (f.cacheOwner === 'bird') return; yield* m.cacheHeld();
+} });
+// tag along behind a jay busy with food (carrying a nut, cracking one, burying one): it learns which jay is worth following
+SQBEH({ name: 'followJay', busy: true, lock: 5, score: m => {
+  if (W.night > 0.5 || m.e.fear > 0.3 || typeof FLOCK === 'undefined' || (m.followT && m.t - m.followT < 90)) return null; let best = null, bs = 0;
+  const hf = m.heardFood && m.t - m.heardFood.t < 10 ? m.heardFood : null;
+  for (const f of FLOCK) { if (!f.m || f.role === 'leaver' || (f.m.task && f.m.task.name === 'sleep')) continue; const b = f.b, d = dist(b.cx, b.cy, m.q.x, m.q.y); if (d > 650 || d < 90) continue;
+    const tn = f.m.task ? f.m.task.name : '', food = (b.held && (b.held.def.edible || b.held.type === 'walnut' || b.held.type === 'acorn') ? 0.3 : 0) + (/^(cache|crackNut|acorns|feeder|retrieve)$/.test(tn) ? 0.2 : 0) + (hf && hf.ck === jayKey(f) ? 0.25 : 0);
+    if (!food) continue; const J = m.jr(jayKey(f)), R = REL.get(m.q, jayKey(f));
+    const s = (0.06 + food * 0.3 + J.src * 0.45 + m.d.hunger * 0.12 + m.scarce * 0.1) * (0.5 + m.P.curious * 0.5) * (1 - R.fear * 0.8) * (1 - m.e.fear) * m.sideK(b.cx); if (s > bs) { bs = s; best = f; } }
+  return best && bs > 0.08 ? { s: bs, arg: best } : null;
+}, run: function* (m, f) {
+  const q = m.q, b = f.b, key = jayKey(f), J = m.jr(key); m.followT = m.t; socCount('sq.followJay'); if (J.src > 0.3) chronicle('squirrel follows ' + key + ' (a good source of food before: ' + J.src.toFixed(2) + ')');
+  const jh = { get x() { return b.hx; }, get y() { return b.hy; } }; const end = m.t + rnd(12, 22);
+  while (m.t < end && FLOCK.includes(f) && m.e.fear < 0.4) {
+    const d = dist(b.cx, b.cy, q.x, q.y); m.lockGaze(jh, 1.2, 2);
+    if (d > 240 && b.grounded) { const x = sqClampX(b.x + sign(q.x - b.x || 1) * rnd(130, 190), 10); if (sqStandable(x, GROUND) && !(yield* m.goTo({ k: 's', s: GROUND, x }))) break; } /* keep within sight, not too close */
+    else { yield* m.face(b.cx); yield* m.doG(chance(0.6) ? SG.alert(rnd(0.8, 1.6)) : SG.sit(rnd(0.8, 1.5))); }
+    if (!b.held && !(f.m.task && /^(cache|crackNut|acorns|feeder|retrieve|eat)$/.test(f.m.task.name)) && chance(0.3)) break; // (nothing more to see)
+    yield* m.wait(0.15); /* (and never round again without a moment passing) */
+  }
+} });
+// a hand that has fed it before, holding something out: it comes and sits up a little way off, and waits
+SQBEH({ name: 'handWait', lock: 6, score: m => {
+  const H = typeof Hand !== 'undefined' ? Hand : null, o = H && H.holding; if (!H || !H.present || H.vis < 0.5 || !o || !(o.def.edible || o.type === 'walnut' || o.type === 'acorn') || W.night > 0.5 || m.e.fear > 0.3) return null;
+  const tr = m.mem.handTrust || 0, R = REL.get(m.q, 'hand'); if (tr < 0.2 || R.like < 0.1 || !m.hand || m.hand.d > 700 || H.speed > 60) return null;
+  return { s: (0.2 + m.d.hunger * 0.6) * (0.4 + tr + R.like) * (1 - R.fear) * (m.history.slice(-2).includes('handWait') ? 0.5 : 1) };
+}, run: function* (m) {
+  const q = m.q, H = Hand; socCount('sq.handWait'); chronicle('squirrel comes to wait under the hand (fed ' + m.mem.soc.hand.fed + 'x, trust ' + (m.mem.handTrust || 0).toFixed(2) + ')');
+  const tol = lerp(230, 60, clamp(m.mem.handTrust || 0)) * (1.2 - m.P.bold * 0.4), x = sqClampX(H.x + sign(q.x - H.x || 1) * Math.max(50, tol * 0.75), 10);
+  if (!sqStandable(x, GROUND) || !(yield* m.goTo({ k: 's', s: GROUND, x }))) return;
+  const end = m.t + rnd(10, 18); const hh = { get x() { return H.x; }, get y() { return H.y; } };
+  while (m.t < end && H.present && m.e.fear < 0.35) { m.lockGaze(hh, 1, 2); yield* m.face(H.x); yield* m.doG(SG.alert(rnd(0.8, 1.6)));
+    const o = OBJS.find(o => o.droppedBy === 'hand' && !o.held && !o.removed && !o.cached && (o.def.edible || o.type === 'walnut' || o.type === 'acorn') && W.t - (o.dropT || -99) < 8 && dist(o.x, o.y, q.x, q.y) < 260 && m.objSurf(o));
+    if (o) { if (yield* m.fetch(o)) { if (o.type === 'walnut') { yield* m.settleToEat(); yield* m.gnawHeld(); } else if (o.def.edible) yield* m.eatHeld(); else yield* m.cacheHeld(); } return; }
+    if (!H.holding) break; }
+} });
+// the owl, found by day: from a safe height it chatters and flags its tail at it, as the small birds scold it
+SQBEH({ name: 'scoldOwl', lock: 6, score: m => {
+  const O = typeof OWL !== 'undefined' ? OWL : null; if (!O || !O.here || O.mode !== 'perch' || !m.owlSeen || W.night > 0.6 || m.e.fear > 0.5 || (m.scoldOwlT && m.t - m.scoldOwlT < 45)) return null;
+  const d = dist(O.x, O.y, m.q.x, m.q.y); if (d > 700) return null;
+  return { s: 0.25 + m.P.bold * 0.3 + m.e.anger * 0.3 + (SIG.near(O.x, O.y, 400, ['scold'], 4).length ? 0.2 : 0) };
+}, run: function* (m) {
+  const q = m.q, O = OWL; m.scoldOwlT = m.t; socCount('sq.scoldOwl'); chronicle('squirrel scolds the owl from a safe height' + (SIG.near(O.x, O.y, 400, ['scold'], 4).length ? ', joining the others' : ''));
+  const p = m.pickSpot('perch', p => -Math.abs(dist(p.x, m.locY(p), O.x, O.y) - 200) * 1.5 + rnd(0, 60)); if (p) yield* m.goTo(p);
+  else yield* m.goTo({ k: 't', y: clamp(O.y + rnd(40, 120), SQNAV.top + 20, SQNAV.base - 60) });
+  const end = m.t + rnd(6, 12), oh = typeof owlHead === 'function' ? owlHead() : { x: O.x, y: O.y - 30 };
+  while (m.t < end && O.here && O.taskName !== 'leave' && m.e.fear < 0.7) {
+    m.lockGaze(oh, 1.5, 3); yield* m.face(O.x); m.say(chance(0.6) ? 'chatter' : 'chuk', { dur: rnd(0.6, 1.2), n: 3 }); q.flick(1.3);
+    SIG.emit('scold', q.x, q.y - 14, q, { about: 'owl', s: 0.7, life: 6 }); if (dist(O.x, O.y, q.x, q.y) < 320) { O.mobbed += 0.5; O.look = { x: q.x, y: q.y - 10 }; O.lookUntil = O.t + 1.2; }
+    if (chance(0.4)) yield* m.doG(SG.stomp()); yield* m.wait(rnd(0.6, 1.3)); }
+  m.e.anger = Math.max(0, m.e.anger - 0.3);
 } });
