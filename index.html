@@ -8589,8 +8589,8 @@ function clampCam() {
   // screen, but the pond's floor stays in reach.
   const fb = (clamp(Math.min(View.sw, View.sh) * 0.016, 6, 12) * 3 + 8) / View.z;
   View.cx = clamp(View.cx, View.hw, W.w - View.hw);
-  const pond = View.cx + View.hw > W.wx0 && View.cx - View.hw < W.wx1, top = 160, bot = Math.min(SB_CUT_Y + 6, Math.max(pond ? 1225 : 0, 1100 + View.hh * 0.6)) + fb;
-  View.cy = View.hh * 2 > bot - top ? (top + bot) / 2 : clamp(View.cy, top + View.hh, bot - View.hh);
+  const pond = View.cx + View.hw > W.wx0 && View.cx - View.hw < W.wx1, top = 160, bot = Math.min(SB_CUT_Y - 12 - 10 / View.z, Math.max(pond ? 1225 : 0, 1100 + View.hh * 0.6)) + fb; /* the cut edge itself stays hidden under the frame */
+  View.cy = View.hh * 2 > bot - top ? bot - View.hh : clamp(View.cy, top + View.hh, bot - View.hh); /* (taller than the world: keep the land down, the spare room goes to the sky) */
   if (Number.isFinite(View.cx) && Number.isFinite(View.cy) && Number.isFinite(View.hw)) { Snd.cam.x = View.cx; Snd.cam.y = View.cy; Snd.cam.hw = View.hw; }
 }
 function zoomAt(sx, sy, k) {
