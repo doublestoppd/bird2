@@ -446,7 +446,7 @@ function drawGrade(ctx) {
     const gr = vg.createRadialGradient(128, 120, 40, 128, 128, 182); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.7, 'rgba(5,8,10,0.05)'); gr.addColorStop(1, 'rgba(5,8,10,0.26)'); vg.fillStyle = gr; vg.fillRect(0, 0, 256, 256);
   }
   ctx.drawImage(vignetteC, 0, 0, v.sw, v.sh);
-  if (WC.k < 0.5) drawGrain(ctx); // the watercolour paper replaces the film grain
+  if (!WC.paper()) drawGrain(ctx); // a painted look's paper replaces the film grain
 }
 function drawMist(ctx) {
   const k = clamp(smoothstep(0.22, 0.28, W.dayT) * smoothstep(0.42, 0.3, W.dayT) * 0.9 + W.rain * 0.4 + W.night * 0.25);
