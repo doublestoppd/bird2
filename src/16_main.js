@@ -373,7 +373,7 @@ function render() {
   SCREEN.setTransform(1, 0, 0, 1, 0, 0);
   drawSky(STORY.on ? storyCtx(SCREEN) : SCREEN);
   M('sky');
-  Ambient.drawSky(SCREEN);
+  if (!STORY.on) Ambient.drawSky(SCREEN);
   /* In the storybook, at dawn, dusk and night the land is drawn on a sheet of its own and takes the light there, apart
      from the sky (which has its own colours for every hour): the sky is never darkened twice. */
   const LT = STORY.on ? sbLandTint(W.dayT) : null; LAND.on = !!LT && (LT[1] > 0.01 || farWash(W.sky || skyAt(W.dayT)) > 0.01);

@@ -74,6 +74,7 @@ function sbSky(ctx, hy) {
       ctx.lineTo(px, py + rr * 1.6); ctx.lineTo(px - rr * 0.35, py + rr * 0.35); ctx.lineTo(px - rr * 1.6, py); ctx.lineTo(px - rr * 0.35, py - rr * 0.35); ctx.closePath(); ctx.fill();
     }
     ctx.globalAlpha = 1;
+    sbShootingStar(ctx, sw, hy);
   }
   ctx.save(); ctx.shadowColor = 'rgba(110,70,90,0.2)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 1.5 * v.dpr; ctx.shadowOffsetY = 3 * v.dpr;
   // the sun: a paper disc on a paler halo
@@ -97,6 +98,21 @@ function sbSky(ctx, hy) {
       ctx.globalAlpha = 1; W.moonScreen = [x, y];
     }
   }
+  ctx.restore();
+}
+// now and then on a clear night, a shooting star: a little paper star sliding down across the sky, trailing a tapering
+// ribbon of cream card that thins away behind it; it lasts under a second
+const SHOOT = { next: 12, s: null, t: -1 };
+function sbShootingStar(ctx, sw, hy) {
+  const k = W.night * (1 - W.rain), dt = W.t - SHOOT.t; SHOOT.t = W.t; if (!(dt > 0 && dt < 1)) return;
+  if (!SHOOT.s) { if (k < 0.6) return; SHOOT.next -= dt; if (SHOOT.next > 0) return; SHOOT.next = rnd(18, 55);
+    const dir = chance(0.5) ? 1 : -1, x = sw * rnd(0.15, 0.85), y = hy * rnd(0.08, 0.4), ang = rnd(0.25, 0.6);
+    SHOOT.s = { x, y, vx: dir * Math.cos(ang) * sw * rnd(0.55, 0.8), vy: Math.sin(ang) * sw * rnd(0.55, 0.8), t: 0, life: rnd(0.7, 1.05) }; }
+  const S = SHOOT.s; S.t += dt; if (S.t > S.life) { SHOOT.s = null; return; }
+  const u = S.t / S.life, a = Math.sin(Math.PI * Math.min(1, u * 1.15)) * k, hx = S.x + S.vx * S.t, hyy = S.y + S.vy * S.t, sp = Math.hypot(S.vx, S.vy), nx = S.vx / sp, ny = S.vy / sp, L = Math.min(S.t, 0.32) * sp, w = 2.4;
+  ctx.save(); ctx.globalAlpha = a; ctx.shadowColor = 'rgba(30,26,70,0.35)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 1 * View.dpr; ctx.shadowOffsetY = 2 * View.dpr;
+  ctx.fillStyle = '#fff1c4'; ctx.beginPath(); ctx.moveTo(hx - ny * w, hyy + nx * w); ctx.lineTo(hx - nx * L, hyy - ny * L); ctx.lineTo(hx + ny * w, hyy - nx * w); ctx.closePath(); ctx.fill(); /* the tail: a long thin wedge of card */
+  const r = 5; ctx.fillStyle = '#fffaf0'; ctx.beginPath(); for (let i = 0; i < 8; i++) { const rr = i % 2 ? r * 0.38 : r, an = i / 8 * TAU + S.t * 6; i ? ctx.lineTo(hx + Math.cos(an) * rr, hyy + Math.sin(an) * rr) : ctx.moveTo(hx + Math.cos(an) * rr, hyy + Math.sin(an) * rr); } ctx.closePath(); ctx.fill();
   ctx.restore();
 }
 // the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, round all the way round

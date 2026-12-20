@@ -2441,7 +2441,7 @@ function drawSky(ctx) {
   const v = View, s = skyAt(W.dayT); W.sky = s;
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   const hy = horizonY();
-  if (STORY.on) sbSky(ctx, hy); else {
+  if (STORY.on) { sbSky(ctx, hy); Ambient.drawSky(ctx); } /* distant flocks fly behind the clouds */ else {
   const gr = ctx.createLinearGradient(0, Math.min(0, hy - v.sh * 1.2), 0, hy);
   gr.addColorStop(0, rgbStr(s.top)); gr.addColorStop(1, rgbStr(s.bot));
   const rainGrey = [150, 160, 170];
@@ -2951,13 +2951,13 @@ const Ambient = {
     for (const b of this.bats) { b.ph += dt; b.vx = damp(b.vx, Math.sin(b.ph * 0.9) * 140 + Math.sin(b.ph * 3.1) * 60 + clamp((View.cx - b.x) * 0.25, -90, 90), 3, dt); b.vy = damp(b.vy, Math.cos(b.ph * 1.7) * 70, 3, dt); b.x += b.vx * dt; b.y += b.vy * dt; b.y = clamp(b.y, Math.max(320, View.cy - View.hh + 30), 780); if (b.x < 200) b.vx = Math.abs(b.vx); if (b.x > 3600) b.vx = -Math.abs(b.vx); }
     // a distant flock now and then
     this.flockT -= dt;
-    if (this.flockT < 0) { this.flockT = rnd(40, 110); if (day > 0.5) { const dir = chance(0.5) ? 1 : -1, n = rndi(4, 9); this.flocks.push({ x: dir > 0 ? -0.15 : 1.15, y: rnd(0.12, 0.3), dir, n, ph: rnd(TAU), off: Array.from({ length: n }, (_, i) => [-(i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.012 * dir * -1, Math.ceil(i / 2) * 0.009 + rnd(-0.002, 0.002), rnd(TAU)]) }); } }
+    if (this.flockT < 0) { this.flockT = rnd(40, 110); if (day > 0.5) { const dir = chance(0.5) ? 1 : -1, n = rndi(4, 9); this.flocks.push({ x: dir > 0 ? -0.15 : 1.15, y: rnd(0.12, 0.3), dir, n, ph: rnd(TAU), off: Array.from({ length: n }, (_, i) => { const k = Math.ceil(i / 2), arm = i % 2 ? 1 : -1; return [-dir * k * (arm > 0 ? 0.013 : 0.011) + rnd(-0.0015, 0.0015), arm * k * 0.02 + rnd(-0.002, 0.002), rnd(TAU)]; }) }); } } /* a skein seen passing: the leader in front, two arms trailing behind it, one a little above the other */
     for (let i = this.flocks.length - 1; i >= 0; i--) { const f = this.flocks[i]; f.x += f.dir * dt * 0.025; if (f.x < -0.3 || f.x > 1.3) this.flocks.splice(i, 1); }
   },
   critters() { return this.drag.concat(this.butt); },
   drawSky(ctx) { // distant flocks, in screen space with light parallax
     if (!this.flocks.length) return; const v = View; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); const hy = horizonY();
-    ctx.strokeStyle = `rgba(40,48,60,${0.55 * this.day()})`; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
+    ctx.strokeStyle = STORY.on ? `rgba(95,72,118,${0.6 * this.day()})` : `rgba(40,48,60,${0.55 * this.day()})`; ctx.lineWidth = 1.2; ctx.lineCap = 'round';
     for (const f of this.flocks) for (const [ox, oy, ph] of f.off) {
       const x = (f.x + ox) * v.sw - (v.cx - 1900) * layerZoom(0.03) * 0.03, y = (f.y + oy) * hy, w = Math.sin(this.t * 7 + ph) * 2.2, s = 3.2;
       ctx.beginPath(); ctx.moveTo(x - s, y - w); ctx.quadraticCurveTo(x - s * 0.4, y - 0.5, x, y); ctx.quadraticCurveTo(x + s * 0.4, y - 0.5, x + s, y - w); ctx.stroke();
@@ -3098,6 +3098,7 @@ function sbSky(ctx, hy) {
       ctx.lineTo(px, py + rr * 1.6); ctx.lineTo(px - rr * 0.35, py + rr * 0.35); ctx.lineTo(px - rr * 1.6, py); ctx.lineTo(px - rr * 0.35, py - rr * 0.35); ctx.closePath(); ctx.fill();
     }
     ctx.globalAlpha = 1;
+    sbShootingStar(ctx, sw, hy);
   }
   ctx.save(); ctx.shadowColor = 'rgba(110,70,90,0.2)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 1.5 * v.dpr; ctx.shadowOffsetY = 3 * v.dpr;
   // the sun: a paper disc on a paler halo
@@ -3121,6 +3122,21 @@ function sbSky(ctx, hy) {
       ctx.globalAlpha = 1; W.moonScreen = [x, y];
     }
   }
+  ctx.restore();
+}
+// now and then on a clear night, a shooting star: a little paper star sliding down across the sky, trailing a tapering
+// ribbon of cream card that thins away behind it; it lasts under a second
+const SHOOT = { next: 12, s: null, t: -1 };
+function sbShootingStar(ctx, sw, hy) {
+  const k = W.night * (1 - W.rain), dt = W.t - SHOOT.t; SHOOT.t = W.t; if (!(dt > 0 && dt < 1)) return;
+  if (!SHOOT.s) { if (k < 0.6) return; SHOOT.next -= dt; if (SHOOT.next > 0) return; SHOOT.next = rnd(18, 55);
+    const dir = chance(0.5) ? 1 : -1, x = sw * rnd(0.15, 0.85), y = hy * rnd(0.08, 0.4), ang = rnd(0.25, 0.6);
+    SHOOT.s = { x, y, vx: dir * Math.cos(ang) * sw * rnd(0.55, 0.8), vy: Math.sin(ang) * sw * rnd(0.55, 0.8), t: 0, life: rnd(0.7, 1.05) }; }
+  const S = SHOOT.s; S.t += dt; if (S.t > S.life) { SHOOT.s = null; return; }
+  const u = S.t / S.life, a = Math.sin(Math.PI * Math.min(1, u * 1.15)) * k, hx = S.x + S.vx * S.t, hyy = S.y + S.vy * S.t, sp = Math.hypot(S.vx, S.vy), nx = S.vx / sp, ny = S.vy / sp, L = Math.min(S.t, 0.32) * sp, w = 2.4;
+  ctx.save(); ctx.globalAlpha = a; ctx.shadowColor = 'rgba(30,26,70,0.35)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 1 * View.dpr; ctx.shadowOffsetY = 2 * View.dpr;
+  ctx.fillStyle = '#fff1c4'; ctx.beginPath(); ctx.moveTo(hx - ny * w, hyy + nx * w); ctx.lineTo(hx - nx * L, hyy - ny * L); ctx.lineTo(hx + ny * w, hyy - nx * w); ctx.closePath(); ctx.fill(); /* the tail: a long thin wedge of card */
+  const r = 5; ctx.fillStyle = '#fffaf0'; ctx.beginPath(); for (let i = 0; i < 8; i++) { const rr = i % 2 ? r * 0.38 : r, an = i / 8 * TAU + S.t * 6; i ? ctx.lineTo(hx + Math.cos(an) * rr, hyy + Math.sin(an) * rr) : ctx.moveTo(hx + Math.cos(an) * rr, hyy + Math.sin(an) * rr); } ctx.closePath(); ctx.fill();
   ctx.restore();
 }
 // the storybook's clouds: two sheets of card, a blush one behind and a cream one in front, round all the way round
@@ -8509,7 +8525,7 @@ function render() {
   SCREEN.setTransform(1, 0, 0, 1, 0, 0);
   drawSky(STORY.on ? storyCtx(SCREEN) : SCREEN);
   M('sky');
-  Ambient.drawSky(SCREEN);
+  if (!STORY.on) Ambient.drawSky(SCREEN);
   /* In the storybook, at dawn, dusk and night the land is drawn on a sheet of its own and takes the light there, apart
      from the sky (which has its own colours for every hour): the sky is never darkened twice. */
   const LT = STORY.on ? sbLandTint(W.dayT) : null; LAND.on = !!LT && (LT[1] > 0.01 || farWash(W.sky || skyAt(W.dayT)) > 0.01);
