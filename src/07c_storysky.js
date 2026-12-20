@@ -74,8 +74,8 @@ function sbSky(ctx, hy) {
   if (W.night > 0.2) {
     const mu = ((W.dayT + 0.5) % 1 - 0.235) / 0.555;
     if (mu > -0.05 && mu < 1.05) {
-      const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30, R = 13 * zk;
-      ctx.globalAlpha = W.night * (1 - W.rain * 0.7); ctx.fillStyle = '#f8efd6'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('evenodd');
+      const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30, R = 20 * zk;
+      ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.globalAlpha = W.night * (1 - W.rain * 0.7); ctx.fillStyle = '#f8efd6'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('evenodd');
       ctx.globalAlpha = 1; W.moonScreen = [x, y];
     }
   }

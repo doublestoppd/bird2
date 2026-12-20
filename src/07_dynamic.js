@@ -220,23 +220,29 @@ const SPRAY_T = [
   [[0, 0.1, 0.62, 2], [-0.55, 0.22, 0.45, 1], [0.55, 0.12, 0.48, 3], [-0.2, -0.36, 0.42, 3], [0.3, -0.34, 0.4, 3]],
   [[-0.3, 0.1, 0.55, 1], [0.32, 0.05, 0.58, 2], [0, -0.38, 0.45, 3], [0.7, 0.25, 0.34, 2], [-0.72, 0.28, 0.3, 1]],
   [[0, 0, 0.66, 2], [-0.6, 0.15, 0.4, 1], [0.6, 0.2, 0.38, 2], [0.18, -0.42, 0.36, 3]]];
+// front sprays of leaves that sway; each is cut at the resolution it is shown at (re-cut, one a frame, when the zoom
+// outgrows it), so it is never stretched soft
+function cutSpray(f, res) {
+  const { x, y, rx, ry, t, w, h } = f, c = makeCanvas(Math.ceil(w * res), Math.ceil(h * res)), g = c.getContext('2d');
+  const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
+  drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x, y, CUT_LEAF);
+  if (f.c) f.c.width = f.c.height = 0; f.c = c; f.res = res;
+}
 function initFoliageSprites() {
   const list = [[400, 655, 50, 32, 0], [990, 672, 55, 34, 1], [330, 520, 46, 32, 2], [1040, 528, 50, 32, 0], [520, 430, 60, 36, 1], [830, 405, 60, 36, 2], [700, 250, 70, 40, 0],
     [270, 690, 40, 26, 1], [1100, 690, 40, 26, 2], [600, 610, 36, 24, 0], [760, 600, 36, 24, 1]];
-  list.forEach(([x, y, rx, ry, t], i) => {
-    rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
-    const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
-    drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x, y, CUT_LEAF);
-    FSPR.push({ c, x, y, w, h, ph: i * 1.9 % TAU, b: 0 });
-  });
+  list.forEach(([x, y, rx, ry, t], i) => { rx *= 1.15; ry *= 0.8; const f = { x, y, rx, ry, t, w: rx * 2 + 30, h: ry * 2 + 30, ph: i * 1.9 % TAU, b: 0 }; cutSpray(f, 2); FSPR.push(f); });
 }
-function drawFoliageSprites(ctx) {
+function drawFoliageSprites(ctx, pass = 'front') {
+  let cuts = 1; const need = quantRes(View.z * View.dpr, 10);
   for (const f of FSPR) {
     if (!onScreen(f.x, f.y, f.w)) continue;
+    if (pass === 'back') { f.near = false; for (const c of [...FLOCK.map(f => [f.b.cx, f.b.cy]), SQ && SQ.visible && [SQ.x, SQ.y - 12], FAM.nest && FAM.nest.sticks > 0 && [NEST.x, NEST.y - 8]]) if (c && dist(c[0], c[1], f.x, f.y) < f.w * 0.55 + 18) f.near = true; if (!f.near) continue; }
+    else if (STORY.on && f.near) continue;
+    if (Math.abs(f.res / need - 1) > 0.05 && cuts-- > 0) cutSpray(f, need);
     let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, W.fdt || 0.016);
     const a = (windAt(f.x) * 0.05) * Math.sin(W.t * 1.3 + f.ph) + W.gust * 0.03 + f.b;
-    let al = 1; for (const c of [...FLOCK.map(f => [f.b.cx, f.b.cy]), SQ && SQ.visible && [SQ.x, SQ.y - 12], FAM.nest && FAM.nest.sticks > 0 && [NEST.x, NEST.y - 8]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
+    let al = 1; if (!STORY.on) for (const c of [...FLOCK.map(f => [f.b.cx, f.b.cy]), SQ && SQ.visible && [SQ.x, SQ.y - 12], FAM.nest && FAM.nest.sticks > 0 && [NEST.x, NEST.y - 8]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
     ctx.save(); ctx.globalAlpha = al; ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
   }
 }

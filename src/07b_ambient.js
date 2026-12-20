@@ -123,6 +123,7 @@ const Ambient = {
     const fa = clamp(W.night * 1.3 + this.dusk() * 0.6) * (1 - W.rain * 0.8); if (fa < 0.05) return;
     for (const f of this.ffs) {
       const a = f.on * fa; if (a < 0.03 || !onScreen(f.x, f.y, 20)) continue;
+      if (STORY.on) { const op = ctx.globalCompositeOperation; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(255,246,176,${Math.min(1, a * 1.2)})`; ctx.beginPath(); ctx.arc(f.x, f.y, 2.4, 0, TAU); ctx.fill(); ctx.fillStyle = `rgba(214,232,120,${a * 0.9})`; ctx.beginPath(); ctx.arc(f.x + 0.6, f.y + 0.8, 1.2, 0, TAU); ctx.fill(); ctx.globalCompositeOperation = op; continue; } // a paper speck of light, not a glow
       const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, 20); g.addColorStop(0, `rgba(240,255,160,${a})`); g.addColorStop(0.15, `rgba(205,248,110,${a * 0.6})`); g.addColorStop(1, 'rgba(160,230,80,0)');
       ctx.fillStyle = g; ctx.fillRect(f.x - 20, f.y - 20, 40, 40);
     }

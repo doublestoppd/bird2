@@ -428,10 +428,14 @@ const Snd = {
     const ctx = this.ctx, t = this.t();
     const mkLoop = (buf, rate = 1) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(t, Math.random()); return s; };
     // wind body
-    const w = mkLoop(this.brown); this.windLP = this.filt('lowpass', 400, 0.6); this.windG = ctx.createGain(); this.windG.gain.value = 0.02;
-    w.connect(this.windLP); this.windLP.connect(this.windG); this.windG.connect(this.amb);
+    // wind: not a constant bed but now and then a soft, breathy gust that swells and dies away (pink noise through a gentle
+    // band-pass, panned to where it seems to come from); calm air is close to silent
+    const w = mkLoop(this.pink, 0.8); this.windBP = this.filt('bandpass', 520, 0.55); this.windLP = this.filt('lowpass', 1400, 0.5); this.windG = ctx.createGain(); this.windG.gain.value = 0;
+    w.connect(this.windBP); this.windBP.connect(this.windLP); this.windLP.connect(this.windG);
+    if (ctx.createStereoPanner) { this.windPan = ctx.createStereoPanner(); this.windG.connect(this.windPan); this.windPan.connect(this.amb); } else this.windG.connect(this.amb);
+    this.puff = null; this.nextPuff = rnd(8, 20);
     // leaves
-    const l = mkLoop(this.white, 0.9); this.leafBP = this.filt('bandpass', 4200, 0.5); this.leafG = ctx.createGain(); this.leafG.gain.value = 0.0;
+    const l = mkLoop(this.pink, 0.9); this.leafBP = this.filt('bandpass', 3000, 0.7); this.leafG = ctx.createGain(); this.leafG.gain.value = 0.0;
     const leafHP = this.filt('highpass', 1800, 0.5);
     l.connect(leafHP); leafHP.connect(this.leafBP); this.leafBP.connect(this.leafG);
     if (ctx.createStereoPanner) { this.leafPan = ctx.createStereoPanner(); this.leafG.connect(this.leafPan); this.leafPan.connect(this.amb); } else this.leafG.connect(this.amb);
@@ -447,12 +451,18 @@ const Snd = {
   ambience(dt, env) { // env: {wind, gust, rain, night, waterX, waterY, dayT}
     if (!this.ok) return; const t = this.t();
     const wind = env.wind;
-    const wk = Math.min(wind, 1.2); // (gusts in rain push the wind past 1.5: the sound rises gently and stops rising, rather than swelling)
-    this.windLP.frequency.setTargetAtTime(220 + 240 * wk, t, 0.6);
-    this.windG.gain.setTargetAtTime(0.012 + 0.016 * wk, t, 0.8); // a soft bed: the birds and the music sit over it
-    this.leafG.gain.setTargetAtTime(0.004 + 0.014 * wk * (0.7 + 0.3 * Math.sin(t * 0.7)), t, 0.5);
-    this.leafBP.frequency.setTargetAtTime(3200 + 1800 * wind, t, 0.5);
-    if (this.leafPan) this.leafPan.pan.setTargetAtTime(Math.sin(t * 0.13) * 0.5, t, 0.5);
+    // gusts: every so often (more often when it is windy), a breath of wind rises over two or three seconds, holds, and
+    // fades over four or five, with a light stir of leaves riding on it; between them, all but silence
+    const wk = Math.min(wind, 1.2);
+    this.nextPuff -= dt;
+    if (!this.puff && this.nextPuff < 0) { const up = rnd(1.8, 3.2), hold = rnd(0.5, 2), down = rnd(3.5, 5.5); this.puff = { t: 0, up, hold, down, dur: up + hold + down, lvl: (0.006 + 0.01 * wk) * rnd(0.7, 1.1), f: rnd(380, 650), pan: rnd(-0.6, 0.6) }; this.nextPuff = rnd(14, 40) / (0.6 + wk); }
+    let e = 0; const P = this.puff;
+    if (P) { P.t += dt; e = P.t < P.up ? Math.sin(P.t / P.up * PI / 2) ** 2 : P.t < P.up + P.hold ? 1 : Math.cos(clamp((P.t - P.up - P.hold) / P.down) * PI / 2) ** 2; if (P.t > P.dur) this.puff = null; }
+    this.windG.gain.setTargetAtTime(0.0015 + (P ? P.lvl * e : 0), t, 0.25);
+    if (P) { this.windBP.frequency.setTargetAtTime(P.f * (0.85 + 0.3 * e), t, 0.4); if (this.windPan) this.windPan.pan.setTargetAtTime(P.pan * (1 - e * 0.3), t, 0.6); }
+    this.leafG.gain.setTargetAtTime(P ? 0.006 * e * e * (0.5 + wk * 0.5) : 0, t, 0.3);
+    this.leafBP.frequency.setTargetAtTime(2600 + 800 * e, t, 0.5);
+    if (this.leafPan && P) this.leafPan.pan.setTargetAtTime(P.pan * 0.8, t, 0.5);
     this.rainG.gain.setTargetAtTime(env.rain * 0.08, t, 1.2);
     const ws = this.spatial(env.waterX, env.waterY);
     this.waterG.gain.setTargetAtTime(0.012 * ws.g, t, 0.3); if (this.waterPan) this.waterPan.pan.setTargetAtTime(ws.pan, t, 0.3);
@@ -888,7 +898,7 @@ function windAt(x, t = W.t) { return W.wind * (0.6 + 0.4 * vnoise(x * 0.004 - t 
 // distance D1 to D1 - d sees a layer at distance D1 / p magnified by 1 / (1 - p d / D1); the main plane's zoom fixes d.
 function layerZoom(p) { const z = View.z, z0 = Math.min(z, View.zmin || z); return p >= 1 ? z : z0 / (1 - p * (1 - z0 / z)); }
 const View = { cx: 1120, cy: 860, z: 1, sw: 800, sh: 600, dpr: 1, hw: 400, hh: 300, frame: 0 };
-const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2];
+const RES_STEPS = [0.25, 0.35, 0.5, 0.71, 1, 1.25, 1.5, 1.75, 2, 2.4, 2.9, 3.5, 4.2, 5, 6, 7.2, 8.6, 10];
 function quantRes(r, max = 2) { r = Math.min(r, max); for (const s of RES_STEPS) if (s >= r * 0.94) return s; return RES_STEPS[RES_STEPS.length - 1]; }
 let tileBudget = 0, tilePending = false;
 // phones get a smaller share of canvas memory for cached tiles (iOS caps the total)
@@ -1154,7 +1164,7 @@ function drawPuppet(ctx, bx0, by0, bx1, by1, fn) {
   if (!PUP.c || PUP.c.width < W || PUP.c.height < H) { PUP.c = makeCanvas(Math.max(W, PUP.c ? PUP.c.width : 0), Math.max(H, PUP.c ? PUP.c.height : 0)); PUP.s = makeCanvas(PUP.c.width, PUP.c.height); }
   const c = PUP.c, g = c.getContext('2d'), s = PUP.s, sg = s.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W + 2, H + 2);
-  g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O)); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.save(); g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); fn(storyCtx(g, PUP_O)); g.restore(); g.setTransform(1, 0, 0, 1, 0, 0); // (save/restore: a clip the animal sets must not outlive it)
   sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W + 2, H + 2); sg.drawImage(c, 0, 0);
   sg.globalCompositeOperation = 'source-in'; sg.fillStyle = 'rgb(255,250,238)'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'source-over';
   const X = ((bx0 - v.cx) * v.z + v.sw / 2) * v.dpr, Y = ((by0 - v.cy) * v.z + v.sh / 2) * v.dpr, r = Math.max(1, 1.3 * v.dpr * Math.min(1.6, v.z)), zk = v.dpr * Math.min(1.6, v.z);
@@ -1401,7 +1411,7 @@ const MTN_FACETS = [ // sunlit flanks: down the right slope from each summit, ba
 const MTN_FRONT = [[-1700, 34], [-1600, 30], [-1450, 46], [-1300, 38], [-1150, 52], [-1000, 40], [-850, 30], [-700, 44], [-560, 58], [-420, 46], [-280, 34], [-140, 44], [0, 56],
   [140, 46], [280, 36], [420, 48], [560, 62], [700, 50], [840, 38], [980, 46], [1120, 58], [1260, 48], [1400, 36], [1540, 44], [1680, 54], [1820, 42], [1950, 36], [2050, 40]];
 { const p = 0.06, B = baseY(p);
-  BG.hills = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1700, B - 260, 2000, 1800], draw(g, r) {
+  BG.hills = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1700, B - 260, 2000, 1800], draw(g, r) {
     const line = MTN_BACK.map(([x, h]) => [x, B - h]);
     const sil = () => { g.beginPath(); g.moveTo(-1700, 1800); pathOpen(g, line, 0.35, false); g.lineTo(2000, 1800); g.closePath(); };
     sil(); const gr = g.createLinearGradient(0, B - 190, 0, B + 40); gr.addColorStop(0, hz('#6e86a2', 0.5)); gr.addColorStop(1, hz('#93a7b6', 0.62)); g.fillStyle = gr; g.fill();
@@ -1474,7 +1484,7 @@ const RIDGE_RUINS = [['tower', -560, 1, 0], ['keep', 200, 0.95, 0], ['aqueduct',
 const FOREST_RUINS = [['chapel', -150, 1.5, 0], ['circle', 560, 1.45, 0], ['menhir', 1350, 1.6, 0], ['tower', 2100, 1.25, 0], ['wall', -900, 1.35, 0]];
 const FRINGE = [[0, 4], [6, 6.5], [11, 5], [17, 7.5], [22, 5.5], [28, 4], [33, 6], [39, 8], [45, 5.5]]; // repeats every 52
 { const p = 0.15, B = baseY(p);
-  BG.ridge = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 200, 2400, 1800], draw(g, r) {
+  BG.ridge = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 200, 2400, 1800], draw(g, r) {
     const hb = x => knotY(RIDGE_BACK, x);
     g.fillStyle = hz('#40605a', 0.46); g.beginPath();
     for (let x0 = Math.floor((r.x0 - 60) / 52) * 52; x0 < r.x1 + 60; x0 += 52) for (const [dx, h] of FRINGE) { const x = x0 + dx; lobe(g, x, B - hb(x) - h * 0.35, h * 0.62, h * 0.6, 6, dx); }
@@ -1504,7 +1514,7 @@ const FOREST_RUN = [[0, -1600, 1], [1, -1050, 0.95], [2, -500, 1.05], [0, 50, 0.
 const FIR = [[0, -1], [0.2, -0.78], [0.12, -0.76], [0.36, -0.5], [0.2, -0.48], [0.5, -0.2], [0.28, -0.18], [0.62, 0.06], [-0.62, 0.06], [-0.3, -0.18], [-0.5, -0.2], [-0.22, -0.48], [-0.38, -0.5], [-0.14, -0.76], [-0.2, -0.78]];
 const FIR_LIT = [[0, -1], [0.2, -0.78], [0.12, -0.76], [0.36, -0.5], [0.2, -0.48], [0.5, -0.2], [0.28, -0.18], [0.62, 0.06], [0.1, 0.02], [0.04, -0.5]];
 { const p = 0.3, B = baseY(p);
-  BG.forest = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 160, 2800, 1800], draw(g, r) {
+  BG.forest = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 160, 2800, 1800], draw(g, r) {
     for (const row of [0, 1]) {
       const k = row ? 0.3 : 0.42, by = B + row * 6, hs = row ? 1 : 0.86, off = row ? 0 : 270;
       const C = { dk: hz(row ? '#2c4636' : '#34503f', k), mid: hz(row ? '#3e5e43' : '#45634a', k), lit: hz(row ? '#5e7c52' : '#64805a', k + 0.03) };
@@ -1568,7 +1578,7 @@ function motifTree(g, m, x, base, s, flip, C, leaf) {
   if (m.flat) g.restore();
 }
 { const p = 0.55, B = baseY(p);
-  BG.mid = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 280, 3600, 1800], draw(g, r) {
+  BG.mid = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 280, 3600, 1800], draw(g, r) {
     // trees standing behind the rise come first, so the crest of the land hides their feet
     let banded = false;
     const band = () => { banded = true; bandFill(g, r, B + 2, x => hillY('m', x), hz('#7a9150', 0.16), hz('#5e7a3a', 0.1)); crestRim(g, r, x => B + 2 - hillY('m', x), hz('#a4b878', 0.16)); };
@@ -1618,7 +1628,7 @@ function turf(g, x0, x1, rows, yAt, skip) {
 }
 const NEAR_TURF = [[4, 9, 0, 5, 'rgba(150,160,80,0.4)'], [11, 12, 0.5, 6, 'rgba(70,95,40,0.45)'], [22, 16, 0.25, 7, 'rgba(70,95,40,0.4)'], [36, 21, 0.7, 8, 'rgba(60,82,34,0.38)']];
 { const p = 0.8, B = baseY(p);
-  BG.near = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 160, 4500, 1800], draw(g, r) {
+  BG.near = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 160, 4500, 1800], draw(g, r) {
     const yAt = x => B + 2 - hillY('n', x);
     bandFill(g, r, B + 2, x => hillY('n', x), hz('#78924a', 0.06), hz('#5b7637', 0.03));
     crestRim(g, r, yAt, hz('#a3b76e', 0.06));
@@ -1757,7 +1767,7 @@ function drawTrunk(g) {
   g.fillStyle = STORY.on ? '#6e4658' : '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill(); // knot hollow
   g.strokeStyle = STORY.on ? '#dcaa90' : 'rgba(160,130,95,0.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(653, 905, 11, 16, 0.05, 0, TAU); g.stroke();
 }
-const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1060],
+const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1060],
   draw(g, r) {
     g.save(); g.beginPath(); g.rect(r.x0, r.y0, r.x1 - r.x0, Math.min(r.y1, 1060) - r.y0); g.clip(); // the trunk's foot stays in the static layer, under the soil line
     const limbs = TREE.limbs;
@@ -1827,7 +1837,7 @@ function drawCrown(ctx) {
   const every = typeof Q !== 'undefined' && Q.ft > 15 ? 3 : 2;
   if (key !== crownKey || crownPend || ++crownN >= every) {
     crownN = 0; crownKey = key; crownPend = false;
-    const g = crownG, res = quantRes(v.z * D, 4.2), k = v.z * D; CROWN.renders = v.frame < 3 ? -99 : 0;
+    const g = crownG, res = quantRes(v.z * D, 9), k = v.z * D; // (sharp at any zoom: never stretched) CROWN.renders = v.frame < 3 ? -99 : 0;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, bw, bh);
     const pass = (front) => {
       g.setTransform(1, 0, 0, 1, -bx0, -by0);
@@ -2006,7 +2016,7 @@ function drawEdges(g, r) {
   if (r.x0 < 480) leafMass(g, EDGES[0], EDGE_C, { n: 11, leaf: 11 });
   if (r.x1 > 3330) leafMass(g, EDGES[1], EDGE_C, { n: 11, leaf: 11 });
 }
-const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 26e6, bounds: [0, 200, 3800, 1500],
+const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 26e6, bounds: [0, 200, 3800, 1500],
   boxes: [[0, 200, 1200, 1500], [0, 860, 3800, 1500], [3330, 520, 3800, 1500]],
   draw(g, r) {
     drawEdges(g, r);
@@ -2020,7 +2030,7 @@ const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90,
 // rocks, stump, log, post and wall live in their own layer, drawn after the regular grass,
 // so the grass sits behind them; short tufts are then drawn along their bases
 const PROP_FEET = [[948, 1034], [1416, 1544], [1636, 1694], [2381, 2516], [2760, 3152], [3190, 3220], [3292, 3580]];
-const PROPS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 60, maxPx: 14e6, bounds: [900, 850, 3800, 1300],
+const PROPS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 60, maxPx: 14e6, bounds: [900, 850, 3800, 1300],
   boxes: [[930, 1000, 1050, 1120], [1400, 1030, 1560, 1120], [1540, 1060, 2620, 1170], [2740, 1000, 3200, 1120], [3170, 940, 3600, 1120]],
   draw(g, r) {
     if (r.x0 < 1060 && r.x1 > 900) drawStump(g);
@@ -2576,23 +2586,29 @@ const SPRAY_T = [
   [[0, 0.1, 0.62, 2], [-0.55, 0.22, 0.45, 1], [0.55, 0.12, 0.48, 3], [-0.2, -0.36, 0.42, 3], [0.3, -0.34, 0.4, 3]],
   [[-0.3, 0.1, 0.55, 1], [0.32, 0.05, 0.58, 2], [0, -0.38, 0.45, 3], [0.7, 0.25, 0.34, 2], [-0.72, 0.28, 0.3, 1]],
   [[0, 0, 0.66, 2], [-0.6, 0.15, 0.4, 1], [0.6, 0.2, 0.38, 2], [0.18, -0.42, 0.36, 3]]];
+// front sprays of leaves that sway; each is cut at the resolution it is shown at (re-cut, one a frame, when the zoom
+// outgrows it), so it is never stretched soft
+function cutSpray(f, res) {
+  const { x, y, rx, ry, t, w, h } = f, c = makeCanvas(Math.ceil(w * res), Math.ceil(h * res)), g = c.getContext('2d');
+  const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
+  drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x, y, CUT_LEAF);
+  if (f.c) f.c.width = f.c.height = 0; f.c = c; f.res = res;
+}
 function initFoliageSprites() {
   const list = [[400, 655, 50, 32, 0], [990, 672, 55, 34, 1], [330, 520, 46, 32, 2], [1040, 528, 50, 32, 0], [520, 430, 60, 36, 1], [830, 405, 60, 36, 2], [700, 250, 70, 40, 0],
     [270, 690, 40, 26, 1], [1100, 690, 40, 26, 2], [600, 610, 36, 24, 0], [760, 600, 36, 24, 1]];
-  list.forEach(([x, y, rx, ry, t], i) => {
-    rx *= 1.15; ry *= 0.8; const res = 2, w = (rx * 2 + 30), h = (ry * 2 + 30);
-    const c = makeCanvas(w * res, h * res), g = c.getContext('2d'); g.scale(res, res);
-    const drawM = (gg, m) => { gg.setTransform(res, 0, 0, res, m * res, m * res); leafMass(STORY.on ? storyCtx(gg) : gg, massFromTemplate(SPRAY_T[t], w / 2, h / 2, rx, ry), CANOPY_C, { n: 9, leaf: 8, sq: 0.8 }); };
-    drawM(g, 0); if (STORY.on) storyCut(c, res, drawM, x, y, CUT_LEAF);
-    FSPR.push({ c, x, y, w, h, ph: i * 1.9 % TAU, b: 0 });
-  });
+  list.forEach(([x, y, rx, ry, t], i) => { rx *= 1.15; ry *= 0.8; const f = { x, y, rx, ry, t, w: rx * 2 + 30, h: ry * 2 + 30, ph: i * 1.9 % TAU, b: 0 }; cutSpray(f, 2); FSPR.push(f); });
 }
-function drawFoliageSprites(ctx) {
+function drawFoliageSprites(ctx, pass = 'front') {
+  let cuts = 1; const need = quantRes(View.z * View.dpr, 10);
   for (const f of FSPR) {
     if (!onScreen(f.x, f.y, f.w)) continue;
+    if (pass === 'back') { f.near = false; for (const c of [...FLOCK.map(f => [f.b.cx, f.b.cy]), SQ && SQ.visible && [SQ.x, SQ.y - 12], FAM.nest && FAM.nest.sticks > 0 && [NEST.x, NEST.y - 8]]) if (c && dist(c[0], c[1], f.x, f.y) < f.w * 0.55 + 18) f.near = true; if (!f.near) continue; }
+    else if (STORY.on && f.near) continue;
+    if (Math.abs(f.res / need - 1) > 0.05 && cuts-- > 0) cutSpray(f, need);
     let push = 0; for (const p of pushers) { const d = dist(p.x, p.y, f.x, f.y); if (d < f.w * 0.6) push += (p.x < f.x ? 1 : -1) * p.s * 0.08; } f.b = damp(f.b, push, 3, W.fdt || 0.016);
     const a = (windAt(f.x) * 0.05) * Math.sin(W.t * 1.3 + f.ph) + W.gust * 0.03 + f.b;
-    let al = 1; for (const c of [...FLOCK.map(f => [f.b.cx, f.b.cy]), SQ && SQ.visible && [SQ.x, SQ.y - 12], FAM.nest && FAM.nest.sticks > 0 && [NEST.x, NEST.y - 8]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
+    let al = 1; if (!STORY.on) for (const c of [...FLOCK.map(f => [f.b.cx, f.b.cy]), SQ && SQ.visible && [SQ.x, SQ.y - 12], FAM.nest && FAM.nest.sticks > 0 && [NEST.x, NEST.y - 8]]) if (c) { const d = dist(c[0], c[1], f.x, f.y); if (d < f.w * 0.55 + 18) al = Math.min(al, 0.35 + 0.65 * smoothstep(f.w * 0.3, f.w * 0.55 + 18, d)); }
     ctx.save(); ctx.globalAlpha = al; ctx.translate(f.x, f.y - f.h * 0.1); ctx.rotate(a); ctx.drawImage(f.c, -f.w / 2, -f.h / 2 + f.h * 0.1, f.w, f.h); ctx.restore();
   }
 }
@@ -2970,6 +2986,7 @@ const Ambient = {
     const fa = clamp(W.night * 1.3 + this.dusk() * 0.6) * (1 - W.rain * 0.8); if (fa < 0.05) return;
     for (const f of this.ffs) {
       const a = f.on * fa; if (a < 0.03 || !onScreen(f.x, f.y, 20)) continue;
+      if (STORY.on) { const op = ctx.globalCompositeOperation; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(255,246,176,${Math.min(1, a * 1.2)})`; ctx.beginPath(); ctx.arc(f.x, f.y, 2.4, 0, TAU); ctx.fill(); ctx.fillStyle = `rgba(214,232,120,${a * 0.9})`; ctx.beginPath(); ctx.arc(f.x + 0.6, f.y + 0.8, 1.2, 0, TAU); ctx.fill(); ctx.globalCompositeOperation = op; continue; } // a paper speck of light, not a glow
       const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, 20); g.addColorStop(0, `rgba(240,255,160,${a})`); g.addColorStop(0.15, `rgba(205,248,110,${a * 0.6})`); g.addColorStop(1, 'rgba(160,230,80,0)');
       ctx.fillStyle = g; ctx.fillRect(f.x - 20, f.y - 20, 40, 40);
     }
@@ -3053,8 +3070,8 @@ function sbSky(ctx, hy) {
   if (W.night > 0.2) {
     const mu = ((W.dayT + 0.5) % 1 - 0.235) / 0.555;
     if (mu > -0.05 && mu < 1.05) {
-      const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30, R = 13 * zk;
-      ctx.globalAlpha = W.night * (1 - W.rain * 0.7); ctx.fillStyle = '#f8efd6'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('evenodd');
+      const x = skyX(lerp(0.9, 0.1, mu)), y = hy - Math.sin(clamp(mu) * PI) * hy * 0.8 + 30, R = 20 * zk;
+      ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.globalAlpha = W.night * (1 - W.rain * 0.7); ctx.fillStyle = '#f8efd6'; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.arc(x + R * 0.48, y - R * 0.28, R * 0.88, 0, TAU, true); ctx.fill('evenodd');
       ctx.globalAlpha = 1; W.moonScreen = [x, y];
     }
   }
@@ -3364,7 +3381,18 @@ function drawFeatherShape(ctx, L, col) {
   ctx.strokeStyle = 'rgba(15,20,40,0.55)'; ctx.lineWidth = 0.6; for (let i = 0; i < 4; i++) { const xx = -L * 0.25 + i * L * 0.18; ctx.beginPath(); ctx.moveTo(xx, -2); ctx.lineTo(xx + 1.2, 1.4); ctx.stroke(); }
   ctx.strokeStyle = 'rgba(230,235,245,0.8)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(-L / 2 - 2, 0.3); ctx.lineTo(L / 2, -0.5); ctx.stroke();
 }
+// the storybook's jar: a flat pale-aqua card cylinder with a clear window cut in it, water as a flat band, no strokes
+function drawJarPaper(ctx, front) {
+  const j = Jar; if (!onScreen(j.x, j.base - 60, 120)) return;
+  const tilt = Math.sin(clamp(j.tipping) * PI) * 0.5; ctx.save(); ctx.translate(j.x + 24, j.base); ctx.rotate(tilt); ctx.translate(-j.x - 24, -j.base);
+  const L = j.x - j.iw / 2 - 4, R = j.x + j.iw / 2 + 4, lvl = j.level;
+  if (!front) { ctx.fillStyle = 'rgba(214,240,236,0.55)'; ctx.fillRect(L, j.rim, R - L, j.base - j.rim); ctx.fillStyle = '#8fd6cf'; ctx.fillRect(j.x - j.iw / 2, lvl, j.iw, j.bottom - lvl); ctx.fillStyle = '#bfe9e2'; ctx.fillRect(j.x - j.iw / 2, lvl, j.iw, 2.5); }
+  else { ctx.fillStyle = '#cdeee8'; ctx.fillRect(L, j.rim - 3, 4, j.base - j.rim + 3); ctx.fillRect(R - 4, j.rim - 3, 4, j.base - j.rim + 3); ctx.fillRect(L, j.bottom, R - L, j.base - j.bottom);
+    ctx.fillStyle = '#e8f7f3'; ctx.fillRect(L - 1, j.rim - 4, R - L + 2, 4); ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(L + 6, j.rim + 10, 3, j.bottom - j.rim - 18); }
+  ctx.restore();
+}
 function drawJarBack(ctx) {
+  if (STORY.on) return drawJarPaper(ctx, false);
   const j = Jar; if (!onScreen(j.x, j.base - 60, 120)) return;
   const tilt = Math.sin(clamp(j.tipping) * PI) * 0.5; ctx.save(); ctx.translate(j.x + 24, j.base); ctx.rotate(tilt); ctx.translate(-j.x - 24, -j.base);
   const L = j.x - j.iw / 2 - 4, R = j.x + j.iw / 2 + 4;
@@ -3375,6 +3403,7 @@ function drawJarBack(ctx) {
   ctx.restore();
 }
 function drawJarFront(ctx) {
+  if (STORY.on) return drawJarPaper(ctx, true);
   const j = Jar; if (!onScreen(j.x, j.base - 60, 120)) return;
   const tilt = Math.sin(clamp(j.tipping) * PI) * 0.5; ctx.save(); ctx.translate(j.x + 24, j.base); ctx.rotate(tilt); ctx.translate(-j.x - 24, -j.base);
   const L = j.x - j.iw / 2 - 4, R = j.x + j.iw / 2 + 4, lvl = j.level;
@@ -3393,10 +3422,10 @@ function drawTin(ctx) {
   ctx.fillStyle = g; ctx.fillRect(x - w / 2, y - h, w, h);
   ctx.fillStyle = 'rgba(160,60,40,0.75)'; ctx.fillRect(x - w / 2, y - h * 0.62, w, h * 0.32);
   ctx.fillStyle = 'rgba(240,220,180,0.8)'; ctx.font = '5px Georgia'; ctx.textAlign = 'center'; ctx.fillText('TREATS', x, y - h * 0.4);
-  ctx.strokeStyle = 'rgba(30,35,35,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(x - w / 2, y - h, w, h);
+  if (!STORY.on) { ctx.strokeStyle = 'rgba(30,35,35,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(x - w / 2, y - h, w, h); }
   // lid hinged on the left
   ctx.save(); ctx.translate(x - w / 2 - 1, y - h); ctx.rotate(-t.lid * 1.9 - t.pry * 0.3);
-  const lg = ctx.createLinearGradient(0, -4, 0, 2); lg.addColorStop(0, '#d6e0dc'); lg.addColorStop(1, '#6a7a78'); ctx.fillStyle = lg; ctx.fillRect(0, -4, w + 2, 5); ctx.strokeStyle = 'rgba(30,35,35,0.6)'; ctx.strokeRect(0, -4, w + 2, 5);
+  const lg = ctx.createLinearGradient(0, -4, 0, 2); lg.addColorStop(0, '#d6e0dc'); lg.addColorStop(1, '#6a7a78'); ctx.fillStyle = lg; ctx.fillRect(0, -4, w + 2, 5); if (!STORY.on) { ctx.strokeStyle = 'rgba(30,35,35,0.6)'; ctx.strokeRect(0, -4, w + 2, 5); }
   ctx.restore();
   if (t.lid > 0.3) { ctx.fillStyle = '#2a2420'; ctx.fillRect(x - w / 2 + 2, y - h, w - 4, 3); ctx.fillStyle = '#e2c98f'; for (let i = 0; i < 4; i++) ctx.fillRect(x - 12 + i * 6, y - h + 0.5, 4, 1.6); }
 }
@@ -5756,16 +5785,17 @@ function sqRoute1(from, to) { // a route on one side of the pond
 }
 
 // crossing the pond: from the bank, leap from stone to stone (the old step stone among them) to the spring's boulder, and down
-const SQ_BANK = [1680, 2508];
+const SQ_BANK = [1680, 2590]; // (east: clear of the glass jar)
 function sqCross() { return [[SURFMAP.st0, 1765], [SURFMAP.st1, 1872], [SURFMAP.step, 1986], [SURFMAP.st2, 2094], [SURFMAP.st3, 2196], [SURFMAP.st4, 2292], [SURFMAP.fall, 2424]]; }
 function sqSide(l) { if (l.k !== 's') return 0; if (sqCross().some(c => c[0] === l.s)) return 0.5; return l.x < 2094 ? 0 : 1; }
 function sqRoute(from, to) {
+  if (from.k === 's' && to.k === 's' && from.s === to.s) return [{ a: 'run', s: to.s, x: to.x }]; // along the surface it is on (a stone included)
   const a = sqSide(from), b = sqSide(to); if (a === b && a !== 0.5) return sqRoute1(from, to);
   const C = sqCross(), east = b === 1 || (b === 0.5 && a === 0) || (a === 0.5 && b === 0.5 && to.x > from.x);
   let L = [], i;
   if (a === 0.5) i = C.findIndex(c => c[0] === from.s) + (east ? 1 : -1);
   else { L = sqRoute1(from, { k: 's', s: GROUND, x: SQ_BANK[east ? 0 : 1] }); i = east ? 0 : C.length - 1; }
-  for (; i >= 0 && i < C.length; i += east ? 1 : -1) { L.push({ a: 'leap', s: C[i][0], x: C[i][1] }); if (b === 0.5 && C[i][0] === to.s) return L; }
+  for (; i >= 0 && i < C.length; i += east ? 1 : -1) { L.push({ a: 'leap', s: C[i][0], x: C[i][1] }); if (b === 0.5 && C[i][0] === to.s) { if (Math.abs(to.x - C[i][1]) > 2) L.push({ a: 'run', s: to.s, x: to.x }); return L; } }
   const bank = { k: 's', s: GROUND, x: SQ_BANK[east ? 1 : 0] }; L.push({ a: 'leap', s: GROUND, x: bank.x });
   return L.concat(sqRoute1(bank, to));
 }
@@ -6288,9 +6318,10 @@ class SqMind {
     // already safe in the hollow: duck down and stay put
     if (q.loc.k === 'd' || q.inDen) { q.peekT = 0; yield* this.wait(rnd(3, 6)); q.peekT = 1; yield* this.wait(rnd(2, 4)); return; }
     // up the trunk, into the den if it is badly scared, unless the threat sits between it and the tree: then run the other way
-    const tx = SQNAV.trunkX, blocked = q.loc.k === 's' && q.loc.s === GROUND && Math.abs(q.x - tx) > 60 && sign(x - q.x) === sign(tx - q.x) && Math.abs(x - q.x) < Math.abs(tx - q.x) && Math.abs(y - q.y) < 160;
-    if (blocked) {
-      const away = sqClampX(q.x + sign(q.x - x) * rnd(220, 360), 20); let tgt = { k: 's', s: GROUND, x: away };
+    const east = q.loc.k === 's' && q.x > 2094 && !sqCross().some(c => c[0] === q.loc.s); // over the pond, home is a long way: it takes cover nearby instead
+    const tx = SQNAV.T[0][0], blocked = east || q.loc.k === 's' && q.loc.s === GROUND && Math.abs(q.x - tx) > 60 && sign(x - q.x) === sign(tx - q.x) && Math.abs(x - q.x) < Math.abs(tx - q.x) && Math.abs(y - q.y) < 160;
+    if (blocked && !(east && (s > 0.85 || this.e.fear > 0.85))) {
+      const away = sqClampX(q.x + (sign(q.x - x) || 1) * rnd(220, 360), 20); let tgt = { k: 's', s: GROUND, x: away };
       const p = this.pickSpot('perch', p => -Math.abs(p.x - away) + (sign(p.x - x) === sign(q.x - x) ? 200 : -400)); if (p && Math.abs(p.x - away) < 200) tgt = p;
       yield* this.goTo(tgt, { fast: true });
     } else if (s > 0.75 || this.e.fear > 0.7) yield* this.goTo({ k: 'd' }, { fast: true });
@@ -6396,6 +6427,8 @@ class SqMind {
     if (kind === 'perch' || kind === 'sun' || kind === 'lookout') { for (const s of N.limbs) L.push(along(s, 0.25, 0.85)); for (const s of SQ_PERCHES()) if (s.id !== 'tin') L.push({ k: 's', s, x: lerp(s.x0, s.x1, rnd(0.3, 0.7)) }); }
     if (kind === 'ground') for (let i = 0; i < 5; i++) { const x = chance(this.q.x > 2094 ? 0.75 : 0.18) ? rnd(2560, 5900) : chance(0.6) ? rnd(260, 1060) : rnd(1060, 1660); if (sqStandable(x, GROUND)) L.push({ k: 's', s: GROUND, x }); }
     if (kind === 'trunk') L.push({ k: 't', y: rnd(SQNAV.top + 40, SQNAV.base - 80) });
+    // a perch is chosen on its own side of the pond (crossing is for errands, not for a place to sit)
+    if (kind !== 'ground') { const mine = this.q.loc.k === 's' && this.q.x > 2094 ? 1 : 0, side = p => p.k === 's' && p.s !== GROUND && !(p.s.id || '').startsWith('sq') && p.x > 2094 ? 1 : 0; const F = L.filter(p => side(p) === mine); if (F.length) return F; }
     return L;
   }
   pickSpot(kind, fn) { let best = null, bs = -1e9; for (const p of this.spot(kind)) { const s = fn ? fn(p) : rnd(); if (s > bs) { bs = s; best = p; } } return best; }
@@ -6422,7 +6455,7 @@ class SqMind {
   }
   *fetch(o) { for (let i = 0; i < 3; i++) { if (o.removed) return false; if (this.q.held === o) return true; if (!(yield* this.approach(o))) { if (o.removed) return false; continue; } if (yield* this.pickUp(o)) return true; } return this.q.held === o; }
   // carry to somewhere a little safer to eat: a perch if the bird is near, else stay
-  *settleToEat() { const q = this.q; if (this.bird.seen && this.bird.d < 220 && this.rel.val < 0.3) { const p = this.pickSpot('perch', p => -dist(p.x, this.locY(p), q.x, q.y) * 0.3 + dist(p.x, this.locY(p), bird.cx, bird.cy) * 0.5 + rnd(0, 80)); if (p) yield* this.goTo(p); } }
+  *settleToEat() { const q = this.q; if (this.bird.seen && this.bird.d < 220 && this.rel.val < 0.3) { const p = this.pickSpot('perch', p => -dist(p.x, this.locY(p), q.x, q.y) * 0.3 + Math.min(300, dist(p.x, this.locY(p), bird.cx, bird.cy)) * 0.5 + rnd(0, 80)); if (p) yield* this.goTo(p); } }
   *eatHeld() {
     const q = this.q, o = q.held; if (!o || !o.def.edible) return false;
     const dur = o.type === 'kernel' ? rnd(3, 5) : o.type === 'berry' ? rnd(1.2, 2) : rnd(2, 3.5);
@@ -6502,7 +6535,7 @@ class SqMind {
     if (!(yield* this.fetch(k))) return;
     this.rel.stole++; this.e.joy = clamp(this.e.joy + 0.3); this.mem.skills.gnaw = this.mem.skills.gnaw; if (DEBUG) this.note('stole a kernel from the bird');
     if (mind && mind.onSquirrelTook) mind.onSquirrelTook(k);
-    const p = this.pickSpot('perch', p => dist(p.x, this.locY(p), bird.cx, bird.cy) * 0.6 - dist(p.x, this.locY(p), q.x, q.y) * 0.3); if (p) yield* this.goTo(p, { fast: true });
+    const p = this.pickSpot('perch', p => Math.min(300, dist(p.x, this.locY(p), bird.cx, bird.cy)) * 0.6 - dist(p.x, this.locY(p), q.x, q.y) * 0.3); if (p) yield* this.goTo(p, { fast: true });
     if (q.held === k) yield* this.eatHeld();
   }
   // ---- events from the bird ----
@@ -6549,7 +6582,7 @@ SQBEH({ name: 'rest', lock: 3, score: m => ({ s: 0.13 + m.e.content * 0.05 }), r
     else if (r < 0.55 + m.d.groom * 0.2) { yield* m.doG(SG.groom(rnd(1.5, 3.5))); m.d.groom = clamp(m.d.groom - 0.15); }
     else if (r < 0.62) { q.flick(0.7); yield* m.wait(0.6); } else if (r < 0.68) yield* m.doG(SG.stretch());
     else if (r < 0.75 && q.loc.k === 's') { q.turn(-q.F); yield* m.wait(0.5); }
-    else if (r < 0.82 && q.loc.k === 's' && q.loc.s !== GROUND) { const nx = q.x + rnd(-25, 25); if (sqStandable(nx, q.loc.s)) yield* m.goTo({ k: 's', s: q.loc.s, x: nx }); }
+    else if (r < 0.82 && q.loc.k === 's' && q.loc.s !== GROUND && !sqCross().some(c => c[0] === q.loc.s)) { const nx = q.x + rnd(-25, 25); if (sqStandable(nx, q.loc.s)) yield* m.goTo({ k: 's', s: q.loc.s, x: nx }); }
     else yield* m.wait(rnd(0.6, 1.8));
   }
 } });
@@ -6706,7 +6739,7 @@ SQBEH({ name: 'groom', score: m => ({ s: (m.d.groom * 0.4 + m.q.wet * 0.6) * (1 
   for (let i = 0; i < rndi(2, 4); i++) yield* m.doG(SG.groom(rnd(1.5, 3)));
   m.d.groom = clamp(m.d.groom - 0.5);
 } });
-SQBEH({ name: 'drink', score: m => m.d.thirst > 0.3 && W.night < 0.6 ? { s: m.d.thirst * 0.85 * (1 - m.e.fear) } : null, run: function* (m) {
+SQBEH({ name: 'drink', score: m => m.d.thirst > 0.3 && W.night < 0.6 ? { s: m.d.thirst * 0.85 * (1 - m.e.fear) * (m.q.x > 2094 && EAST.bath.level > 0.15 ? 0.3 : 1) } : null, run: function* (m) {
   const q = m.q; let x = W.wx0 - 4; for (let k = 0; k < 30 && !sqStandable(x, GROUND); k++) x -= 3;
   if (!(yield* m.goTo({ k: 's', s: GROUND, x }))) return; yield* m.face(x + 40);
   const g = q.gesture('drink', rnd(2, 3.5), (q, u, T) => { T.crouch = 0.8; T.headDown = 1; T.jaw = 0.4 + 0.4 * Math.sin(u * 60); }); while (!g.done) yield;
@@ -7280,16 +7313,18 @@ function famRoostBias(m, p) {
 }
 
 // ---- drawing the nest ----
-const NEST_STICKS = (() => { const r = mulberry32(42), L = []; for (let i = 0; i < 16; i++) L.push({ y: r(), a: (r() - 0.5) * 0.5, l: 0.55 + r() * 0.5, o: r() - 0.5, c: ['#5c4127', '#6e5032', '#4a331e', '#7d5d3a', '#3f2b18'][i % 5], w: 1.4 + r() * 1.2 }); return L; })();
-const chickX = (i, n) => NEST.x + (i - (n - 1) / 2) * 11;
+const NEST_STICKS = (() => { const r = mulberry32(42), L = []; for (let i = 0; i < 16; i++) L.push({ y: r(), a: (r() - 0.5) * 0.5, l: 0.55 + r() * 0.5, o: r() - 0.5, c: ['#b98572', '#c99a84', '#946471', '#dcaa90', '#a9787a'][i % 5], w: 1.4 + r() * 1.2 }); return L; })();
+const chickX = (i, n) => NEST.x + (i - (n - 1) / 2) * 13;
 const sitsIn = b => FAM.nest && FAM.nest.sticks >= FAM.nest.need * 0.6 && b.grounded && b.surf === NEST.surf && Math.abs(b.x - NEST.x) < 7;
+// a full nest is a deep, broad cup, big enough for a sitting jay to settle down into, hidden to the shoulders
+const NEST_H = f => 8 + 20 * f, NEST_W = f => 18 + 22 * f, NEST_SINK = 15;
 function nestFrac() { const N = FAM.nest; return N ? clamp(N.sticks / N.need) : 0; }
 function drawNestBack(ctx) {
   const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
-  const x = NEST.x, y = NEST.y, f = nestFrac(), h = 6 + 14 * f, w = 15 + 13 * f;
+  const x = NEST.x, y = NEST.y, f = nestFrac(), h = NEST_H(f), w = NEST_W(f);
   ctx.save();
   // the hollow inside the cup
-  if (f > 0.6) { ctx.fillStyle = '#24180d'; ctx.beginPath(); ctx.ellipse(x, y - h + 1, w - 4, 4.5, 0, 0, TAU); ctx.fill(); }
+  if (f > 0.6) { ctx.fillStyle = '#7a5160'; ctx.beginPath(); ctx.ellipse(x, y - h + 1, w - 5, 6, 0, 0, TAU); ctx.fill(); }
   // eggs and chicks sit inside, behind the front of the cup
   const sit = nestSitter();
   if (N.eggs > 0 && !sit) for (let i = 0; i < N.eggs; i++) { const ex = chickX(i, N.eggs); ctx.fillStyle = '#b9d8d0'; ctx.beginPath(); ctx.ellipse(ex, y - h + 1, 4.2, 5.4, 0.2 * (i - 1), 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(60,70,60,0.5)'; ctx.fillRect(ex - 1.6, y - h - 1, 1.1, 1.1); ctx.fillRect(ex + 1, y - h + 1.8, 1, 1); ctx.fillRect(ex - 0.4, y - h + 3, 0.9, 0.9); }
@@ -7315,16 +7350,16 @@ function drawChick(ctx, c, x, y, covered) {
 }
 function drawNestFront(ctx) {
   const N = FAM.nest; if (!N || N.sticks <= 0 || !onScreen(NEST.x, NEST.y, 60)) return;
-  const x = NEST.x, y = NEST.y, f = nestFrac(), h = 6 + 14 * f, w = 15 + 13 * f, n = Math.min(NEST_STICKS.length, Math.ceil(N.sticks * NEST_STICKS.length / N.need));
+  const x = NEST.x, y = NEST.y, f = nestFrac(), h = NEST_H(f), w = NEST_W(f), n = Math.min(NEST_STICKS.length, Math.ceil(N.sticks * NEST_STICKS.length / N.need));
   ctx.save();
   // the bowl: woven twigs, denser and taller as it grows
-  if (f > 0.25) { const g = ctx.createLinearGradient(0, y - h, 0, y + 2); g.addColorStop(0, '#6a4b2c'); g.addColorStop(1, '#3b2814'); ctx.fillStyle = g;
-    ctx.beginPath(); ctx.moveTo(x - w, y - h + 1); ctx.quadraticCurveTo(x - w + 1, y + 1, x, y + 2); ctx.quadraticCurveTo(x + w - 1, y + 1, x + w, y - h + 1); ctx.quadraticCurveTo(x, y - h + 4, x - w, y - h + 1); ctx.fill(); }
+  if (f > 0.25) { ctx.fillStyle = '#b98572'; ctx.shadowColor = 'rgba(104,64,88,0.22)'; ctx.shadowOffsetX = 1.5; ctx.shadowOffsetY = 3; // a paper cup with a crisp shadow
+    ctx.beginPath(); ctx.moveTo(x - w, y - h + 1); ctx.quadraticCurveTo(x - w + 1, y + 1, x, y + 2); ctx.quadraticCurveTo(x + w - 1, y + 1, x + w, y - h + 1); ctx.quadraticCurveTo(x, y - h + 5, x - w, y - h + 1); ctx.fill(); ctx.shadowColor = 'rgba(0,0,0,0)'; }
   ctx.lineCap = 'round';
   for (let i = 0; i < n; i++) { const s = NEST_STICKS[i], yy = lerp(y, y - h + 1, s.y * (f > 0.4 ? 1 : 0.45)), half = w * s.l;
     ctx.strokeStyle = s.c; ctx.lineWidth = s.w; ctx.beginPath(); ctx.moveTo(x - half + s.o * 4, yy - s.a * half); ctx.quadraticCurveTo(x + s.o * 3, yy + 1.5, x + half + s.o * 4, yy + s.a * half); ctx.stroke(); }
   // a few loose ends
-  ctx.strokeStyle = '#4e3620'; ctx.lineWidth = 0.9; for (let i = 0; i < Math.min(5, n); i++) { const s = NEST_STICKS[i + 5] || s; const ax = x + (i - 2) * w * 0.4; ctx.beginPath(); ctx.moveTo(ax, y - h * 0.6); ctx.lineTo(ax + s.o * 10, y - h * 0.6 - 3 - s.l * 3); ctx.stroke(); }
+  ctx.strokeStyle = '#946471'; ctx.lineWidth = 1.2; for (let i = 0; i < Math.min(5, n); i++) { const s = NEST_STICKS[i + 5] || s; const ax = x + (i - 2) * w * 0.4; ctx.beginPath(); ctx.moveTo(ax, y - h * 0.6); ctx.lineTo(ax + s.o * 10, y - h * 0.6 - 3 - s.l * 3); ctx.stroke(); }
   ctx.restore();
 }
 
@@ -8365,6 +8400,7 @@ function render() {
   View.frame++; tileBudget = View.frame < 3 ? 999 : 1; if (View.z !== ZOOM.z) { ZOOM.z = View.z; ZOOM.t = performance.now(); }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const S = STORY.on ? storyCtx(ctx) : ctx; // in the storybook, what's drawn each frame comes out printed too
+  const SP = STORY.on ? storyCtx(ctx, PUP_O) : ctx; // and objects in the animals' paper colours
   drawSky(S);
   M('sky');
   Ambient.drawSky(ctx);
@@ -8377,24 +8413,27 @@ function render() {
   PROPS.draw(ctx); worldXform(ctx, 1); drawGrass(ctx, GRASS.base, false);
   M('grassb');
   // things lying under the water are drawn first, so the water itself tints them like the pond bed
-  for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(S, o);
+  for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(SP, o);
   // pond with reflections
   Water.drawBody(S);
+  if (!STORY.on) { // (paper water is flat: no mirrored world in it)
   if (!SK.refl && onScreen((W.wx0 + W.wx1) / 2, W.waterY, (W.wx1 - W.wx0) / 2 + 60)) Water.drawReflection(S);
   for (const f of FLOCK) { const b = f.b; if (b.cx > W.wx0 - 80 && b.cx < W.wx1 + 80 && b.cy > W.waterY - 260) {
     ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; const p = b.pose; const save = p.cy; p.cy = 2 * W.waterY - p.cy + Water.hAt(p.cx) * 2; withBird(b, () => drawBird(STORY.on ? storyCtx(ctx, PUP_O) : ctx, p, { mirror: true })); p.cy = save; ctx.restore();
   } }
   if (SQ.visible && SQ.x > W.wx0 - 70 && SQ.y > W.waterY - 120 && SQ.loc.k !== 'd') { ctx.save(); Water.path(ctx); ctx.clip(); ctx.globalAlpha = 0.28; ctx.translate(0, 2 * W.waterY); ctx.scale(1, -1); drawSquirrel(STORY.on ? storyCtx(ctx, PUP_O) : ctx, SQ, { mirror: true }); ctx.restore(); }
-  ctx.save(); Water.path(ctx); ctx.clip(); drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
+  }
+  ctx.save(); Water.path(ctx); ctx.clip(); if (!STORY.on) drawReeds(ctx, true); ctx.globalAlpha = 0.5; for (const o of OBJS) if (submerged(o) && onScreen(o.x, o.y)) drawObj(ctx, o); ctx.restore(); // seen through the water: half tinted
   Water.drawSurface(S); Water.drawFall(S);
   M('water');
   drawReeds(ctx, false); M('reeds'); drawFlowers(ctx); drawEast(ctx); M('flowers');
-  drawJarBack(S); for (const o of OBJS) if (o.inJar && !o.held) drawObj(S, o); drawJarFront(S);
-  drawTin(S);
+  drawJarBack(SP); for (const o of OBJS) if (o.inJar && !o.held) drawObj(SP, o); drawJarFront(SP);
+  drawTin(SP);
   M('objs');
   // cached items show as tiny mounds
-  for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
-  for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(S, o); }
+  for (const o of OBJS) { if (!o.cached || o.held || !onScreen(o.x, o.y)) continue; ctx.fillStyle = STORY.on ? '#c99a84' : 'rgba(70,52,34,0.9)'; ctx.beginPath(); ctx.ellipse(o.x, groundAt(o.x) + 1, 6, 2.4, 0, PI, TAU); ctx.fill(); }
+  for (const o of OBJS) { if (o.cached || o.inJar || o.held instanceof Bird || o.held === SQ || submerged(o) || !onScreen(o.x, o.y)) continue; if (o.held === Hand) continue; if (o.rest && !o.bush) drawBirdShadow(ctx, o.x, o.y + o.r, 0, o.r / 18); drawObj(SP, o); }
+  if (STORY.on && !SK.fol) drawFoliageSprites(ctx, 'back'); // sprays an animal is in sit behind it (paper isn't see-through)
   // squirrel
   if (SQ.visible && onScreen(SQ.x, SQ.y, 160)) { if (SQ.grounded) drawBirdShadow(ctx, SQ.x, SQ.y, 0, 0.8); if (STORY.on) drawPuppet(ctx, SQ.x - 85, SQ.y - 115, SQ.x + 85, SQ.y + 25, g => drawSquirrel(g, SQ)); else drawSquirrel(ctx, SQ); }
   M('squirrel');
@@ -8403,20 +8442,20 @@ function render() {
   if (STORY.on) { for (const v of VISITORS) if (onScreen(v.x, v.y, 60)) drawPuppet(ctx, v.x - 42, v.y - 44, v.x + 42, v.y + 12, g => drawVisitor(g, v, false)); } else drawVisitors(ctx);
   for (let i = FLOCK.length - 1; i >= 0; i--) { const b = FLOCK[i].b; if (!onScreen(b.cx, b.cy, 120)) continue;
     const sz = (b.bs || B_SCALE) / B_SCALE, sup = b.grounded ? { y: b.y } : supportBelow(b.cx, b.cy); if (!b.onNest) drawBirdShadow(ctx, b.grounded ? b.x : b.cx, sup.y, b.grounded ? 0 : sup.y - b.cy - 20, sz);
-    const down = sitsIn(b) ? 7 : 0; // settled down into the cup
+    const down = sitsIn(b) ? NEST_SINK : 0; // settled down into the cup
     const wf = b.pose && b.pose.wings ? Math.min(b.pose.wings[0].fold, b.pose.wings[1].fold) : 0, ex = wf > 0.85 ? [88, 72, 60] : [100, 90, 72]; // wings folded: a tighter frame to redraw
-    if (STORY.on) drawPuppet(ctx, b.cx - ex[0] * sz, b.cy - ex[1] * sz + down, b.cx + ex[0] * sz, b.cy + ex[2] * sz + down, g => { g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); });
+    if (STORY.on) drawPuppet(ctx, b.cx - ex[0] * sz, b.cy - ex[1] * sz + down, b.cx + ex[0] * sz, b.cy + ex[2] * sz + down, g => { if (down) { const rim = NEST.y - NEST_H(nestFrac()) + 4; g.beginPath(); g.rect(b.cx - 300, b.cy - 400, 600, rim - (b.cy - 400)); g.clip(); } g.translate(0, down); withBird(b, () => drawBird(g, b.pose)); }); // in the nest: nothing below the rim shows (it is down in the cup)
     else { if (down) { ctx.save(); ctx.translate(0, down); } withBird(b, () => drawBird(ctx, b.pose)); if (down) ctx.restore(); }
-    if (b.held) drawObj(S, b.held);
+    if (b.held) drawObj(SP, b.held);
     if (b.inWater || (b.grounded && b.surf === GROUND && isWater(b.x))) { ctx.save(); ctx.beginPath(); ctx.rect(b.x - 70, W.waterY, 140, 60); ctx.clip(); ctx.globalAlpha = 0.55; Water.drawBody(ctx); ctx.restore(); }
   }
   drawNestFront(S);
   M('bird');
   drawGrass(ctx, GRASS.front, true);
   M('grassf');
-  if (!SK.fol) drawFoliageSprites(ctx);
+  if (!SK.fol) drawFoliageSprites(ctx, 'front');
   M('fol');
-  Hand.draw(S); if (Hand.holding) drawObj(S, Hand.holding);
+  Hand.draw(S); if (Hand.holding) drawObj(SP, Hand.holding);
   M('hand');
   if (!SK.parts) { Parts.draw(ctx, false); Ambient.draw(ctx); }
   if (!SK.shafts) drawShafts(ctx);

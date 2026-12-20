@@ -233,7 +233,7 @@ const MTN_FACETS = [ // sunlit flanks: down the right slope from each summit, ba
 const MTN_FRONT = [[-1700, 34], [-1600, 30], [-1450, 46], [-1300, 38], [-1150, 52], [-1000, 40], [-850, 30], [-700, 44], [-560, 58], [-420, 46], [-280, 34], [-140, 44], [0, 56],
   [140, 46], [280, 36], [420, 48], [560, 62], [700, 50], [840, 38], [980, 46], [1120, 58], [1260, 48], [1400, 36], [1540, 44], [1680, 54], [1820, 42], [1950, 36], [2050, 40]];
 { const p = 0.06, B = baseY(p);
-  BG.hills = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1700, B - 260, 2000, 1800], draw(g, r) {
+  BG.hills = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1700, B - 260, 2000, 1800], draw(g, r) {
     const line = MTN_BACK.map(([x, h]) => [x, B - h]);
     const sil = () => { g.beginPath(); g.moveTo(-1700, 1800); pathOpen(g, line, 0.35, false); g.lineTo(2000, 1800); g.closePath(); };
     sil(); const gr = g.createLinearGradient(0, B - 190, 0, B + 40); gr.addColorStop(0, hz('#6e86a2', 0.5)); gr.addColorStop(1, hz('#93a7b6', 0.62)); g.fillStyle = gr; g.fill();
@@ -306,7 +306,7 @@ const RIDGE_RUINS = [['tower', -560, 1, 0], ['keep', 200, 0.95, 0], ['aqueduct',
 const FOREST_RUINS = [['chapel', -150, 1.5, 0], ['circle', 560, 1.45, 0], ['menhir', 1350, 1.6, 0], ['tower', 2100, 1.25, 0], ['wall', -900, 1.35, 0]];
 const FRINGE = [[0, 4], [6, 6.5], [11, 5], [17, 7.5], [22, 5.5], [28, 4], [33, 6], [39, 8], [45, 5.5]]; // repeats every 52
 { const p = 0.15, B = baseY(p);
-  BG.ridge = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 200, 2400, 1800], draw(g, r) {
+  BG.ridge = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 200, 2400, 1800], draw(g, r) {
     const hb = x => knotY(RIDGE_BACK, x);
     g.fillStyle = hz('#40605a', 0.46); g.beginPath();
     for (let x0 = Math.floor((r.x0 - 60) / 52) * 52; x0 < r.x1 + 60; x0 += 52) for (const [dx, h] of FRINGE) { const x = x0 + dx; lobe(g, x, B - hb(x) - h * 0.35, h * 0.62, h * 0.6, 6, dx); }
@@ -336,7 +336,7 @@ const FOREST_RUN = [[0, -1600, 1], [1, -1050, 0.95], [2, -500, 1.05], [0, 50, 0.
 const FIR = [[0, -1], [0.2, -0.78], [0.12, -0.76], [0.36, -0.5], [0.2, -0.48], [0.5, -0.2], [0.28, -0.18], [0.62, 0.06], [-0.62, 0.06], [-0.3, -0.18], [-0.5, -0.2], [-0.22, -0.48], [-0.38, -0.5], [-0.14, -0.76], [-0.2, -0.78]];
 const FIR_LIT = [[0, -1], [0.2, -0.78], [0.12, -0.76], [0.36, -0.5], [0.2, -0.48], [0.5, -0.2], [0.28, -0.18], [0.62, 0.06], [0.1, 0.02], [0.04, -0.5]];
 { const p = 0.3, B = baseY(p);
-  BG.forest = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 160, 2800, 1800], draw(g, r) {
+  BG.forest = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 14e6, bounds: [-1600, B - 160, 2800, 1800], draw(g, r) {
     for (const row of [0, 1]) {
       const k = row ? 0.3 : 0.42, by = B + row * 6, hs = row ? 1 : 0.86, off = row ? 0 : 270;
       const C = { dk: hz(row ? '#2c4636' : '#34503f', k), mid: hz(row ? '#3e5e43' : '#45634a', k), lit: hz(row ? '#5e7c52' : '#64805a', k + 0.03) };
@@ -400,7 +400,7 @@ function motifTree(g, m, x, base, s, flip, C, leaf) {
   if (m.flat) g.restore();
 }
 { const p = 0.55, B = baseY(p);
-  BG.mid = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 280, 3600, 1800], draw(g, r) {
+  BG.mid = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 280, 3600, 1800], draw(g, r) {
     // trees standing behind the rise come first, so the crest of the land hides their feet
     let banded = false;
     const band = () => { banded = true; bandFill(g, r, B + 2, x => hillY('m', x), hz('#7a9150', 0.16), hz('#5e7a3a', 0.1)); crestRim(g, r, x => B + 2 - hillY('m', x), hz('#a4b878', 0.16)); };
@@ -450,7 +450,7 @@ function turf(g, x0, x1, rows, yAt, skip) {
 }
 const NEAR_TURF = [[4, 9, 0, 5, 'rgba(150,160,80,0.4)'], [11, 12, 0.5, 6, 'rgba(70,95,40,0.45)'], [22, 16, 0.25, 7, 'rgba(70,95,40,0.4)'], [36, 21, 0.7, 8, 'rgba(60,82,34,0.38)']];
 { const p = 0.8, B = baseY(p);
-  BG.near = new TileLayer({ p, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 160, 4500, 1800], draw(g, r) {
+  BG.near = new TileLayer({ p, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 18e6, bounds: [-1500, B - 160, 4500, 1800], draw(g, r) {
     const yAt = x => B + 2 - hillY('n', x);
     bandFill(g, r, B + 2, x => hillY('n', x), hz('#78924a', 0.06), hz('#5b7637', 0.03));
     crestRim(g, r, yAt, hz('#a3b76e', 0.06));
@@ -589,7 +589,7 @@ function drawTrunk(g) {
   g.fillStyle = STORY.on ? '#6e4658' : '#1a120c'; g.beginPath(); g.ellipse(653, 905, 9, 14, 0.05, 0, TAU); g.fill(); // knot hollow
   g.strokeStyle = STORY.on ? '#dcaa90' : 'rgba(160,130,95,0.6)'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(653, 905, 11, 16, 0.05, 0, TAU); g.stroke();
 }
-const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1060],
+const LIMBS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 40, maxPx: 10e6, bounds: [250, 270, 1110, 1060],
   draw(g, r) {
     g.save(); g.beginPath(); g.rect(r.x0, r.y0, r.x1 - r.x0, Math.min(r.y1, 1060) - r.y0); g.clip(); // the trunk's foot stays in the static layer, under the soil line
     const limbs = TREE.limbs;
@@ -659,7 +659,7 @@ function drawCrown(ctx) {
   const every = typeof Q !== 'undefined' && Q.ft > 15 ? 3 : 2;
   if (key !== crownKey || crownPend || ++crownN >= every) {
     crownN = 0; crownKey = key; crownPend = false;
-    const g = crownG, res = quantRes(v.z * D, 4.2), k = v.z * D; CROWN.renders = v.frame < 3 ? -99 : 0;
+    const g = crownG, res = quantRes(v.z * D, 9), k = v.z * D; // (sharp at any zoom: never stretched) CROWN.renders = v.frame < 3 ? -99 : 0;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, bw, bh);
     const pass = (front) => {
       g.setTransform(1, 0, 0, 1, -bx0, -by0);
@@ -838,7 +838,7 @@ function drawEdges(g, r) {
   if (r.x0 < 480) leafMass(g, EDGES[0], EDGE_C, { n: 11, leaf: 11 });
   if (r.x1 > 3330) leafMass(g, EDGES[1], EDGE_C, { n: 11, leaf: 11 });
 }
-const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90, maxPx: 26e6, bounds: [0, 200, 3800, 1500],
+const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 90, maxPx: 26e6, bounds: [0, 200, 3800, 1500],
   boxes: [[0, 200, 1200, 1500], [0, 860, 3800, 1500], [3330, 520, 3800, 1500]],
   draw(g, r) {
     drawEdges(g, r);
@@ -852,7 +852,7 @@ const MAIN = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 90,
 // rocks, stump, log, post and wall live in their own layer, drawn after the regular grass,
 // so the grass sits behind them; short tufts are then drawn along their bases
 const PROP_FEET = [[948, 1034], [1416, 1544], [1636, 1694], [2381, 2516], [2760, 3152], [3190, 3220], [3292, 3580]];
-const PROPS = new TileLayer({ p: 1, resMul: 1, maxRes: 4.2, T: 256, maxTiles: 60, maxPx: 14e6, bounds: [900, 850, 3800, 1300],
+const PROPS = new TileLayer({ p: 1, resMul: 1, maxRes: 9, T: 256, maxTiles: 60, maxPx: 14e6, bounds: [900, 850, 3800, 1300],
   boxes: [[930, 1000, 1050, 1120], [1400, 1030, 1560, 1120], [1540, 1060, 2620, 1170], [2740, 1000, 3200, 1120], [3170, 940, 3600, 1120]],
   draw(g, r) {
     if (r.x0 < 1060 && r.x1 > 900) drawStump(g);
