@@ -3565,13 +3565,14 @@ const Water = {
     for (let x = W.wx1; x >= W.wx0; x -= 6) L.lineTo(x, W.waterY + 5.5 + Math.sin(x * 0.09) * 1.1 + Math.sin(x * 0.031 + 1) * 0.8); L.closePath();
     const wi = SEASON.at('winter'), au = SEASON.at('autumn'); pfill(ctx, L, wi + au > 0.01 ? rgbStr(mixRgb(mixRgb([143, 207, 154], [214, 196, 138], au * 0.6), [233, 238, 248], wi * 0.75)) : '#8fcf9a', 0.55); /* (the far bank: tawny in autumn, snowy in winter) */
     // glints: little flat slivers of pale card drifting on the top sheet
-    const G = new Path2D();
+    /* (no sliver thinner than a device pixel: some desktop GPUs smear sub-pixel shapes into streaks down the whole screen) */
+    const G = new Path2D(), gh = Math.max(0.9, 1.1 / (View.z * View.dpr));
     for (let i = 0; i < 10; i++) { const x = W.wx0 + ((hash1(i + 9) * (W.wx1 - W.wx0) + t * (3 + hash1(i + 3) * 4)) % (W.wx1 - W.wx0)), y = W.waterY + 10 + hash1(i + 5) * 6, w = 5 + hash1(i + 7) * 9 + Math.sin(t * 0.8 + i) * 2;
-      if (this.ice > 0.02 && this.iceAt(x)) continue; G.moveTo(x + w, y); G.ellipse(x, y, w, 0.9, 0, 0, TAU); }
+      if (this.ice > 0.02 && this.iceAt(x)) continue; G.moveTo(x + w, y); G.ellipse(x, y, w, gh, 0, 0, TAU); }
     ctx.fillStyle = pale; ctx.fill(G);
     ctx.restore();
     // ripples: thin rings of pale card that spread and fade
-    for (const r of this.ripples) { const k = r.t / 1.6, rad = 4 + r.t * 34 * r.s, R = new Path2D(); R.ellipse(r.x, W.waterY + 1, rad + 0.8, rad * 0.16 + 0.8, 0, 0, TAU); R.ellipse(r.x, W.waterY + 1, Math.max(0.1, rad - 0.8), Math.max(0.1, rad * 0.16 - 0.5), 0, 0, TAU);
+    for (const r of this.ripples) { const k = r.t / 1.6, rad = 4 + r.t * 34 * r.s, R = new Path2D(), px = View.z * View.dpr, iy = rad * 0.16 - 0.5; R.ellipse(r.x, W.waterY + 1, rad + 0.8, rad * 0.16 + 0.8, 0, 0, TAU); if (iy * px >= 1) R.ellipse(r.x, W.waterY + 1, rad - 0.8, iy, 0, 0, TAU); /* (the hole only once it is a real ring: no sub-pixel slivers) */
       ctx.globalAlpha = 0.8 * (1 - k) * Math.min(1, r.s * 1.5); ctx.fillStyle = pale; ctx.fill(R, 'evenodd'); ctx.globalAlpha = 1; }
     // lily pads: a flat green disc with its notch, a paler disc laid on it
     const padC = au > 0.01 ? rgbStr(mixRgb([95, 174, 138], [196, 160, 84], au * 0.55)) : '#5fae8a', padL = au > 0.01 ? rgbStr(mixRgb([143, 207, 154], [226, 196, 120], au * 0.55)) : '#8fcf9a'; /* (yellowing in autumn) */
@@ -3624,18 +3625,19 @@ const Water = {
   sbFall(ctx) {
     if (!onScreen(2390, 1090, 120)) return;
     const P = [[2392.5, 1065], [2389.5, 1071], [2386.5, 1079], [2384.6, 1087], [2383.6, 1094], [2383, 1099], [2378, 1101.5], [2370, 1103.5], [2365, 1106], [2362.5, 1112], [2361, W.waterY + 1]];
-    const t = W.t, n = P.length, R = new Path2D(), D = new Path2D();
+    const t = W.t, n = P.length, R = new Path2D(), D = new Path2D(), px = View.z * View.dpr, w0 = Math.max(1.3, 0.8 / px);
     const nrm = i => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
-    for (let i = 0; i < n; i++) { const [nx, ny] = nrm(i), w = 1.3 + i * 0.05; i ? R.lineTo(P[i][0] + nx * w, P[i][1] + ny * w) : R.moveTo(P[i][0] + nx * w, P[i][1] + ny * w); }
-    for (let i = n - 1; i >= 0; i--) { const [nx, ny] = nrm(i), w = 1.3 + i * 0.05; R.lineTo(P[i][0] - nx * w, P[i][1] - ny * w); } R.closePath();
+    for (let i = 0; i < n; i++) { const [nx, ny] = nrm(i), w = w0 + i * 0.05; i ? R.lineTo(P[i][0] + nx * w, P[i][1] + ny * w) : R.moveTo(P[i][0] + nx * w, P[i][1] + ny * w); }
+    for (let i = n - 1; i >= 0; i--) { const [nx, ny] = nrm(i), w = w0 + i * 0.05; R.lineTo(P[i][0] - nx * w, P[i][1] - ny * w); } R.closePath();
     pfill(ctx, R, '#bfe9e2', 0.4);
     // dashes running down: placed along the path by arc length
     const seg = []; let tot = 0; for (let i = 1; i < n; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(l); tot += l; }
-    for (let k = 0; k < 4; k++) { let s = (t * 26 + k * tot / 4) % tot, i = 0; while (i < seg.length - 1 && s > seg[i]) { s -= seg[i]; i++; } const u = s / seg[i], x = lerp(P[i][0], P[i + 1][0], u), y = lerp(P[i][1], P[i + 1][1], u), a = Math.atan2(P[i + 1][1] - P[i][1], P[i + 1][0] - P[i][0]);
-      D.moveTo(x + Math.cos(a) * 2.2, y + Math.sin(a) * 2.2); D.ellipse(x, y, 2.2, 0.6, a, 0, TAU); }
+    const dh = Math.max(0.6, 1 / px); /* (no sliver under a device pixel: see the glints) */
+    if (2.2 * px >= 2) for (let k = 0; k < 4; k++) { let s = (t * 26 + k * tot / 4) % tot, i = 0; while (i < seg.length - 1 && s > seg[i]) { s -= seg[i]; i++; } const u = s / seg[i], x = lerp(P[i][0], P[i + 1][0], u), y = lerp(P[i][1], P[i + 1][1], u), a = Math.atan2(P[i + 1][1] - P[i][1], P[i + 1][0] - P[i][0]);
+      D.moveTo(x + Math.cos(a) * 2.2, y + Math.sin(a) * 2.2); D.ellipse(x, y, 2.2, dh, a, 0, TAU); }
     ctx.fillStyle = '#f6fcfa'; ctx.fill(D);
     // where it meets the pond: a few beads of spray, flat
-    const B = new Path2D(); for (let i = 0; i < 4; i++) { const h = hash1(i + Math.floor(t * 6) * 7); if (h < 0.35) continue; const x = 2361 + (hash1(i * 3 + Math.floor(t * 6)) - 0.5) * 10, y = W.waterY - 1 - h * 2.5; B.moveTo(x + 1, y); B.arc(x, y, 0.6 + h * 0.6, 0, TAU); }
+    const B = new Path2D(); if (px >= 1.6) for (let i = 0; i < 4; i++) { const h = hash1(i + Math.floor(t * 6) * 7); if (h < 0.35) continue; const x = 2361 + (hash1(i * 3 + Math.floor(t * 6)) - 0.5) * 10, y = W.waterY - 1 - h * 2.5; B.moveTo(x + 1, y); B.arc(x, y, 0.6 + h * 0.6, 0, TAU); }
     ctx.fillStyle = '#f6fcfa'; ctx.fill(B);
   },
   drawBody(ctx) {
