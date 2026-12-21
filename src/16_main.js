@@ -32,7 +32,7 @@ function sanitize(def, v, depth = 0) {
 }
 const finiteDrives = d => { const o = {}; if (d && typeof d === 'object') for (const k in d) if (Number.isFinite(d[k])) o[k] = clamp(d[k]); return o; };
 function saveMem() {
-  if (!MEM || !bird || savingOff || stepErrs > 0) return;
+  if (!MEM || !bird || savingOff || stepErrs > 0 || CHAOS.on) return; /* (chaos is never saved: 15q) */
   MEM.lastSeen = Date.now(); MEM.heard = bird.voice.heard;
   MEM.objects = OBJS.filter(o => !o.bush && !o.def.alive && o.type !== 'shell').map(o => ({ id: o.id, t: o.type, x: Math.round(o.x), y: Math.round(o.y), c: o.cached, ow: o.cacheOwner || undefined, col: o.col, j: o.inJar ? 1 : 0 }));
   if (bird.surf && bird.surf.kind !== 'hand') MEM.bird = { x: bird.x, s: bird.surf.id };
@@ -315,7 +315,7 @@ const Indicator = {
     const top = x => ys - ah * Math.cos(clamp((x - cx) / (cx - i), -1, 1) * PI / 2), slope = x => ah * PI / 2 / (cx - i) * Math.sin(clamp((x - cx) / (cx - i), -1, 1) * PI / 2);
     return { x0: Math.max(i, SAFE.l), x1: v.sw - Math.max(i, SAFE.r), top, slope, ys, r, yt: Math.max(ys + r, SAFE.t), yb: v.sh - Math.max(i, SAFE.b) }; },
   // screen rects the tabs keep clear of: the sound ribbon and the hint caption, while they show
-  clear() { const L = []; for (const id of ['snd', 'note', 'jbtn']) { const el = document.getElementById(id); if (el && el.classList.contains('on')) { const r = el.getBoundingClientRect(); if (r.width) L.push(r); } } return L; },
+  clear() { const L = []; for (const id of ['snd', 'note', 'jbtn', 'chaos']) { const el = document.getElementById(id); if (el && el.classList.contains('on')) { const r = el.getBoundingClientRect(); if (r.width) L.push(r); } } return L; },
   update(dt) {
     const v = View, G = this.geo(), R = this.R, D = this.D, seen = new Set(), placed = [], rects = this.clear(), show = started && introGone;
     const yA = G.yt + R + 4, yB = Math.max(yA, G.yb - G.r - R - 4), xA = G.x0 + G.r + R, xB = G.x1 - G.r - R; /* (clear of the window's rounded corners) */
@@ -592,6 +592,7 @@ function step(dt) {
   }
   famUpdate(dt); Visits.update(dt); eastUpdate(dt); Bees.update(dt); /* (15j) */
   fishUpdate(dt); /* (15l_fish.js) */
+  chaosUpdate(dt); /* chaos mode (15q) */
   worldMindUpdate(dt); /* signals, relationships, local knowledge (15m_world_mind.js) */
   owlUpdate(dt); /* the owl, by night (15i_owl.js) */
   Thoughts.update(dt); /* thought bubbles (src/15k_thoughts.js) */
@@ -655,7 +656,7 @@ function frame(ts) {
       stepErrs = 0; saveT += dt; if (saveT > 15) { saveT = 0; saveMem(); }
     } else { updateWorld(dt * 0.3); Water.update(dt); }
   } catch (err) { if (stepErrs++ % 120 === 0) console.error(err); if (stepErrs > 180) recoverFromBadState(); }
-  try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); } catch (err) { console.error(err); }
+  try { inputUpdate(); updateCam(dt); Indicator.update(dt); Hint.update(dt); if (View.frame % 15 === 0) Hint.watch(); chaosUi(); /* (the chaos button, and the shake: 15q) */ } catch (err) { console.error(err); }
   const w1 = performance.now();
   try { render(); updateEdges(dt); } catch (err) { console.error(err); View.frame++; }
   /* the governor judges the device by its ordinary frames: not one that cut a tile or a crown sprite (one-off work that
@@ -869,6 +870,6 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = performance.now(); saveMem(); if (Snd.ctx) Snd.ctx.suspend().catch(() => { }); } else { Q.grace = performance.now() + 3000; back(); } });
   window.addEventListener('pageshow', e => { if (e.persisted) { hiddenAt = 0; back(); } });
   window.addEventListener('pagehide', saveMem);
-  window.__az = { SEASON, Parts, PUP, Q, BGC, SIG, REL, KNOW, FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
+  window.__az = { CHAOS, chaosStart, chaosStop, SEASON, Parts, PUP, Q, BGC, SIG, REL, KNOW, FISH, fishLeap, Thoughts, Input, Hint, Indicator, drawSquirrel, GRASS, Water, CLOUDS, layerZoom, STORY, EAST, OAK, SCN, sqRoute, SQB, groundAt, FLOWERS, VISITORS, Visits, Visitor, VSPEC, FLOCK, FAM, NEST, fledge, nestSitter, makeLeaver, makeJuvenile, withBird, W, View, bird, mind, Hand, OBJS, MEM, Snd, Jar, Tin, spawn, step, render, setScale: s => timeScale = s, tapWorld, glideTo, SURFMAP, TREE, GROUND, Fly, saveMem, drawBird, Hop, Walk, MAIN, BG, Ambient, PROPS, G, CROWN, LIMBS, jostleCrown, BEHAVIORS, Cam, get SQ() { return SQ; }, get sqMind() { return sqMind; }, Bees, OWL, owlUpdate, SQNAV, SQB, SqRun, SqClimb, SqLeap, SqDen, SG };
 }
 try { boot(); } catch (err) { console.error(err); if (loadedSave) recoverFromBadState(); }
