@@ -89,26 +89,29 @@ const SLIFE = {
   note(ev, icon, text) { const key = 'yr:' + ev + ':' + this.yearKey(); if (this.ev[key]) return; this.ev[key] = 1; chronicle('season: ' + ev + ' (' + SEASON.name + ')'); if (typeof journal === 'function') journal('season', { ev, key, icon, text }); },
   watchYear() {
     if (typeof J === 'undefined' || !J.ready) return; const w = SEASON.w, K = this.k, nm = SEASON.name;
-    const OPEN = { winter: ['snow', 'Winter in the meadow. The days are short; the jays keep close to the feeder and the squirrel comes out late and goes in early.'],
-      spring: ['blossom', 'Spring. The jays are pairing up again, the bees are out, and the berry bush is coming into bud.'],
-      summer: ['sun', 'High summer: long light evenings, gnats over the pond and the fish rising to them.'],
-      autumn: ['leaf', 'Autumn. Walnuts and acorns are coming down, and everyone is burying food for the winter.'] };
+    const OPEN = { winter: ['snow', 'Winter. The days are short and cold.'],
+      spring: ['blossom', 'Spring. The days are getting longer.'],
+      summer: ['sun', 'Summer. Long, warm evenings.'],
+      autumn: ['leaf', 'Autumn. The leaves are turning.'] };
     if (SEASON.at(nm) > 0.7) this.note('season', OPEN[nm][0], OPEN[nm][1]);
     const snowing = W.rain * (typeof W.snow === 'number' ? W.snow : w.winter > 0.6 ? 1 : 0) > 0.3; /* (W.snow: the share of the wet that falls as snow, 04_world) */
-    if (snowing && w.winter > 0.5) this.note('snow', 'snow', 'The first snow of the winter. The jays sat it out fluffed up in the walnut, round as apples.');
+    if (snowing && w.winter > 0.5) this.note('snow', 'snow', 'The first snow of the winter.');
     const ice = pondIce(); this.iceMax = Math.max(this.iceMax, ice);
-    if (ice > 0.8) this.note('ice', 'snow', 'The pond has frozen over. No fish rise now; the birds drink at the birdbath, or where the spring keeps a little water open.');
-    if (this.iceMax > 0.8 && ice < 0.1 && w.winter < 0.5) this.note('thaw', 'drop', 'The ice on the pond has gone. The fish are rising again.');
-    if (K.bloom > 0.6 && w.spring > 0.5 && ECO.bee.bush > 0 && Bush.anchors.filter(a => !a.berry && a.grow >= 0.45).length >= 6) this.note('blossom', 'blossom', 'The berry bush is in flower, and the bees have found it.');
-    if (w.spring > 0.5 && (this.tally['bee.max'] || 0) >= 3) this.note('bees', 'sun', 'The bees are out of the hive again, working the meadow flowers.');
-    if (K.courtBand > 0.5 && (this.tally['jay.court'] || 0) > 0) this.note('court', 'heart', 'The jay has begun courting his mate again: bobbing, bell calls and morsels of food. The year is turning.');
-    if (K.breed > 0.5 && FAM.nest && FAM.nest.stage === 'build' && FAM.nest.sticks >= 3) this.note('build', 'nest', 'Twigs are going up into the trees: the jays are building.');
-    if (K.walnut > 0.3 && SEASON.p > 2.4 && SEASON.p < 3.25 && ECO.log.ev['drop:walnut'] > 0) this.note('walnut', 'walnut', 'The first walnuts of the year are coming down; you can hear them land.');
-    if (K.hoard > 0.6 && this.cacheDay.n >= 8) this.note('hoard', 'acorn', 'Nuts and acorns are being buried all over the meadow: the jays and the squirrel are laying up for the winter.');
-    if (K.cold > 0.5 && this.feedDay.d === W.day && this.feedDay.n >= 10) { const L = this.feedDay.who; this.note('feeder', 'seeds', 'On a cold day the feeder was the busiest place in the meadow' + (L.length > 1 ? ': ' + L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1] + ' all came for the seed.' : '.')); }
-    if (K.sootwing > 0.5 && w.spring > 0.5 && (this.tally['arrive.sootwing'] || 0) > 0) this.note('sootwing', 'sootwing', 'The first sootwing of the year is back, hawking from the high branches.');
-    if (w.winter > 0.5 && (this.tally['arrive.big.goldcap'] || 0) > 0) this.note('goldflock', 'goldcap', 'A winter flock of goldcaps came through: a twittering little band, all at once.');
-    if (w.winter > 0.5 && this.hootN.n >= 3) this.note('owl', 'moon', 'The owl calls night after night now. Winter is when owls court.');
+    if (ice > 0.8) this.note('ice', 'snow', 'The pond has frozen over.');
+    if (this.iceMax > 0.8 && ice < 0.1 && w.winter < 0.5) this.note('thaw', 'drop', 'The ice on the pond has melted.');
+    if (K.bloom > 0.6 && w.spring > 0.5 && ECO.bee.bush > 0 && Bush.anchors.filter(a => !a.berry && a.grow >= 0.45).length >= 6) this.note('blossom', 'blossom', 'The berry bush is in flower, and the bees are visiting it.');
+    if (w.spring > 0.5 && (this.tally['bee.max'] || 0) >= 3) this.note('bees', 'sun', 'The bees are flying again.');
+    if (K.courtBand > 0.5 && (this.tally['jay.court'] || 0) > 0) this.note('court', 'heart', 'The male jay is courting the female again. He bobs, calls and brings her food.');
+    /* (the nest itself is written by the journal's own nest entry) */
+    if (K.walnut > 0.3 && SEASON.p > 2.4 && SEASON.p < 3.25 && ECO.log.ev['drop:walnut'] > 0) this.note('walnut', 'walnut', 'The first walnuts of the year are falling.');
+    if (K.hoard > 0.6 && this.cacheDay.n >= 8) this.note('hoard', 'acorn', 'The jays and the squirrel are burying nuts all over the meadow for the winter.');
+    if (K.cold > 0.5 && this.feedDay.d === W.day && this.feedDay.n >= 10) { const L = this.feedDay.who; this.note('feeder', 'seeds', 'The feeder was busy all day' + (L.length > 1 ? ': ' + L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1] + ' all came for seed.' : '.')); }
+    if (typeof J !== 'undefined') { const yk = this.yearKey(); /* a first-ever visit has its own entry: no "they're back" entry that season */
+      if ((this.tally['arrive.sootwing'] || 0) > 0 && !J.seen['vis:sootwing']) this.ev['yr:sootwing:' + yk] = 1;
+      if ((this.tally['arrive.big.goldcap'] || 0) > 0 && !J.seen['vis:goldcap']) this.ev['yr:goldflock:' + yk] = 1; }
+    if (K.sootwing > 0.5 && w.spring > 0.5 && (this.tally['arrive.sootwing'] || 0) > 0 && typeof J !== 'undefined' && J.seen['vis:sootwing']) /* (only a return: the very first visit has its own entry) */ this.note('sootwing', 'sootwing', 'The sootwings are back for the summer.');
+    if (w.winter > 0.5 && (this.tally['arrive.big.goldcap'] || 0) > 0 && typeof J !== 'undefined' && J.seen['vis:goldcap']) this.note('goldflock', 'goldcap', 'A big flock of goldcaps came through.');
+    if (w.winter > 0.5 && this.hootN.n >= 3) this.note('owl', 'moon', 'The owl has been calling every night.');
   },
 };
 function seasonK(kind) { if (SLIFE.key !== SEASON.key) { SLIFE.key = SEASON.key; SLIFE.calc(); } return SLIFE.k[kind] ?? 1; }
