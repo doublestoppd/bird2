@@ -409,7 +409,7 @@ const Hint = {
     this.q = this.q.filter(h => this.clock < h.until && !MEM.hints[h.key]);
     const h = this.q.find(h => this.clock >= h.at); if (!h) return;
     this.q.splice(this.q.indexOf(h), 1); if (h.when && !h.when()) return; MEM.hints[h.key] = 1; this.cur = h;
-    this.el = this.el || document.getElementById('note'); this.el.textContent = h.text.replace(/\btap\b/g, TAP); this.el.classList.add('on'); this.t = 5.5;
+    this.el = this.el || document.getElementById('note'); this.el.textContent = h.text.replace(/\b([Tt])ap\b/g, (m, t) => t === 'T' ? jCap(TAP) : TAP); this.el.classList.add('on'); this.t = 5.5;
   },
   watch() {
     if (!started) return; const H = Hand, seen = MEM.hints || {};
@@ -417,17 +417,16 @@ const Hint = {
     if (H.present && H.vis > 0.5) this.outT += dt; if (H.drag) this.dragged = true; if (H.holding) this.took = true;
     // first: that there is a hand at all
     const out = () => H.present, held = e => () => H.holding && !H.holding.def.edible === !e, perched = () => FLOCK.some(f => f.b.surf && f.b.surf.kind === 'hand');
-    if (this.clock - this.startT > 15 && !H.present && !seen.hand) this.show('reach', 'press and hold to reach in', 0, 30, () => !H.present);
-    if (H.present && H.vis > 0.8) this.show('hand', 'it is watching your hand', 0, 8, out);
+    if (this.clock - this.startT > 15 && !H.present && !seen.hand) this.show('reach', 'Press and hold to bring in your hand', 0, 30, () => !H.present);
+    if (H.present && H.vis > 0.8) this.show('hand', 'The jay has noticed your hand', 0, 8, out);
     // then, while it is out: moving it, and taking things with it (only to someone who has not done so yet)
-    if (H.present && this.outT > 6 && !this.dragged && !H.reach) this.show('drag', 'drag your hand to move it', 0, 8, () => H.present && !this.dragged && !perched());
-    if (H.present && this.outT > 18 && !this.took && !seen.drop && !seen.food) this.show('take', 'tap a pebble or a berry to pick it up', 0, 8, () => H.present && !H.holding && !perched());
-    if (H.holding && !H.holding.def.edible) this.show('drop', 'tap your hand to let go, or flick to throw', 2500, 8, held(false));
-    if (H.holding && H.holding.def.edible) this.show('food', 'hold it out, and wait', 1500, 8, held(true));
-    if (mind.task && mind.task.name === 'flee' && H.present && mind.hand.d < 300) this.show('flee', 'slower: a quick hand frightens it', 600, 4, out);
-    if (H.present && !H.holding && !H.drag && mind.mem.trust > 0.3 && mind.hand.d < 110 && mind.e.fear < 0.2 && !(bird.surf && bird.surf.kind === 'hand')) this.show('pet', 'stroke it gently with a fingertip', 800, 6, () => H.present && !H.holding && mind.hand.d < 140 && !(bird.surf && bird.surf.kind === 'hand'));
-    if (bird.surf && bird.surf.kind === 'hand') this.show('perch', 'it trusts you a little', 1200);
-    if (mind.task && mind.task.name === 'jar' && H.present === false) this.show('jar', 'it is thinking', 2500, 8, () => mind.task && mind.task.name === 'jar');
+    if (H.present && this.outT > 6 && !this.dragged && !H.reach) this.show('drag', 'Drag to move your hand', 0, 8, () => H.present && !this.dragged && !perched());
+    if (H.present && this.outT > 18 && !this.took && !seen.drop && !seen.food) this.show('take', 'Tap a berry or a pebble to pick it up', 0, 8, () => H.present && !H.holding && !perched());
+    if (H.holding && !H.holding.def.edible) this.show('drop', 'Tap your hand to drop it, or flick to throw it', 2500, 8, held(false));
+    if (H.holding && H.holding.def.edible) this.show('food', 'Hold the food still and wait for the jay', 1500, 8, held(true));
+    if (mind.task && mind.task.name === 'flee' && H.present && mind.hand.d < 300) this.show('flee', 'Move slowly. Quick movements scare the jay', 600, 4, out);
+    if (H.present && !H.holding && !H.drag && mind.mem.trust > 0.3 && mind.hand.d < 110 && mind.e.fear < 0.2 && !(bird.surf && bird.surf.kind === 'hand')) this.show('pet', 'Slowly drag your fingertip over the jay to stroke it', 800, 6, () => H.present && !H.holding && mind.hand.d < 140 && !(bird.surf && bird.surf.kind === 'hand'));
+    if (bird.surf && bird.surf.kind === 'hand') this.show('perch', 'The jay is perched on your hand', 1200);
   },
 };
 // ---------- quality ----------

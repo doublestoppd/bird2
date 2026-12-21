@@ -8,7 +8,7 @@
 // Entries are grouped by day under the real date, each with a time of day ("mid-morning", "dusk") and a paper doodle.
 // Saved with the rest of the meadow (MEM.journal: the last 200 entries, compact, versioned and checked field by field).
 // Other files may tell it things directly with journal(kind, data); it also hears every chronicle() line.
-const J_MAX = 200, J_V = 1;
+const J_MAX = 200, J_V = 2; /* (2: the journal was rewritten in plainer words; a v1 journal starts over rather than mixing the two) */
 const J = { v: J_V, list: [], seen: {}, seq: 0, readN: 0, day: { key: '', n: {} }, tok: 2, cool: {}, rec: [], open: false, ready: false,
   pollT: 0, uiT: 0, prev: null, night: null, groups: new Set(), lastIn: 0, snap: null, hidAt: 0, hidMs: 0, tally: {}, lastPick: {}, el: {}, icons: {} };
 
@@ -49,8 +49,8 @@ const jHasJuv = () => FLOCK.some(f => f.role === 'juv');
 // what to call someone; `by`: the one the sentence is about (so the young one's "father", the jay's "mate")
 function jName(id, by) {
   const r = jRole(id), b = jRole(by);
-  if (r === 'main') return b === 'juv' ? 'its father' : b === 'mate' ? 'her partner' : jHasJuv() && chance(0.6) ? 'the old jay' : 'the jay';
-  if (r === 'mate') return b === 'juv' ? 'its mother' : b === 'main' ? 'his mate' : "the jay's mate";
+  if (r === 'main') return b === 'juv' ? 'its father' : 'the male jay';
+  if (r === 'mate') return b === 'juv' ? 'its mother' : 'the female jay';
   if (r === 'juv') return b === 'main' || b === 'mate' ? 'the young one' : 'the young jay';
   if (r === 'sq') return 'the squirrel'; if (r === 'owl') return 'the owl'; if (r === 'hand') return 'your hand';
   if (r === 'vis') return jA(id);
@@ -62,11 +62,11 @@ const jSelf = id => jHim(id) + 'self';
 const J_ORDER = { main: 0, mate: 1, juv: 2, sq: 3, vis: 4, owl: 5, other: 6 };
 const jNames = (L, by) => { const u = [...new Set(L)].sort((a, b) => (J_ORDER[jRole(a)] ?? 6) - (J_ORDER[jRole(b)] ?? 6)), fam = u[0] === 'jay:main' && !by;
   const n = u.map((x, i) => i && fam && jRole(x) !== 'sq' ? jName(x, 'jay:main') : jName(x, by)); return n.length < 2 ? n[0] || '' : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]; };
-const J_PLACE = [[640, 'the walnut', 330], [990, 'the stump', 60], [1255, 'the berry bush', 140], [1478, 'the anvil stone', 60], [1590, 'the tin', 50], [2030, 'the pond', 340], [2425, 'the waterfall', 50],
+const J_PLACE = [[640, 'the walnut tree', 330], [990, 'the stump', 60], [1255, 'the berry bush', 140], [1478, 'the anvil stone', 60], [1590, 'the tin', 50], [2030, 'the pond', 340], [2425, 'the waterfall', 50],
   [2540, 'the jar', 50], [2955, 'the old log', 200], [3205, 'the post', 50], [3435, 'the wall', 150], [3832, 'the oak', 330], [4382, 'the anthill', 60], [4622, 'the birdbath', 70], [4902, 'the feeder', 90],
   [5215, 'the sunflowers', 130], [5490, 'the dust patch', 60], [5765, 'the fence', 150]];
 function jPlace(x) { let b = null, bd = 1e9; for (const [px, n, r] of J_PLACE) { const d = Math.abs(x - px); if (d < r + 60 && d / r < bd) { bd = d / r; b = n; } } return b; }
-const jSurfPlace = id => !id ? null : /^branch/.test(id) ? 'the walnut' : /^oak/.test(id) ? 'the oak' : /^st\d/.test(id) ? 'the stepping stones' : id === 'roof' ? 'the feeder roof' : J_PLACE.find(p => p[1] === 'the ' + id) ? 'the ' + id : null;
+const jSurfPlace = id => !id ? null : /^branch/.test(id) ? 'the walnut tree' : /^oak/.test(id) ? 'the oak' : /^st\d/.test(id) ? 'the stepping stones' : id === 'roof' ? 'the feeder roof' : J_PLACE.find(p => p[1] === 'the ' + id) ? 'the ' + id : null;
 const J_FOODPLACE = { feeder: 'the feeder', berries: 'the berry bush', sunflower: 'the sunflowers', item: 'a dropped nut' };
 
 // ---- the curator ----
@@ -94,153 +94,147 @@ const jRecent = (k, secs, f) => J.rec.filter(r => r.k === k && W.t - r.t < secs 
 
 // ---- what each kind of event becomes ----
 const JH = {
-  // caches, thefts and deceit
+  // caches, thefts and fake burials
   fake(d) { const w = d.watchers || [], wn = jNames(w.length ? w : ['squirrel'], d.who), it = jItem(d.item), f = jFirst('fake:' + jRole(d.who));
     return { k: 'fake', pri: f ? 3 : jRecent('fakeEv', 5400).length > 1 ? 1 : 2, first: 'fake:' + jRole(d.who), icon: jRole(d.who) === 'juv' ? 'juv' : 'jay', text: jPick('fake', [
       `${jName(d.who)} pretended to bury ${jA(it)} while ${wn} watched, then hid it somewhere else.`,
-      `${wn} was watching, so ${jName(d.who)} made a show of burying ${jA(it)} — and carried it off to hide it properly.`,
-      `${jName(d.who)} pushed ${jA(it)} into the ground with ${wn} looking on, took it out again, and hid it out of sight.`]) + (f ? ' A trick we had not seen before.' : '') }; },
+      `${jName(d.who)} saw ${wn} watching, so ${jHe(d.who)} only pretended to bury ${jA(it)} and hid it later.`]) }; },
   fakeSq(d) { const wn = jNames(d.watchers && d.watchers.length ? d.watchers : ['jay:main'], 'squirrel'), f = jFirst('fake:sq');
     jRec('fakeSq', {}); return { k: 'fakeSq', pri: f ? 3 : jRecent('fakeSq', 5400).length > 1 ? 1 : 2, first: 'fake:sq', icon: 'squirrel', text: jPick('fakeSq', [
-      `The squirrel dug a hole and pretended to bury ${jA(jItem(d.item))} while ${wn} watched — then slipped away with it.`,
-      `With ${wn} watching, the squirrel buried nothing at all, very carefully.`, `The squirrel patted down an empty hole for ${wn}'s benefit, and kept its nut.`]) + (f ? ' It is learning who to hide from.' : '') }; },
-  sqCarry(d) { return { k: 'sqCarry', pri: 1, icon: 'squirrel', text: `The squirrel would not bury its ${jItem(d.item)} with ${jName(d.from, 'squirrel')} watching, and carried it off somewhere private.` }; },
-  moved(d) { return { k: 'moved', pri: 1, icon: jRole(d.who) === 'juv' ? 'juv' : 'jay', text: jPick('moved', [
-    `${jName(d.who)} went back for the ${jItem(d.item)} ${jNames(d.watchers, d.who)} had seen ${jHim(d.who)} bury, and hid it again elsewhere.`,
-    `Not trusting ${jNames(d.watchers, d.who)}, ${jName(d.who)} dug up the ${jItem(d.item)} and moved it.`]) }; },
+      `The squirrel pretended to bury ${jA(jItem(d.item))} while ${wn} watched, then ran off with it.`,
+      `The squirrel dug a hole, put nothing in it and filled it in again while ${wn} watched.`]) }; },
+  sqCarry(d) { return { k: 'sqCarry', pri: 1, icon: 'squirrel', text: `The squirrel didn't want ${jName(d.from, 'squirrel')} to see where it buried its ${jItem(d.item)}, so it took it somewhere else.` }; },
+  moved(d) { return { k: 'moved', pri: 1, icon: jRole(d.who) === 'juv' ? 'juv' : 'jay', text: `${jName(d.who)} dug up the ${jItem(d.item)} that ${jNames(d.watchers, d.who)} had seen ${jHim(d.who)} bury, and hid it somewhere new.` }; },
   theft(d) {
     const tr = jRole(d.thief), vr = jRole(d.victim);
     jRec('theft', d);
     // a cache war: thefts both ways between the squirrel and the jays, several in a short while
     const L = jRecent('theft', 1500), bySq = L.filter(r => jRole(r.d.thief) === 'sq').length, byJ = L.filter(r => jRole(r.d.thief) !== 'sq' && jRole(r.d.victim) === 'sq').length;
     if (bySq >= 2 && byJ >= 1 && L.length >= 4 && !jRecent('war', 5400).length) { jRec('war', {});
-      return { k: 'war', pri: 3, first: 'war', icon: 'walnut', text: jPick('war', [
-        `A cache war ${jAt(W.dayT)}: the squirrel and the jays kept digging up each other's stores — ${jNum(L.length)} thefts, and nobody ahead.`,
-        `The squirrel and the jays spent ${jAt(W.dayT).replace(/^(in |at |around )(the )?/, 'the ')} robbing each other's hiding places, ${jNum(L.length)} times in all.`]) }; }
+      return { k: 'war', pri: 3, first: 'war', icon: 'walnut', text: `The squirrel and the jays kept digging up each other's buried food ${jAt(W.dayT)}: ${jNum(L.length)} thefts in all.` }; }
     if (tr === 'sq') { const f = jFirst('theft:sq');
       return { k: 'theftSq', pri: f ? 3 : 1, first: 'theft:sq', icon: 'squirrel', text: jPick('theftSq', [
-        `The squirrel had watched ${jName(d.victim)} bury ${jA(jItem(d.item))}, and dug it up the moment ${jHe(d.victim)} had gone.`,
-        `The squirrel dug up ${jA(jItem(d.item))} it had seen ${jName(d.victim)} hide.`]) + (f ? ' It has learnt to watch where the jays hide things.' : '') }; }
+        `The squirrel watched ${jName(d.victim)} bury ${jA(jItem(d.item))} and dug it up as soon as ${jHe(d.victim)} left.`,
+        `The squirrel dug up ${jA(jItem(d.item))} it had seen ${jName(d.victim)} hide.`]) }; }
     if (vr === 'sq') { const f = jFirst('theft:jsq');
       return { k: 'theftJ', pri: f ? 3 : 1, first: 'theft:jsq', icon: tr === 'juv' ? 'juv' : 'jay', text: jPick('theftJ', [
-        `${jName(d.thief)} raided one of the squirrel's caches.`, `${jName(d.thief)} found where the squirrel had buried something, and helped ${jSelf(d.thief)}.`]) + (f && jRecent('theft', 3600, x => jRole(x.thief) === 'sq' && x.victim === d.thief).length ? ` Fair's fair: the squirrel had robbed ${jHim(d.thief)} first.` : '') }; }
+        `${jName(d.thief)} dug up some of the squirrel's buried food.`, `${jName(d.thief)} found one of the squirrel's hiding places and took what was there.`]) + (f && jRecent('theft', 3600, x => jRole(x.thief) === 'sq' && x.victim === d.thief).length ? ` The squirrel had stolen from ${jHim(d.thief)} earlier.` : '') }; }
     if (tr === 'juv' && (vr === 'main' || vr === 'mate')) { const f = jFirst('theft:juv'); if (!f && !chance(0.3)) return null;
-      return { k: 'theftJuv', pri: f ? 3 : 1, first: 'theft:juv', icon: 'juv', text: `The young jay dug up ${jA(jItem(d.item))} it had watched ${jName(d.victim, d.thief)} bury` + (f ? ' — it is learning the family trade.' : '.') }; }
+      return { k: 'theftJuv', pri: f ? 3 : 1, first: 'theft:juv', icon: 'juv', text: `The young jay dug up ${jA(jItem(d.item))} it had watched ${jName(d.victim, d.thief)} bury.` }; }
     if ((tr === 'main' || tr === 'mate') && vr !== 'sq') { const f = jFirst('theft:jj'); if (!f) return null;
-      return { k: 'theftJJ', pri: 3, first: 'theft:jj', icon: 'jay', text: `${jName(d.thief)} dug up ${jA(jItem(d.item))} that ${jName(d.victim, d.thief)} had hidden. Even in a family, a cache is fair game.` }; }
+      return { k: 'theftJJ', pri: 3, first: 'theft:jj', icon: 'jay', text: `${jName(d.thief)} dug up ${jA(jItem(d.item))} that ${jName(d.victim, d.thief)} had hidden.` }; }
     return null; },
   sawTheft(d) { jRec('sawTheft', d); return null; },
   tookBack(d) { const by = jName(d.who), f = jFirst('tookBack');
-    return { k: 'tookBack', pri: f ? 3 : 2, first: 'tookBack', icon: jRole(d.who) === 'juv' ? 'juv' : 'jay', text: `${jName(d.thief)} dug up ${by === 'his mate' ? "his mate's" : by + "'s"} ${jItem(d.item)} right in front of ${jHim(d.who)} — and ${jHe(d.who)} went straight over and took it back.` }; },
+    return { k: 'tookBack', pri: f ? 3 : 2, first: 'tookBack', icon: jRole(d.who) === 'juv' ? 'juv' : 'jay', text: `${jName(d.thief)} dug up ${by + "'s"} ${jItem(d.item)} right in front of ${jHim(d.who)}, and ${jHe(d.who)} took it straight back.` }; },
   blame(d) { if (!d.blamed || !d.blamed.length) return null; const f = jFirst('blame');
-    return { k: 'blame', pri: f ? 3 : 1, first: 'blame', icon: 'alarm', text: `${jName(d.who)} found ${jHis(d.who)} hiding place empty and blamed ${jNames(d.blamed, d.who)}, who had watched ${jHim(d.who)} bury it.` }; },
-  sqBlame(d) { return { k: 'sqBlame', pri: 1, icon: 'squirrel', text: `The squirrel found one of its caches empty and scolded ${jName(d.blamed, 'squirrel')} for it.` }; },
-  sqRecache(d) { return { k: 'sqRecache', pri: 1, icon: 'squirrel', text: `The squirrel went back for the ${jItem(d.item)} ${jName(d.seer, 'squirrel')} had seen it bury, and hid it somewhere new.` }; },
-  sqRecacheGone(d) { return { k: 'sqRecache', pri: 2, icon: 'squirrel', text: `The squirrel went back for the nut ${jName(d.seer, 'squirrel')} had seen it bury — too late. It was gone, and the squirrel knew who to blame.` }; },
+    return { k: 'blame', pri: f ? 3 : 1, first: 'blame', icon: 'alarm', text: `${jName(d.who)} found ${jHis(d.who)} hiding place empty. ${jCap(jNames(d.blamed, d.who))} had seen ${jHim(d.who)} bury something there.` }; },
+  sqBlame(d) { return { k: 'sqBlame', pri: 1, icon: 'squirrel', text: `The squirrel found one of its hiding places empty and chattered angrily at ${jName(d.blamed, 'squirrel')}.` }; },
+  sqRecache(d) { return { k: 'sqRecache', pri: 1, icon: 'squirrel', text: `The squirrel dug up the ${jItem(d.item)} ${jName(d.seer, 'squirrel')} had seen it bury, and hid it somewhere new.` }; },
+  sqRecacheGone(d) { return { k: 'sqRecache', pri: 2, icon: 'squirrel', text: `The squirrel went back for a nut ${jName(d.seer, 'squirrel')} had seen it bury, but it was already gone.` }; },
   dugNothing(d) { const fake = jRecent('fakeEv', 900, x => x.who === d.owner).length;
     if (!fake) return null;
     const f = jFirst('fooled'), who = jName(d.who), own = jName(d.owner, d.who);
-    return { k: 'fooled', pri: f ? 3 : jRecent('fooledEv', 5400).length ? 1 : 2, first: 'fooled', icon: jRole(d.who) === 'juv' ? 'juv' : 'jay', text: (jRec('fooledEv', {}), f ? `${who} dug where ${own} had been burying something — and found nothing. It had only been a pretend.`
-      : jPick('fooled', [`${who} dug where ${own} had been burying something — and found nothing. It had only been a pretend.`, `Fooled again: ${who} searched the spot where ${own} had buried something, and came up empty.`, `${who} fell for ${own}'s pretend burial and dug up nothing but earth.`])) }; },
+    jRec('fooledEv', {});
+    return { k: 'fooled', pri: f ? 3 : jRecent('fooledEv', 5400).length > 1 ? 1 : 2, first: 'fooled', icon: jRole(d.who) === 'juv' ? 'juv' : 'jay', text: jPick('fooled', [
+      `${who} dug where ${own} had pretended to bury something, and found nothing.`, `${who} fell for ${own}'s fake burial and dug up an empty hole.`]) }; },
   // alarms
-  trick(d) { jRec('trick', d); const n = jToday('trick'), f = jFirst('trick');
-    if (!f && n !== 3) return { k: 'trick', pri: 1, icon: 'alarm', text: `${jName(d.who)} cried “hawk!” again to clear ${jName(d.dupe, d.who)} from ${J_FOODPLACE[d.place] || 'the food'}.` };
-    return { k: 'trick', pri: f ? 3 : 2, first: 'trick', icon: 'alarm', text: f ? `${jName(d.who)} cried “hawk!” though there was no hawk, and while ${jName(d.dupe, d.who)} fled, took its place at ${J_FOODPLACE[d.place] || 'the food'}.`
-      : `${jName(d.who)} played the false-alarm trick on ${jName(d.dupe, d.who)} for the third time today.` }; },
-  notFooled(d) { if (!jRecent('trick', 3600).length) return null; return { k: 'notFooled', pri: 2, icon: 'alarm', text: `${jName(d.who)} cried “hawk!” to scare ${jName(d.dupe, d.who)} off the food, but ${jHe(d.dupe)} didn't budge.` }; },
+  trick(d) { jRec('trick', d); const n = jToday('trick'), f = jFirst('trick'), at = J_FOODPLACE[d.place] || 'the food';
+    if (!f && n !== 3) return { k: 'trick', pri: 1, icon: 'alarm', text: `${jName(d.who)} gave a fake hawk alarm again to scare ${jName(d.dupe, d.who)} away from ${at}.` };
+    return { k: 'trick', pri: f ? 3 : 2, first: 'trick', icon: 'alarm', text: f ? `${jName(d.who)} gave a hawk alarm when there was no hawk. ${jCap(jName(d.dupe, d.who))} flew off, and ${jName(d.who)} took ${jHis(d.dupe)} place at ${at}.`
+      : `${jName(d.who)} used the fake hawk alarm on ${jName(d.dupe, d.who)} for the third time today.` }; },
+  notFooled(d) { if (!jRecent('trick', 3600).length) return null; return { k: 'notFooled', pri: 2, icon: 'alarm', text: `${jName(d.who)} gave a fake hawk alarm, but ${jName(d.dupe, d.who)} stayed where ${jHe(d.dupe)} was.` }; },
   disbelieve(d) { const n = jRecent('trick', 7200, x => x.who === d.of).length;
-    return { k: 'disbelieve', pri: 3, icon: 'alarm', text: (n > 1 ? `After ${jNum(n)} false alarms, ` : 'After one false alarm too many, ') + `${jName(d.who)} has stopped believing ${jName(d.of, d.who)}'s cries of “hawk!”.` }; },
-  believe(d) { return { k: 'believe', pri: 2, icon: 'alarm', text: `${jName(d.who)} has started to believe ${jName(d.of, d.who)}'s alarms again.` }; },
-  sqIgnore(d) { return { k: 'sqIgnore', pri: 3, once: true, first: 'sqIgnore:' + d.who, icon: 'squirrel', text: `The squirrel no longer bolts when ${jName(d.who, 'squirrel')} calls the alarm — too many of them came to nothing.` }; },
-  sqHeed(d) { return { k: 'sqHeed', pri: 3, once: true, first: 'sqHeed:' + d.who, icon: 'squirrel', text: `When ${jName(d.who, 'squirrel')} calls the alarm now, the squirrel runs for the trunk at once. Those alarms have always been true.` }; },
-  visGiveUp(d) { return { k: 'visGiveUp', pri: 1, icon: d.kind, text: `${jCap(jFlock(d.kind, d.n || 2))} gave up and left early — one alarm too many.`.replace(/^A pair/, 'A pair') }; },
-  visFear(d) { return { k: 'visFear', pri: 2, icon: d.kind, text: `The ${jPl(d.kind)} have learnt to keep away from ${jName(d.jay)}, after being chased.` }; },
+    return { k: 'disbelieve', pri: 3, icon: 'alarm', text: `${jName(d.who)} no longer reacts to ${jName(d.of, d.who)}'s hawk alarms` + (n > 1 ? `, after ${jNum(n)} fake ones.` : '. Too many of them were fake.') }; },
+  believe(d) { return { k: 'believe', pri: 2, icon: 'alarm', text: `${jName(d.who)} takes ${jName(d.of, d.who)}'s alarms seriously again.` }; },
+  sqIgnore(d) { return { k: 'sqIgnore', pri: 3, once: true, first: 'sqIgnore:' + d.who, icon: 'squirrel', text: `The squirrel no longer runs when ${jName(d.who, 'squirrel')} gives an alarm. Too many of them were fake.` }; },
+  sqHeed(d) { return { k: 'sqHeed', pri: 3, once: true, first: 'sqHeed:' + d.who, icon: 'squirrel', text: `The squirrel now runs for the trunk as soon as ${jName(d.who, 'squirrel')} gives an alarm. ${jCap(jHis(d.who))} alarms have always been real.` }; },
+  visGiveUp(d) { return { k: 'visGiveUp', pri: 1, icon: d.kind, text: `${jCap(jFlock(d.kind, d.n || 2))} left early after too many alarms.` }; },
+  visFear(d) { return { k: 'visFear', pri: 2, icon: d.kind, text: `The ${jPl(d.kind)} keep away from ${jName(d.jay)} now. ${jCap(jHe(d.jay))} chased them.` }; },
   // learning from each other
   learnPlace(d) { const p = J_FOODPLACE[d.place]; if (!p || d.place === 'item') return null; const key = 'learn:' + d.place;
-    return { k: 'learn', pri: jFirst(key) ? 3 : 1, first: key, icon: 'juv', text: `The young jay learnt to find food at ${p} by watching ${jName(d.from, 'jay:juv1')}.` }; },
+    return { k: 'learn', pri: jFirst(key) ? 3 : 1, first: key, icon: 'juv', text: `The young jay found food at ${p} by watching ${jName(d.from, 'jay:juv1')}.` }; },
   learnAnvil(d) { const key = 'anvil:' + jRole(d.who); if (jRole(d.who) === 'main') J.seen['skill:nut'] = 1; /* (no second entry when he first cracks one himself) */
-    return { k: 'learnAnvil', pri: jFirst(key) ? 3 : 1, first: key, icon: 'walnut', text: `${jName(d.who)} watched ${jName(d.from, d.who)} crack a walnut on the anvil stone, and learnt the trick.` }; },
-  learnHand(d) { return { k: 'learnHand', pri: 3, once: true, first: 'learnHand:' + jRole(d.who), icon: 'hand', text: `${jName(d.who)} watched ${jName(d.from, d.who)} take food from your hand, and has stopped being afraid of it.` }; },
+    return { k: 'learnAnvil', pri: jFirst(key) ? 3 : 1, first: key, icon: 'walnut', text: `${jName(d.who)} watched ${jName(d.from, d.who)} crack a walnut on the anvil stone, and learned to do it too.` }; },
+  learnHand(d) { return { k: 'learnHand', pri: 3, once: true, first: 'learnHand:' + jRole(d.who), icon: 'hand', text: `${jName(d.who)} saw ${jName(d.from, d.who)} take food from your hand, and isn't afraid of it any more.` }; },
   wean(d) { const f = jFirst('wean');
-    return { k: 'wean', pri: f ? 3 : 1, first: 'wean', icon: 'gape', text: f ? `${jName(d.who)} ignored the young one's begging today. It is old enough to feed itself.` : `The young one begged, and ${jName(d.who)} looked the other way.` }; },
+    return { k: 'wean', pri: f ? 3 : 1, first: 'wean', icon: 'gape', text: f ? `${jName(d.who)} has stopped feeding the young jay when it begs.` : `The young jay begged, but ${jName(d.who)} didn't feed it.` }; },
   displace(d) { if (jRole(d.who) === 'juv' || !chance(0.5)) return null;
-    return { k: 'displace', pri: 1, icon: 'jay', text: `${jName(d.who)} landed beside ${jName(d.from, d.who)} at ${J_FOODPLACE[d.place] || 'the food'} and simply took ${d.item ? 'its ' + jItem(d.item) : 'the place'}.` }; },
-  faceoff(d) { return { k: 'faceoff', pri: 1, icon: 'jay', text: `${jName(d.a)} and ${jName(d.b, d.a)} squared up over the food; ${jHe(d.win)} won.` }; },
-  followCall(d) { return { k: 'followCall', pri: 1, icon: jRole(d.who) === 'juv' ? 'juv' : 'note', text: `${jName(d.who)} heard ${jName(d.from, d.who)}'s food call and followed it to ${J_FOODPLACE[d.place] || 'the food'}.` }; },
+    return { k: 'displace', pri: 1, icon: 'jay', text: `${jName(d.who)} landed next to ${jName(d.from, d.who)} at ${J_FOODPLACE[d.place] || 'the food'} and took ${d.item ? jHis(d.from) + ' ' + jItem(d.item) : jHis(d.from) + ' spot'}.` }; },
+  faceoff(d) { return { k: 'faceoff', pri: 1, icon: 'jay', text: `${jName(d.a)} and ${jName(d.b, d.a)} faced off over food. ${jCap(jName(d.win))} won.` }; },
+  followCall(d) { return { k: 'followCall', pri: 1, icon: jRole(d.who) === 'juv' ? 'juv' : 'note', text: `${jName(d.who)} heard ${jName(d.from, d.who)} calling about food and followed the call to ${J_FOODPLACE[d.place] || 'the food'}.` }; },
   // the owl's nights
   owlArrive(d) { J.night = { h: W.dayT, perch: d.perch, woke: [], found: [], mob: [], vis: [], sq: 0, done: false }; return null; },
   owlPerched(d) { if (!jFirst('owl')) return null;
-    return { k: 'owl', pri: 3, first: 'owl', icon: 'owl', text: `An owl came to the meadow ${jAt(W.dayT)} — the first we have seen. It sat on ${d.perch || 'a branch'}, very still, and watched the grass.` }; },
+    return { k: 'owl', pri: 3, first: 'owl', icon: 'owl', text: `An owl came to the meadow ${jAt(W.dayT)}, the first one seen here. It sat ${/tree|oak/.test(d.perch || '') ? 'in' : 'on'} ${d.perch || 'a branch'} and watched the grass.` }; },
   owlWoke(d) { if (J.night) J.night.woke.push(d.who); return null; },
   owlFound(d) { if (J.night) J.night.found.push(d.who); return null; },
   owlMob(d) { if (J.night) J.night.mob.push(d.who); return null; },
   sqOwl() { if (J.night) J.night.sq++; return null; },
   visOwl(d) { if (J.night) J.night.vis.push(d.kind); return null; },
   owlGivenAway() { const N = J.night; if (!N || N.gave) return null; N.gave = true; const w = [...N.found, ...N.mob];
-    return { k: 'owlGive', pri: 2, icon: 'owl', text: w.length ? `${jNames(w)} raised the alarm, and the owl, given away, slipped off somewhere quieter.` : 'The alarms gave the owl away, and it slipped off somewhere quieter.' }; },
+    return { k: 'owlGive', pri: 2, icon: 'owl', text: w.length ? `${jNames(w)} spotted the owl and called the alarm, so it flew somewhere quieter.` : 'The alarm calls gave the owl away, so it flew somewhere quieter.' }; },
   owlMobbedOut(d) { const N = J.night || { h: null, mob: [], vis: [], found: [], woke: [], sq: 0 }; N.done = true; const f = jFirst('mobbed');
-    const jays = [...new Set([...N.found, ...N.mob])], vis = [...new Set(N.vis)].map(k => 'the ' + jPl(k)), all = [...(jays.length ? [jNames(jays).replace(/^the old jay/, 'the jay')] : []), ...(N.sq ? ['the squirrel'] : []), ...vis];
-    const n = jays.length + (N.sq ? 1 : 0) + vis.length, by = n > 2 ? ' — ' + all.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' all joined in' : all.length ? ' by ' + all.join(' and ') : '';
-    const when = N.h != null ? jAt(N.h) : null, place = d.perch || 'its perch', list = all.join(', ').replace(/, ([^,]*)$/, ' and $1'), at = d.dawn ? 'at first light' : 'before it had settled';
-    const text = !all.length ? (when ? `An owl came ${when} and was mobbed off ${place} ${at}.` : `The owl was mobbed off ${place} ${at}.`)
-      : d.dawn ? `An owl came ${when || 'in the night'}, and at first light ${list} mobbed it off ${place}.` : `An owl came ${when || 'at dusk'}, and ${list} mobbed it off ${place} before it had settled.`;
-    return { k: 'owlMob', pri: f ? 3 : 2, first: 'mobbed', icon: 'owl', text: text + (f ? ' It will not sit there again for a while.' : '') }; },
+    const jays = [...new Set([...N.found, ...N.mob])], vis = [...new Set(N.vis)].map(k => 'the ' + jPl(k)), all = [...(jays.length ? [jNames(jays)] : []), ...(N.sq ? ['the squirrel'] : []), ...vis];
+    const when = N.h != null ? jAt(N.h) : null, place = d.perch || 'its perch', list = all.join(', ').replace(/, ([^,]*)$/, ' and $1');
+    const text = !all.length ? (when ? `An owl came ${when} and was chased off ${place} ${d.dawn ? 'at first light' : 'before it could settle'}.` : `The owl was chased off ${place} ${d.dawn ? 'at first light' : 'before it could settle'}.`)
+      : d.dawn ? `An owl came ${when || 'in the night'}. At first light ${list} mobbed it until it left ${place}.` : `An owl came ${when || 'at dusk'}, and ${list} mobbed it off ${place} before it could settle.`;
+    return { k: 'owlMob', pri: f ? 3 : 2, first: 'mobbed', icon: 'owl', text }; },
   owlLeaves(d) { const N = J.night; if (N && N.done) return null; if (N) N.done = true; const c = d.catches || 0, w = N ? [...new Set(N.woke)] : [];
     if (!c && !w.length) return null;
-    const caught = c === 1 ? 'caught something small' : 'made ' + jNum(c) + ' catches';
+    const caught = c === 1 ? 'caught something in the grass' : 'caught ' + jNum(c) + ' small animals in the grass';
     const newWoke = w.some(x => jFirst('woke:' + x)); w.forEach(x => { J.seen['woke:' + x] = 1; });
-    return { k: 'owlNight', pri: c > 2 || newWoke ? 2 : 1, icon: 'owl', text: (c ? jPick('owlNight', [`The owl hunted the meadow through the night and ${caught}`, `A quiet night for us, a busy one for the owl: it ${caught}`, `The owl was out over the grass until first light, and ${caught}`]) : 'The owl was about in the night') + (w.length ? `; ${jNames(w)} woke to it, and will remember where it hunted.` : '.') }; },
+    return { k: 'owlNight', pri: c > 2 || newWoke ? 2 : 1, icon: 'owl', text: (c ? `The owl hunted in the night and ${caught}.` : 'The owl was out in the night.') + (w.length ? ` ${jCap(jNames(w))} woke up and saw it.` : '') }; },
   // the small visitors
   visArrive(d) { const key = 'vis:' + d.kind, f = jFirst(key), n = jToday('arrive:' + d.kind);
-    if (f) return { k: 'vis:' + d.kind, pri: 3, first: key, icon: d.kind, text: `${jCap(jFlock(d.kind, d.n))} came to the meadow for the first time` + ({ goldcap: ' — bright yellow, with little black caps.', emberwren: ' — tiny, and red as embers.', sootwing: ' — sooty black, flicking after insects.' }[d.kind] || '.') };
+    if (f) return { k: 'vis:' + d.kind, pri: 3, first: key, icon: d.kind, text: `${jCap(jFlock(d.kind, d.n))} came to the meadow for the first time. ` + ({ goldcap: 'Goldcaps are small yellow birds with black caps.', emberwren: 'Emberwrens are tiny, bright red birds.', sootwing: 'Sootwings are black birds that catch insects in the air.' }[d.kind] || '') };
     if (n !== 1) return null;
-    return { k: 'vis:' + d.kind, pri: 1, icon: d.kind, text: jPick('visBack', [`The ${jPl(d.kind)} were back today.`, `${jCap(jFlock(d.kind, d.n))} dropped in.`, `${jCap(jFlock(d.kind, d.n))} came by.`]) }; },
-  visKnown(d) { const p = jPlace(d.x); if (!p) return null; return { k: 'visKnown', pri: 1, icon: d.kind, text: `${jCap(jFlock(d.kind, d.n))} flew straight to ${p} — ${d.n > 1 ? 'they' : 'it'} remembered the place.` }; },
-  visMixed(d) { return { k: 'visMixed', pri: 1, icon: d.kind, text: `${jCap(jA(d.kind))} joined the ${jPl(d.other)}, and a little mixed flock fed together.` }; },
+    return { k: 'vis:' + d.kind, pri: 1, icon: d.kind, text: jPick('visBack', [`The ${jPl(d.kind)} came back today.`, `${jCap(jFlock(d.kind, d.n))} stopped by.`]) }; },
+  visKnown(d) { const p = jPlace(d.x); if (!p) return null; return { k: 'visKnown', pri: 1, icon: d.kind, text: `${jCap(jFlock(d.kind, d.n))} flew straight to ${p}. ${d.n > 1 ? 'They' : 'It'} had found food there before.` }; },
+  visMixed(d) { return { k: 'visMixed', pri: 1, icon: d.kind, text: `${jCap(jA(d.kind))} joined the ${jPl(d.other)} and they fed together.` }; },
   visFed(d) { const key = 'visFed:' + d.kind, f = jFirst(key), n = jToday(key);
     if (!f && n !== 3) return null;
-    return { k: key, pri: f ? 3 : 2, first: key, icon: 'hand', text: f ? (d.finger ? `${jCap(jA(d.kind))} sat on your finger for the first time.` : `${jCap(jA(d.kind))} came down for food your hand had dropped — the first of its kind to dare.`) : `The ${jPl(d.kind)} came to your hand for the third time today.` }; },
+    return { k: key, pri: f ? 3 : 2, first: key, icon: 'hand', text: f ? (d.finger ? `${jCap(jA(d.kind))} sat on your finger for the first time.` : `${jCap(jA(d.kind))} ate food dropped from your hand for the first time.`) : `The ${jPl(d.kind)} came to your hand three times today.` }; },
   // the hand
   handFed(d) { const r = jRole(d.who), key = 'fed:' + r, f = jFirst(key), n = jToday(key);
     if (!f && n !== 3 && n !== 10) return null;
-    return { k: key, pri: f ? 3 : 2, first: key, icon: 'hand', text: f ? `${jName(d.who)} took food from your hand for the first time.` : `${jName(d.who)} came to your hand again — the ${jOrd(n)} time today.` }; },
+    return { k: key, pri: f ? 3 : 2, first: key, icon: 'hand', text: f ? `${jName(d.who)} took food from your hand for the first time.` : `${jName(d.who)} took food from your hand ${jNum(n)} times today.` }; },
   sqHandWait() { jRec('sqWait', {}); return null; },
   sqHandFed(d) { const f = jFirst('fed:sq'), n = jToday('fed:sq'), waited = jRecent('sqWait', 90).length, it = jItem(d.item);
     if (!f && n !== 3 && n !== 10) return null;
-    return { k: 'fed:sq', pri: f ? 3 : 2, first: 'fed:sq', icon: 'squirrel', text: f ? `The squirrel took ${jA(it)} from your hand for the first time${waited ? ', after waiting a long while underneath it' : ''}.`
-      : `The squirrel ${waited ? 'waited under your hand and ' : ''}took ${jA(it)} — the ${jOrd(n)} time today.` }; },
-  sqSnatch(d) { const f = jFirst('snatch'); return { k: 'snatch', pri: f ? 3 : 1, first: 'snatch', icon: 'squirrel', text: `The squirrel snatched the kernel ${jName(d.from, 'squirrel')} had only just cracked.` + (f ? ' Cheek.' : '') }; },
-  sqFollow(d) { const f = jFirst('sqFollow'); if (!f && !chance(0.4)) return null; return { k: 'sqFollow', pri: f ? 3 : 1, first: 'sqFollow', icon: 'squirrel', text: f ? `The squirrel has started following ${jName(d.who, 'squirrel')} about. Where the jays go, food turns up.` : `The squirrel tagged along behind ${jName(d.who, 'squirrel')}, hoping for leftovers.` }; },
+    return { k: 'fed:sq', pri: f ? 3 : 2, first: 'fed:sq', icon: 'squirrel', text: f ? `The squirrel took ${jA(it)} from your hand for the first time${waited ? ', after waiting underneath for a while' : ''}.`
+      : `The squirrel took food from your hand ${jNum(n)} times today.` }; },
+  sqSnatch(d) { const f = jFirst('snatch'); return { k: 'snatch', pri: f ? 3 : 1, first: 'snatch', icon: 'squirrel', text: `The squirrel grabbed the walnut ${jName(d.from, 'squirrel')} had just cracked open.` }; },
+  sqFollow(d) { const f = jFirst('sqFollow'); if (!f && !chance(0.4)) return null; return { k: 'sqFollow', pri: f ? 3 : 1, first: 'sqFollow', icon: 'squirrel', text: f ? `The squirrel has started following ${jName(d.who, 'squirrel')} around to find food.` : `The squirrel followed ${jName(d.who, 'squirrel')} around, hoping for scraps.` }; },
   sqMobbed(d) { const f = jFirst('sqMobbed');
-    return { k: 'sqMobbed', pri: f ? 3 : 1, first: 'sqMobbed', icon: 'alarm', text: f ? 'The jays mobbed the squirrel, scolding from every side, until it gave up and slunk off.' : jPick('sqMobbed', ['The jays ganged up on the squirrel again, and it gave way.', 'Too many jays, too much scolding: the squirrel left them to it.']) }; },
-  sqLean() { return { k: 'sqLean', pri: 2, icon: 'squirrel', text: 'Food is getting scarce, and the squirrel has grown bolder at the feeder and around the jays\u2019 caches.' }; },
-  sqLate(d) { return { k: 'sqLate', pri: 1, icon: 'squirrel', text: `The squirrel stayed in its den late this morning${/owl/.test(d.why || '') ? ' — it had heard the owl in the night' : ''}.` }; },
-  trust(d) { return { k: 'trust', pri: 3, once: true, first: 'trust:' + d.lvl, icon: 'hand', text: d.lvl === 'warm' ? 'The jay is beginning to trust your hand.' : d.lvl === 'close' ? 'The jay trusts you now; he comes when your hand appears.' : 'The jay has grown wary of your hand.' }; },
-  skill(d) { const T = { nut: 'The jay cracked a walnut on the anvil stone for the first time.', jar: 'The jay worked out the jar, and fished out what was inside.', tin: 'The jay prised the tin open by himself.', gift: 'The jay brought you a present, and left it by your hand.', pet: 'The jay let you stroke his head, and closed his eyes.', thrown: 'Something thrown hit the jay. He will not forget it soon.', stolen: 'The jay saw you dig up one of his hiding places, and scolded you for it.' };
+    return { k: 'sqMobbed', pri: f ? 3 : 1, first: 'sqMobbed', icon: 'alarm', text: f ? 'The jays mobbed the squirrel until it left.' : 'The jays chased the squirrel off again.' }; },
+  sqLean() { return { k: 'sqLean', pri: 2, icon: 'squirrel', text: 'Food is scarce. The squirrel is getting bolder at the feeder and around the jays\u2019 hiding places.' }; },
+  sqLate(d) { return { k: 'sqLate', pri: 1, icon: 'squirrel', text: `The squirrel stayed in its den late this morning.${/owl/.test(d.why || '') ? ' The owl had been out in the night.' : ''}` }; },
+  trust(d) { return { k: 'trust', pri: 3, once: true, first: 'trust:' + d.lvl, icon: 'hand', text: d.lvl === 'warm' ? 'The male jay is starting to trust your hand.' : d.lvl === 'close' ? 'The male jay trusts you now. He comes when your hand appears.' : 'The male jay has become wary of your hand.' }; },
+  skill(d) { const T = { nut: 'The male jay cracked a walnut on the anvil stone for the first time.', jar: 'The male jay got the food out of the jar.', tin: 'The male jay opened the tin by himself.', gift: 'The male jay brought you something and left it by your hand.', pet: 'The male jay let you stroke his head.', thrown: 'Something you threw hit the male jay. He will be wary of you for a while.', stolen: 'The male jay saw you dig up some of his buried food, and scolded you.' };
     const icon = { nut: 'walnut', jar: 'shiny', tin: 'shiny', gift: 'shiny', pet: 'heart', thrown: 'alarm', stolen: 'alarm' }[d.what];
     return T[d.what] ? { k: 'skill:' + d.what, pri: 3, once: true, first: 'skill:' + d.what, icon, text: T[d.what] } : null; },
   // the family
-  nest(d) { const p = /^oak/.test(NEST.surfId) ? 'the oak' : 'the walnut', f = jFirst('nest');
+  nest(d) { const p = /^oak/.test(NEST.surfId) ? 'the oak' : 'the walnut tree', f = jFirst('nest');
     const same = J.nestAt === p; J.nestAt = p;
-    return { k: 'nest', pri: f ? 3 : 2, first: 'nest', icon: 'nest', text: f ? `The jay and his mate have started a nest in ${p}, twig by twig.` : same ? `The pair are building a new nest in ${p}.` : `The pair are building again, in ${p} this time.` }; },
-  nestDone() { return { k: 'nestDone', pri: 1, icon: 'nest', text: 'The nest is finished: a deep cup of twigs, lined soft.' }; },
-  egg() { const f = jFirst('egg'); return { k: 'egg', pri: f ? 3 : 1, first: 'egg', icon: 'nest', text: f ? 'The first egg! Pale blue, speckled, in the middle of the nest.' : jPick('egg', ['A new clutch: the first egg is in the nest.', 'An egg in the nest again.', 'She has laid again — one egg so far.']) }; },
-  clutch(d) { return { k: 'clutch', pri: 1, icon: 'nest', text: `${jCap(jNum(d.n))} eggs now. She sits on them and he brings her food.` }; },
+    return { k: 'nest', pri: f ? 3 : 2, first: 'nest', icon: 'nest', text: f ? `The two jays have started building a nest in ${p}.` : same ? `The jays are building a new nest in ${p}.` : `The jays are building again, this time in ${p}.` }; },
+  nestDone() { return { k: 'nestDone', pri: 1, icon: 'nest', text: 'The nest is finished.' }; },
+  egg() { const f = jFirst('egg'); return { k: 'egg', pri: f ? 3 : 1, first: 'egg', icon: 'nest', text: f ? 'The first egg is in the nest.' : 'There is a new egg in the nest.' }; },
+  clutch(d) { return { k: 'clutch', pri: 1, icon: 'nest', text: `${jCap(jNum(d.n))} eggs in the nest now. She sits on them, and he brings her food.` }; },
   hatch(d) { const f = jFirst('hatch'), n = jNum(d.n), c = d.n > 1 ? 'chicks' : 'chick';
-    return { k: 'hatch', pri: f ? 3 : 2, first: 'hatch', icon: 'gape', text: f ? `The eggs hatched: ${n} ${c}, all open mouths. The parents are busy now.`
-      : jPick('hatch', [`The eggs hatched: ${n} ${c}, all open mouths.`, `${jCap(n)} new ${c} in the nest, bald and loud.`, `Hatching day: ${n} ${c}, and both parents back and forth with food.`]) }; },
-  fledge(d) { return { k: 'fledge', pri: d.stay ? 3 : 2, icon: 'juv', text: d.stay ? `The chicks left the nest today. One stayed with its parents; ${d.n > 1 ? 'the others flew off over the trees' : 'it will grow up here'}.`
-    : jPick('fledge', ['The chicks have fledged and flown off over the trees.', 'The nest is empty again: this brood has flown.', `The young ones left the nest and were gone by ${jAt(W.dayT).replace(/^(in |at |around )(the )?/, '')}.`]) }; },
-  juvAge(d) { return { k: 'juvAge', pri: d.lvl === 'grown' ? 3 : 2, once: true, first: 'juv:' + d.lvl, icon: 'juv', text: d.lvl === 'grown' ? 'The young jay is fully grown, as blue as its father.' : 'The young jay\u2019s blue is coming in. It feeds itself more every day.' }; },
-  bond(d) { return { k: 'bond', pri: 2, once: true, first: 'bond:' + d.lvl, icon: 'heart', text: d.lvl === 'pair' ? 'The jay and his mate spend their days together now, preening each other.' : 'The jay and his mate are fond of each other.' }; },
+    return { k: 'hatch', pri: f ? 3 : 2, first: 'hatch', icon: 'gape', text: f ? `The eggs hatched: ${n} ${c}. Both parents are bringing them food.` : `${jCap(n)} ${c} hatched today.` }; },
+  fledge(d) { return { k: 'fledge', pri: d.stay ? 3 : 2, icon: 'juv', text: d.stay ? `The chicks left the nest today. One stayed with its parents${d.n > 1 ? ', and the others flew away' : ''}.`
+    : 'The chicks left the nest and flew away.' }; },
+  juvAge(d) { return { k: 'juvAge', pri: d.lvl === 'grown' ? 3 : 2, once: true, first: 'juv:' + d.lvl, icon: 'juv', text: d.lvl === 'grown' ? 'The young jay is fully grown.' : 'The young jay\u2019s blue feathers are coming in, and it finds more of its own food now.' }; },
+  bond(d) { return { k: 'bond', pri: 2, once: true, first: 'bond:' + d.lvl, icon: 'heart', text: d.lvl === 'pair' ? 'The two jays spend most of the day together now, and preen each other.' : 'The two jays are getting close.' }; },
   // the meadow
   mast(d) { if (d.st === 'fair') return null; const t = d.tree === 'walnut' ? 'walnut' : 'oak';
-    return { k: 'mast:' + t, pri: 1, icon: t === 'walnut' ? 'walnut' : 'acorn', text: d.st === 'good' ? (t === 'walnut' ? 'The walnut is heavy with nuts.' : 'The oak is dropping acorns everywhere.') : (t === 'walnut' ? 'The walnut has few nuts left.' : 'The oak has little to give now.') }; },
+    return { k: 'mast:' + t, pri: 1, icon: t === 'walnut' ? 'walnut' : 'acorn', text: d.st === 'good' ? (t === 'walnut' ? 'The walnut tree is full of nuts.' : 'The oak is dropping lots of acorns.') : (t === 'walnut' ? 'There are hardly any nuts left on the walnut tree.' : 'The oak has hardly any acorns left.') }; },
   feederEmpty(d) { const r = jRole(d.top), top = r === 'vis' ? 'the ' + jPl(d.top) : r && r !== 'other' ? jName(d.top) : null;
-    return { k: 'feeder', pri: 1, icon: 'seeds', text: `The feeder was empty ${jAt(W.dayT)}` + (top ? ` — ${top} had most of it.` : '.') }; },
-  berries(d) { return { k: 'berries', pri: 1, icon: 'berry', text: `The berry bush is red again${d.n ? ': ' + jNum(Math.min(12, d.n)) + (d.n > 12 ? ' or more' : '') + ' ripe berries' : ''}.` }; },
-  worms() { return { k: 'worms', pri: 1, icon: 'bug', text: 'After the rain the worms came up, and the jays went down to the grass for them.' }; },
-  hawk(d) { if ((d.n || 0) < 5) return null; return { k: 'hawk', pri: 1, icon: 'bug', text: `${d.who === 'sootwing' ? 'The sootwing' : jName(d.who)} hawked ${d.pond ? 'midges over the pond' : 'gnats'} and caught ${jNum(Math.min(12, d.n))}${d.n > 12 ? ' or more' : ''}.` }; },
+    return { k: 'feeder', pri: 1, icon: 'seeds', text: `The feeder ran out ${jAt(W.dayT)}.` + (top ? ` ${jCap(top)} ate most of it.` : '') }; },
+  berries(d) { return { k: 'berries', pri: 1, icon: 'berry', text: d.n ? `${jCap(jNum(Math.min(12, d.n)))}${d.n > 12 ? ' or more' : ''} berries are ripe on the bush.` : 'The berries are ripe again.' }; },
+  worms() { return { k: 'worms', pri: 1, icon: 'bug', text: 'Worms came up after the rain, and the jays went down to eat them.' }; },
+  hawk(d) { if ((d.n || 0) < 5) return null; return { k: 'hawk', pri: 1, icon: 'bug', text: `${d.who === 'sootwing' ? 'A sootwing' : jName(d.who)} caught ${jNum(Math.min(12, d.n))}${d.n > 12 ? ' or more' : ''} ${d.pond ? 'midges over the pond' : 'gnats'} in the air.` }; },
   away(d) { return { k: 'away', pri: 3, icon: d.night ? 'moon' : 'sun', text: d.text }; },
   // the year's turning points (15p), each once a season: first snow, the pond freezing, blossom, the first walnuts, ...
   season(d) { return d.text && d.key ? { k: 'season:' + d.ev, pri: 3, once: true, first: d.key, icon: d.icon || 'note', text: d.text } : null; },
@@ -368,9 +362,9 @@ function jAwaySummary(secs, ran) {
   }
   const n = Math.max(0, b.entries - (a ? a.entries : b.entries));
   const head = `You were away for ${jDur(secs)}.`;
-  const body = !ran ? ' The meadow keeps still while the book is closed; the jays and the squirrel were where you had left them.'
+  const body = !ran ? ' Everyone was where you left them.'
     : L.length ? ' While you were gone, ' + (L.length > 1 ? L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1] : L[0]) + '.' : ' The meadow was quiet.';
-  return head + body + (n > 1 ? ` ${jCap(jNum(n))} new pages below.` : n === 1 ? ' One new page below.' : '');
+  return head + body + (n > 1 ? ` ${jCap(jNum(n))} new entries.` : n === 1 ? ' One new entry.' : '');
 }
 function jInput() {
   const now = Date.now(), idle = now - (J.lastIn || now);
@@ -391,13 +385,13 @@ const Journal = {
         J.list.push({ t: x[0], h: Number.isFinite(x[1]) ? clamp(x[1]) : 0.5, i: J_ICONS.has(x[2]) ? x[2] : 'note', s: jClean(x[3]), k: typeof x[4] === 'string' ? x[4].slice(0, 40) : '', n: Number.isFinite(x[5]) ? x[5] : 0 }); }
       if (s.seen && typeof s.seen === 'object' && !Array.isArray(s.seen)) for (const k of Object.keys(s.seen).slice(0, 400)) if (k.length < 60) J.seen[k] = 1;
       J.seq = Math.max(Number.isFinite(s.seq) ? s.seq : 0, ...J.list.map(e => e.n)); if (Number.isFinite(s.r)) J.readN = Math.min(s.r, J.seq);
-      if (s.na === 'the oak' || s.na === 'the walnut') J.nestAt = s.na;
+      if (s.na === 'the oak' || s.na === 'the walnut tree') J.nestAt = s.na; else if (s.na === 'the walnut') J.nestAt = 'the walnut tree';
       if (s.day && typeof s.day.key === 'string' && s.day.n && typeof s.day.n === 'object') { J.day = { key: s.day.key.slice(0, 12), n: {} }; for (const k in s.day.n) if (Number.isFinite(s.day.n[k])) J.day.n[k.slice(0, 40)] = s.day.n[k]; }
     }
     J.ready = true; J.lastIn = Date.now(); J.snap = jTallies(); J.snapAt = Date.now();
     // the first page; or, back after a while, a note of how long the book was closed
     const away = M && Number.isFinite(M.lastSeen) && M.sessions > 1 ? (Date.now() - M.lastSeen) / 1000 : 0;
-    if (!J.list.length && jFirst('open')) jWrite({ k: 'open', pri: 3, first: 'open', icon: 'jay', text: 'A new journal. A blue jay and his mate live in the old walnut; a red squirrel keeps its den in the trunk. We shall see what happens.' });
+    if (!J.list.length && jFirst('open')) jWrite({ k: 'open', pri: 3, first: 'open', icon: 'jay', text: 'A new journal. A pair of blue jays live in the walnut tree, and a red squirrel lives in a hole in its trunk.' });
     else if (away > 30 * 60 && J.list.length) jWrite({ k: 'away', pri: 3, icon: W.night > 0.5 ? 'moon' : 'sun', text: jAwaySummary(away, false) });
     jUiInit();
   },
@@ -469,7 +463,7 @@ function jUiAdded() {
 }
 function jRender() {
   const box = J.el.list; if (!box) return; box.textContent = '';
-  if (!J.list.length) { const p = document.createElement('p'); p.className = 'jempty'; p.textContent = 'Nothing written yet. Watch the meadow: what happens there will be set down here.'; box.appendChild(p); return; }
+  if (!J.list.length) { const p = document.createElement('p'); p.className = 'jempty'; p.textContent = 'Nothing here yet. Things that happen in the meadow will be written down here.'; box.appendChild(p); return; }
   let day = null, ul = null, fresh = 0;
   for (let n = J.list.length - 1; n >= 0; n--) { const e = J.list[n], dk = jDayKey(e.t);
     if (dk !== day) { day = dk; const h = document.createElement('h3'); h.className = 'jday'; const s = document.createElement('span'); s.textContent = jDate(e.t); h.appendChild(s); box.appendChild(h); ul = document.createElement('ul'); box.appendChild(ul); }
